@@ -2,9 +2,9 @@
 
 [English](README.md) | **Deutsch**
 
-KirOS ist eine universelle Agenten-CLI und ein festes Modul von KiraBridge. Es ist kein sechstes Produkt: Es wird mit dem Desktop-Installer von KiraBridge ausgeliefert und mit aktualisiert (auf Servern nicht nötig).
+KirOS ist eine Agenten-CLI fürs Terminal mit eigenem Quellcode-Repository. Die Auslieferung über den Desktop-Installer von KiraBridge ist geplant.
 
-> Stand: Erste S2/S3-Implementierung in Arbeit. CLI und Mock-Tests entstehen; der Live-Aufruf mit einem kostenlosen Modell ist ein eigener Abnahmeschritt.
+> Die erste S2/S3-CLI und ihre Mock-Tests sind in `main` verfügbar. Die Desktop-Integration steht aus.
 
 ## Richtung (beschlossen am 26. November 2026)
 
@@ -27,9 +27,11 @@ uv run kiros --model nvidia/nemotron-3-ultra-550b-a55b:free "Fasse diesen Text z
 uv run kiros --model deepseek/deepseek-v4.1-flash --allow-paid --max-cost 0.10 "Erkläre diesen Fehler"
 ```
 
-Die REPL unterstützt `/model [ID]`, `/cost`, `/new` und `/quit`. Sie nutzt den gepinnten KiraBridge-OpenRouter-Adapter und die geschlossene Modellliste. Standard sind kostenlose Modelle; bezahlte Nutzung braucht sowohl `--allow-paid` als auch eine positive Sitzungsobergrenze mit `--max-cost`. `kiros key status` zeigt nur die Verfügbarkeit; Schlüsselwerte erscheinen weder als Kommandozeilenargument noch in der Ausgabe. Dies beschreibt den Quellstand, kein KiraBridge-Release oder bereits installiertes CLI.
+Die REPL unterstützt `/model [ID]`, `/cost`, `/new` und `/quit`. Sie nutzt den gepinnten KiraBridge-OpenRouter-Adapter und die geschlossene Modellliste. Standard sind kostenlose Modelle. Bezahlte Nutzung braucht sowohl `--allow-paid` als auch eine positive Sitzungsobergrenze mit `--max-cost`. `kiros key status` zeigt, ob ein Schlüssel verfügbar ist. Schlüsselwerte erscheinen weder als Kommandozeilenargument noch in der Ausgabe.
 
-Die Planung liegt in ThreadDesk (Thread „KirOS Arbeiten“), übergeordnete Entscheidungen im Big Plan. Dieses Repository enthält nur Code, Tests und Install-/Release-Dokumentation.
+Das [UI-Schema](docs/UI-SCHEMA.md) beschreibt die verfügbaren Befehle, das Terminalverhalten und die Prüfschritte.
+
+Die Planung liegt im ThreadDesk-Thread „KirOS Arbeiten“. Entscheidungen für die Produktfamilie stehen im Big Plan.
 
 ## Lizenz
 

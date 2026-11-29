@@ -2,9 +2,9 @@
 
 **English** | [Deutsch](README.de.md)
 
-KirOS is a universal agent CLI and a fixed module of KiraBridge. It is not a sixth product: it ships with the desktop KiraBridge installer and is updated with it (not needed on servers).
+KirOS is a terminal agent CLI with its own source repository. Distribution through the KiraBridge desktop installer is planned.
 
-> Status: S2/S3 first implementation in progress. The CLI and mock tests are being added; the free-model live check is a separate acceptance step.
+> The first S2/S3 CLI and its mock tests are merged. Desktop integration is pending.
 
 ## Direction (decided 26 November 2026)
 
@@ -27,9 +27,11 @@ uv run kiros --model nvidia/nemotron-3-ultra-550b-a55b:free "Summarize this text
 uv run kiros --model deepseek/deepseek-v4.1-flash --allow-paid --max-cost 0.10 "Explain this error"
 ```
 
-The REPL supports `/model [ID]`, `/cost`, `/new`, and `/quit`. It uses the pinned KiraBridge OpenRouter adapter and closed model list. Free models are the default; paid use requires both `--allow-paid` and a positive `--max-cost` session ceiling. `kiros key status` reports availability only; key values are never command-line arguments or printed. This is source status, not a KiraBridge release or installed CLI.
+The REPL supports `/model [ID]`, `/cost`, `/new`, and `/quit`. It uses the pinned KiraBridge OpenRouter adapter and closed model list. Free models are the default. Paid use requires both `--allow-paid` and a positive `--max-cost` session ceiling. `kiros key status` reports whether a key is available. Key values stay out of command-line arguments and output.
 
-Planning lives in ThreadDesk (thread "KirOS Arbeiten"), overarching decisions in the Big Plan. This repository contains code, tests and install/release documentation only.
+The [UI schema](docs/UI-SCHEMA.md) records the available commands, terminal behavior and verification steps.
+
+Planning lives in the ThreadDesk thread "KirOS Arbeiten". Family-wide decisions live in the Big Plan.
 
 ## License
 
