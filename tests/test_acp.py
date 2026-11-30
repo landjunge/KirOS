@@ -14,8 +14,12 @@ from kiros.provider import KirosError
 from kiros.tools import Approver
 
 FAKE_AGENT = r"""
-import json, sys
+import json, os, subprocess, sys, time
 log = open(sys.argv[1], "a")
+if "--helper" in sys.argv:
+    # Like qwen: a helper process inherits our pipes and outlives stdin EOF.
+    helper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(300)"])
+    open(sys.argv[1] + ".helper", "w").write(str(helper.pid))
 def send(message):
     sys.stdout.write(json.dumps(message) + "\n"); sys.stdout.flush()
 ALL = [
@@ -40,6 +44,11 @@ while line := sys.stdin.readline():
         text = message["params"]["prompt"][0]["text"]
         if text == "hang":
             continue
+        if text == "big":
+            # One JSON line far beyond asyncio's default 64 KiB reader limit.
+            send({"jsonrpc": "2.0", "method": "session/update", "params": {
+                "sessionId": "sess-1", "update": {"sessionUpdate": "agent_thought_chunk",
+                "content": {"type": "text", "text": "x" * 200000}}}})
         if text.startswith("ask"):
             options = OPTIONS[text]
             send({"jsonrpc": "2.0", "id": "perm-1", "method": "session/request_permission",
@@ -63,6 +72,8 @@ while line := sys.stdin.readline():
         chunk(0, f"turn {turn}: ")  # identical redelivery, same identity
         chunk(1, text)
         send({"jsonrpc": "2.0", "id": ident, "result": {"stopReason": "end_turn"}})
+if "--helper" in sys.argv:
+    time.sleep(60)  # ignore stdin EOF like a slow agent
 """
 
 
@@ -245,7 +256,7 @@ def test_cli_single_prompt(fake_agent, tmp_path, capsys):
 
 def test_agent_names_resolve_only_to_known_launchers(tmp_path, monkeypatch):
     monkeypatch.setattr("kiros.acp.shutil.which", lambda name: f"/opt/bin/{name}")
-    assert command_for("qwen") == ["/opt/bin/qwen", "--acp"]
+    assert command_for("qwen") == ["/opt/bin/qwen", "--acp", "--approval-mode", "default"]
     assert command_for("claude") == ["/opt/bin/claude-agent-acp"]
     assert command_for("codex") == ["/opt/bin/codex-acp"]
     assert set(AGENTS) == {"qwen", "claude", "codex"}
@@ -269,3 +280,38 @@ def test_repl_acp_command_runs_one_turn(fake_agent, tmp_path, capsys):
     assert commands.repl_command("/acp", f"{script} hello there")
     assert capsys.readouterr().out == "turn 1: hello there\n"
     assert commands.repl_command("/acp", "") and "/acp" in capsys.readouterr().err
+
+
+async def test_lines_longer_than_64_kib_do_not_break_the_turn(fake_agent, tmp_path):
+    command, _ = fake_agent
+    async with ACPSession(command, cwd=tmp_path, timeout=10) as session:
+        assert await session.prompt("big") == ("turn 1: big", "end_turn")
+
+
+async def test_close_ends_the_agent_and_its_helpers_without_hanging(fake_agent, tmp_path):
+    import asyncio
+    import os
+    import time
+
+    command, log = fake_agent
+    started = time.monotonic()
+    async with ACPSession([*command, "--helper"], cwd=tmp_path, timeout=10) as session:
+        assert await session.prompt("hello") == ("turn 1: hello", "end_turn")
+        process = session.process
+    assert time.monotonic() - started < 15
+    assert process.returncode is not None
+    helper = int((tmp_path / (log.name + ".helper")).read_text())
+    for _ in range(50):  # the helper is reaped by init shortly after the kill
+        try:
+            os.kill(helper, 0)
+        except ProcessLookupError:
+            break
+        await asyncio.sleep(0.1)
+    else:
+        pytest.fail("helper process still running")
+
+
+def test_qwen_is_started_in_asking_mode_and_options_may_follow_the_agent():
+    assert AGENTS["qwen"][-2:] == ("--approval-mode", "default")
+    args = commands._parser("acp").parse_intermixed_args(["qwen", "--auto-approve", "do it"])
+    assert args.agent == "qwen" and args.auto_approve and args.prompt == ["do it"]

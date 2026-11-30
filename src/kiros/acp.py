@@ -15,6 +15,7 @@ import asyncio
 import json
 import os
 import shutil
+import signal
 import sys
 from collections.abc import Callable
 from pathlib import Path
@@ -27,7 +28,9 @@ from kiros.tools import scrubbed_env, visible
 
 # Launch commands of the ACP servers; a path to another ACP executable also works.
 AGENTS = {
-    "qwen": ("qwen", "--acp"),
+    # Explicit: qwen's own settings may auto-approve tools (auto-edit/yolo), and then
+    # it never asks; KirOS can only answer requests an agent actually sends.
+    "qwen": ("qwen", "--acp", "--approval-mode", "default"),
     "claude": ("claude-agent-acp",),
     "codex": ("codex-acp",),
 }
@@ -35,6 +38,9 @@ TURN_TIMEOUT = 300.0
 SETUP_TIMEOUT = 60.0
 MAX_TURNS = 50
 MAX_TEXT_BYTES = 65536
+# Agents send long single-line JSON messages (qwen: over 64 KiB); same bound as
+# KiraBridge's own ACP adapters.
+PIPE_LIMIT = 1048576
 # Bounds for showing an untrusted permission request.
 FIELD_LIMIT = 300
 MAX_LOCATIONS = 20
@@ -99,6 +105,10 @@ class ACPSession:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
+                limit=PIPE_LIMIT,
+                # Own process group: close() also ends helpers the agent started,
+                # which would otherwise keep our pipes open.
+                start_new_session=True,
             )
         except OSError:
             raise KirosError("acp.start_failed") from None
@@ -198,12 +208,32 @@ class ACPSession:
             await self.client.aclose()
             self.client = None
         process, self.process = self.process, None
-        if process is None or process.returncode is not None:
+        if process is None:
             return
-        if process.stdin is not None:
+        if process.returncode is None and process.stdin is not None:
             process.stdin.close()
-        try:
-            await asyncio.wait_for(process.wait(), 2)
-        except TimeoutError:
+            await _wait(process, 2)
+        # Helpers of the agent can outlive it and hold our pipes open, so end the
+        # whole group; teardown never waits without a bound.
+        _signal_group(process, signal.SIGTERM)
+        await _wait(process, 2)
+        _signal_group(process, getattr(signal, "SIGKILL", signal.SIGTERM))
+        await _wait(process, 5)
+
+
+async def _wait(process, seconds: float) -> bool:
+    try:
+        await asyncio.wait_for(process.wait(), seconds)
+        return True
+    except TimeoutError:
+        return False
+
+
+def _signal_group(process, sig) -> None:
+    try:
+        if hasattr(os, "killpg"):
+            os.killpg(process.pid, sig)
+        elif process.returncode is None:
             process.kill()
-            await process.wait()
+    except (ProcessLookupError, PermissionError):
+        pass  # group already gone

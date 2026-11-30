@@ -55,7 +55,9 @@ def _parser(name: str) -> argparse.ArgumentParser:
 def run(name: str, argv: list[str]) -> int:
     if name == "worker":
         return worker.run(argv)
-    args = _parser(name).parse_args(argv)
+    parser = _parser(name)
+    # `kiros acp qwen --auto-approve "prompt"`: options may follow the agent.
+    args = parser.parse_intermixed_args(argv) if name == "acp" else parser.parse_args(argv)
     try:
         if name == "acp":
             return asyncio.run(_acp(args))
