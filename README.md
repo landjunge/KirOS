@@ -81,8 +81,6 @@ kiros acp claude
 
 The [UI schema](docs/UI-SCHEMA.md) records the available commands, terminal behavior and verification steps.
 
-Planning lives in the ThreadDesk thread "KirOS Arbeiten". Family-wide decisions live in the Big Plan.
-
 ## License
 
 Netzwerkpunkt Personal Use License 1.0 (see [LICENSE](LICENSE)).

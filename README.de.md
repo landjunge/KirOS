@@ -81,8 +81,6 @@ kiros acp claude
 
 Das [UI-Schema](docs/UI-SCHEMA.md) beschreibt die verfügbaren Befehle, das Terminalverhalten und die Prüfschritte.
 
-Die Planung liegt im ThreadDesk-Thread „KirOS Arbeiten“. Entscheidungen für die Produktfamilie stehen im Big Plan.
-
 ## Lizenz
 
 Netzwerkpunkt Personal Use License 1.0 (siehe [LICENSE](LICENSE)).
