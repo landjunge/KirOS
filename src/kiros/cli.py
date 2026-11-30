@@ -296,6 +296,10 @@ def main(argv: list[str] | None = None) -> int:
     if rest == ["models"]:
         _print_models()
         return 0
+    if rest == ["models", "sync"]:
+        from kiros.models import sync
+
+        return sync()
     if rest == ["key", "status"]:
         try:
             lines = key_status()
