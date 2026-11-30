@@ -16,13 +16,26 @@ from kirabridge.kiros_api import (
     OpenRouterAdapter,
 )
 
+from kiros.i18n import t
+
 DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 MAX_PROMPT_BYTES = 262_144
 MAX_OUTPUT_TOKENS = 1024
 
 
 class KirosError(Exception):
-    """A safe-to-display CLI error without provider payloads or credentials."""
+    """A safe-to-display CLI error without provider payloads or credentials.
+
+    Carries a catalog key; the text is rendered in the active language.
+    """
+
+    def __init__(self, key: str, /, **kw: object) -> None:
+        super().__init__(key)
+        self.key = key
+        self.kw = kw
+
+    def __str__(self) -> str:
+        return t(self.key, **self.kw)
 
 
 @dataclass(frozen=True)
@@ -40,11 +53,11 @@ def validate_model(model: str, *, allow_paid: bool, max_cost: Decimal) -> bool:
     if model in OPENROUTER_FREE_MODELS:
         return False
     if model not in OPENROUTER_PAID_MODELS:
-        raise KirosError("Modell ist nicht in der freigegebenen KirOS-Modellliste.")
+        raise KirosError("err.model_unlisted")
     if not allow_paid:
-        raise KirosError("Bezahlte Modelle erfordern --allow-paid.")
+        raise KirosError("err.paid_needs_flag")
     if max_cost <= 0:
-        raise KirosError("Bezahlte Modelle erfordern ein positives --max-cost.")
+        raise KirosError("err.paid_needs_cost")
     return True
 
 
@@ -59,13 +72,15 @@ async def execute_prompt(
 ) -> TurnResult:
     paid = validate_model(model, allow_paid=allow_paid, max_cost=remaining_budget)
     if not prompt.strip():
-        raise KirosError("Prompt darf nicht leer sein.")
+        raise KirosError("err.prompt_empty")
     if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
-        raise KirosError("Prompt überschreitet das Größenlimit von 256 KiB.")
+        raise KirosError("err.prompt_too_big")
 
+    # Busy free models fall back to the other pinned free models; never for paid.
+    fallbacks = [] if paid else sorted(m for m in OPENROUTER_FREE_MODELS if m != model)
     config = SimpleNamespace(
         model=model,
-        openrouter_fallback_models=[],
+        openrouter_fallback_models=fallbacks,
         openrouter_max_prompt_bytes=MAX_PROMPT_BYTES,
         openrouter_max_output_tokens=MAX_OUTPUT_TOKENS,
         openrouter_max_turns=1,
@@ -101,19 +116,14 @@ async def execute_prompt(
         adapter = adapter_factory()
         result = await adapter.execute({}, args, config, [], no_op, no_op)
     except Exception as exc:
-        code = getattr(exc, "code", None)
-        # Never display exception text: provider and credential errors can carry
-        # untrusted response details. KiraBridge's stable error code is bounded.
-        if isinstance(code, str) and code.replace("_", "").isalnum():
-            raise KirosError(f"Anfrage fehlgeschlagen ({code}).") from None
-        raise KirosError("Anfrage fehlgeschlagen; Ergebnis nicht bestätigt.") from None
+        raise _provider_error(exc, free=not paid) from None
 
     if not isinstance(result, dict) or not isinstance(result.get("evidence"), dict):
-        raise KirosError("Provider-Antwort konnte nicht bestätigt werden.")
+        raise KirosError("err.unconfirmed")
     evidence = result["evidence"]
     text = result.get("text")
     if not isinstance(text, str) or not text.strip():
-        raise KirosError("Provider hat keine Textantwort geliefert.")
+        raise KirosError("err.no_text")
     reported_cost = _decimal_or_none(evidence.get("reported_cost_usd"))
     reserved_value = _decimal_or_none(evidence.get("paid_cost_upper_bound_usd"))
     reserved = (
@@ -142,3 +152,21 @@ def _decimal_or_none(value: object) -> Decimal | None:
 
 def _token_or_none(value: object) -> int | None:
     return value if type(value) is int and value >= 0 else None
+
+
+_CATEGORIES = {"rate_limit", "authentication", "payment"}
+
+
+def _provider_error(exc: Exception, *, free: bool) -> KirosError:
+    """Map a KiraBridge error to a safe message; never uses exception text."""
+    info = getattr(exc, "provider_error", None)
+    category = info.get("category") if isinstance(info, dict) else None
+    if category in _CATEGORIES:
+        status = info.get("http_status")
+        status = status if type(status) is int and 100 <= status <= 599 else "?"
+        key = f"err.{category}" + ("_free" if category == "rate_limit" and free else "")
+        return KirosError(key, status=status)
+    code = getattr(exc, "code", None)
+    if isinstance(code, str) and code.replace("_", "").isalnum():
+        return KirosError("err.failed_code", code=code)
+    return KirosError("err.failed")

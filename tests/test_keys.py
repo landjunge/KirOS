@@ -7,6 +7,7 @@ import pickle
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import httpx
 import pytest
@@ -313,3 +314,16 @@ def test_sentinel_key_reaches_only_the_authorization_header(broker, monkeypatch,
     (session,) = sessions
     assert SENTINEL not in repr(session) and SENTINEL not in repr(session.history)
     assert all(SENTINEL not in value for value in os.environ.values())
+    journals = list(Path(os.environ["XDG_STATE_HOME"]).rglob("*.jsonl"))
+    assert journals and all(SENTINEL not in path.read_text() for path in journals)
+
+
+def test_status_and_messages_follow_the_language(monkeypatch):
+    from kiros.i18n import set_language
+
+    set_language("en")
+    monkeypatch.setattr(http.client, "HTTPConnection", _no_connection)
+    assert keys.key_status()[-1] == "Uses: no source; prompts end with agent_auth"
+    with pytest.raises(KeyUnavailable) as exc:
+        keys.resolve_credential()
+    assert str(exc.value).startswith("No OpenRouter key available (agent_auth)")

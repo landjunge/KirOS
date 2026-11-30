@@ -1,14 +1,17 @@
-"""Command line entry point for KirOS S2/S3."""
+"""Command line entry point for KirOS."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
 import sys
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 from kirabridge.kiros_api import OPENROUTER_FREE_MODELS, OPENROUTER_PAID_MODELS
 
+from kiros.config import Config, load_config, parse_cost
+from kiros.history import History
+from kiros.i18n import LANGUAGES, set_language, t
 from kiros.keys import key_status, resolve_credential
 from kiros.provider import (
     DEFAULT_MODEL,
@@ -18,64 +21,96 @@ from kiros.provider import (
 )
 from kiros.session import Session
 
+try:  # line editing for input(); no history file is ever persisted
+    import readline  # noqa: F401
+except ImportError:  # pragma: no cover - e.g. Windows
+    pass
+
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="kiros", description="KiraBridge OpenRouter CLI")
-    parser.add_argument("--model", default=DEFAULT_MODEL, help="Pinned model ID")
+    parser = argparse.ArgumentParser(prog="kiros", description=t("help.description"))
+    parser.add_argument("--model", default=None, help=t("help.model"))
+    parser.add_argument("--max-cost", type=_cost, default=None, help=t("help.max_cost"))
     parser.add_argument(
-        "--max-cost",
-        type=_cost,
-        default=Decimal("0"),
-        help="Per-process cost ceiling in USD (default: 0)",
+        "--allow-paid",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=t("help.allow_paid"),
     )
-    parser.add_argument("--allow-paid", action="store_true", help="Allow the listed paid model")
-    parser.add_argument("prompt", nargs="*", help="Prompt; omit for an interactive session")
+    parser.add_argument("--no-history", action="store_true", help=t("help.no_history"))
+    parser.add_argument("--lang", choices=LANGUAGES, default=None, help=t("help.lang"))
+    parser.add_argument("prompt", nargs="*", help=t("help.prompt"))
     return parser
 
 
 def _cost(value: str) -> Decimal:
     try:
-        parsed = Decimal(value)
-    except InvalidOperation:
-        raise argparse.ArgumentTypeError("--max-cost must be a decimal USD amount") from None
-    if not parsed.is_finite() or parsed < 0 or parsed > Decimal("1000000"):
-        raise argparse.ArgumentTypeError("--max-cost must be between 0 and 1000000 USD")
-    return parsed
+        return parse_cost(value)
+    except ValueError:
+        parsed = None
+        try:
+            parsed = Decimal(value)
+        except Exception:
+            pass
+        key = "cost.range" if parsed is not None and parsed.is_finite() else "cost.arg"
+        raise argparse.ArgumentTypeError(t(key)) from None
 
 
 def _print_models() -> None:
-    print("Kostenlos:")
+    print(t("models.free"))
     for model in sorted(OPENROUTER_FREE_MODELS):
         print(f"  {model}")
-    print("Bezahlt (nur mit --allow-paid und --max-cost):")
+    print(t("models.paid"))
     for model in sorted(OPENROUTER_PAID_MODELS):
         print(f"  {model}")
 
 
 def _cost_status(session: Session) -> str:
-    actual = f"${session.reported_cost_usd:.6f} USD" if session.reported_cost_known else "unbekannt"
-    return (
-        f"Gemeldete Kosten: {actual} · Budgetobergrenze: ${session.max_cost:.6f} USD · "
-        f"verbleibend: ${session.remaining_budget:.6f} USD"
+    actual = (
+        f"${session.reported_cost_usd:.6f} USD"
+        if session.reported_cost_known
+        else t("cost.unknown")
+    )
+    return t(
+        "cost.status",
+        actual=actual,
+        ceiling=f"{session.max_cost:.6f}",
+        remaining=f"{session.remaining_budget:.6f}",
     )
 
 
 def _footer(session: Session, result) -> str:
     tokens = (
-        f"Prompt {result.prompt_tokens} + Antwort {result.completion_tokens} Tokens"
+        t("footer.tokens", prompt=result.prompt_tokens, completion=result.completion_tokens)
         if result.prompt_tokens is not None and result.completion_tokens is not None
-        else "Tokens unbekannt"
+        else t("footer.tokens_unknown")
     )
     if result.reported_cost_usd is None:
-        cost = "Kosten unbekannt"
+        cost = t("footer.cost_unknown")
     else:
         cost = f"${result.reported_cost_usd:.6f} USD"
-    remaining = f" · Budget übrig ${session.remaining_budget:.6f} USD" if session.max_cost else ""
+    remaining = (
+        " · " + t("footer.remaining", remaining=f"{session.remaining_budget:.6f}")
+        if session.max_cost
+        else ""
+    )
     return f"{result.model} · {tokens} · {cost}{remaining}"
+
+
+def _is_paid(session: Session) -> bool:
+    return session.model not in OPENROUTER_FREE_MODELS and session.allow_paid
+
+
+def _check_budget(session: Session) -> None:
+    """Refuse a paid request before sending when the session ceiling is used up."""
+    if session.model in OPENROUTER_PAID_MODELS and session.max_cost > 0:
+        if session.remaining_budget <= 0:
+            raise KirosError("err.budget_exhausted")
 
 
 async def _send(session: Session, text: str) -> bool:
     try:
+        _check_budget(session)
         validate_model(
             session.model, allow_paid=session.allow_paid, max_cost=session.remaining_budget
         )
@@ -88,24 +123,38 @@ async def _send(session: Session, text: str) -> bool:
             credential=session.credential,
         )
     except KirosError as exc:
-        if session.model not in OPENROUTER_FREE_MODELS and session.allow_paid:
+        if _is_paid(session) and exc.key != "err.budget_exhausted":
             session.reserve_unknown_paid_attempt()
         print(str(exc), file=sys.stderr)
         return False
     except Exception:
         # An unclassified provider error may follow a transmitted request. Fail
         # closed for paid use and do not expose raw exception/provider details.
-        if session.model not in OPENROUTER_FREE_MODELS and session.allow_paid:
+        if _is_paid(session):
             session.reserve_unknown_paid_attempt()
-        print("Anfrage fehlgeschlagen; Ergebnis nicht bestätigt.", file=sys.stderr)
+        print(t("send.unconfirmed"), file=sys.stderr)
         return False
 
     session.record(text, result)
+    if session.journal is not None:
+        session.journal.write(model=result.model, prompt=text, answer=result.text, result=result)
     print(result.text)
     if not result.success:
-        print("Antwort ist unvollständig.", file=sys.stderr)
+        print(t("send.incomplete"), file=sys.stderr)
     print(_footer(session, result))
     return result.success
+
+
+def _run_request(session: Session, text: str) -> bool | None:
+    """Run one request; Ctrl-C cancels it (None). Paid cancels reserve the budget."""
+    try:
+        return asyncio.run(_send(session, text))
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        # The request may already have been transmitted: outcome is uncertain.
+        if _is_paid(session):
+            session.reserve_unknown_paid_attempt()
+        print("\n" + t("send.cancelled"), file=sys.stderr)
+        return None
 
 
 def _select_model(session: Session, value: str) -> None:
@@ -113,11 +162,14 @@ def _select_model(session: Session, value: str) -> None:
     session.model = value
 
 
-async def _repl(session: Session) -> int:
+def _repl(session: Session) -> int:
     while True:
         try:
-            line = (await asyncio.to_thread(input, "kiros> ")).strip()
+            line = input("kiros> ").strip()
         except EOFError:
+            print()
+            return 0
+        except KeyboardInterrupt:
             print()
             return 0
         if not line:
@@ -125,12 +177,15 @@ async def _repl(session: Session) -> int:
         command, _, argument = line.partition(" ")
         if command == "/quit":
             return 0
+        if command == "/help":
+            print(t("repl.help"))
+            continue
         if command == "/cost":
             print(_cost_status(session))
             continue
         if command == "/new":
             session.reset_conversation()
-            print("Gesprächskontext gelöscht; Sitzungsbudget bleibt bestehen.")
+            print(t("repl.new"))
             continue
         if command == "/model":
             if not argument:
@@ -141,33 +196,60 @@ async def _repl(session: Session) -> int:
             except KirosError as exc:
                 print(str(exc), file=sys.stderr)
                 continue
-            print(f"Modell: {session.model}")
+            print(t("repl.model", model=session.model))
             continue
         if command.startswith("/"):
-            print("Befehle: /model [ID], /cost, /new, /quit", file=sys.stderr)
+            print(t("repl.unknown"), file=sys.stderr)
             continue
-        await _send(session, line)
+        _run_request(session, line)
+
+
+def _pre_language(args: list[str]) -> str | None:
+    pre = argparse.ArgumentParser(add_help=False, exit_on_error=False)
+    pre.add_argument("--lang", choices=LANGUAGES, default=None)
+    try:
+        return pre.parse_known_args(args)[0].lang
+    except (argparse.ArgumentError, SystemExit):
+        return None
 
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
-    if args == ["models"]:
+    cli_lang = _pre_language(args)
+    set_language(cli_lang or "de")
+    try:
+        config = load_config()
+    except KirosError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    set_language(cli_lang or config.language or "de")
+
+    rest = [a for i, a in enumerate(args) if a != "--lang" and (i == 0 or args[i - 1] != "--lang")]
+    if rest == ["models"]:
         _print_models()
         return 0
-    if args == ["key", "status"]:
+    if rest == ["key", "status"]:
         try:
             lines = key_status()
         except Exception:
-            lines = ["OpenRouter-Schlüssel: Status nicht verfügbar"]
+            lines = [t("key.status_failed")]
         print("\n".join(lines))
         return 0
 
     parsed = _parser().parse_args(args)
+    return _run(parsed, config)
+
+
+def _run(parsed: argparse.Namespace, config: Config) -> int:
+    allow_paid = parsed.allow_paid if parsed.allow_paid is not None else bool(config.allow_paid)
+    max_cost = parsed.max_cost if parsed.max_cost is not None else config.max_cost or Decimal("0")
     session = Session(
-        model=parsed.model,
-        max_cost=parsed.max_cost,
-        allow_paid=parsed.allow_paid,
+        model=parsed.model or config.default_model or DEFAULT_MODEL,
+        max_cost=max_cost,
+        allow_paid=allow_paid,
     )
+    if not parsed.no_history and config.history is not False:
+        session.journal = History()
     try:
         validate_model(
             session.model, allow_paid=session.allow_paid, max_cost=session.remaining_budget
@@ -175,8 +257,8 @@ def main(argv: list[str] | None = None) -> int:
     except KirosError as exc:
         print(str(exc), file=sys.stderr)
         return 2
-    if parsed.allow_paid and parsed.max_cost <= 0:
-        print("--allow-paid erfordert ein positives --max-cost.", file=sys.stderr)
+    if allow_paid and max_cost <= 0:
+        print(t("err.allow_paid_cost"), file=sys.stderr)
         return 2
     # Resolve the key once per session; a broker refusal ends here, before any
     # provider request (SPEC S5).
@@ -186,11 +268,12 @@ def main(argv: list[str] | None = None) -> int:
         print(str(exc), file=sys.stderr)
         return 2
     except Exception:
-        print("OpenRouter-Schlüssel konnte nicht bezogen werden (agent_auth).", file=sys.stderr)
+        print(t("key.failed"), file=sys.stderr)
         return 2
     if parsed.prompt:
-        return 0 if asyncio.run(_send(session, " ".join(parsed.prompt))) else 2
-    return asyncio.run(_repl(session))
+        outcome = _run_request(session, " ".join(parsed.prompt))
+        return 130 if outcome is None else (0 if outcome else 2)
+    return _repl(session)
 
 
 if __name__ == "__main__":

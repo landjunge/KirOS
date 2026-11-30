@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from kirabridge.kiros_api import keychain_credential, keychain_status, opencode_credential
 
+from kiros.i18n import t
 from kiros.provider import KirosError
 
 BROKER_TOKEN_ENV = "FOURALLPASS_BROKER_TOKEN"
@@ -104,17 +105,12 @@ def broker_endpoint(url: str | None) -> tuple[str, int]:
         or parts.query
         or parts.fragment
     ):
-        raise KeyDenied(
-            "FOURALLPASS_BROKER_URL ist abgelehnt: nur http://127.0.0.1 oder http://[::1] "
-            "mit Port. Sitzung beendet, keine Anfrage gesendet."
-        )
+        raise KeyDenied("key.url_rejected")
     return str(address), port
 
 
 def _protocol_error() -> KeyDenied:
-    return KeyDenied(
-        "4AllPass-Broker hat ungültig geantwortet. Sitzung beendet, keine Anfrage gesendet."
-    )
+    return KeyDenied("key.broker_invalid")
 
 
 def request_from_broker(
@@ -177,10 +173,7 @@ def request_from_broker(
     except ValueError:
         data = None
     if response.status in (401, 403):
-        raise KeyDenied(
-            "4AllPass hat das Pairing-Token oder die Anfrage abgelehnt. "
-            "Sitzung beendet, keine Anfrage gesendet."
-        )
+        raise KeyDenied("key.token_rejected")
     if not isinstance(data, dict):
         raise _protocol_error()
     if data.get("status") == "approved" and response.status == 200:
@@ -193,10 +186,7 @@ def request_from_broker(
         if reason in UNAVAILABLE_REASONS:
             return None
         label = reason if reason in KNOWN_DENIAL_REASONS else "denied"
-        raise KeyDenied(
-            f"4AllPass hat den Schlüsselzugriff verweigert ({label}). "
-            "Sitzung beendet, keine Anfrage gesendet."
-        )
+        raise KeyDenied("key.denied", reason=label)
     raise _protocol_error()
 
 
@@ -226,9 +216,7 @@ def resolve_credential(environ: Mapping[str, str] | None = None) -> Credential:
     token = env.get(BROKER_TOKEN_ENV, "").strip()
     if token:
         if _valid_key(token) is None:
-            raise KeyDenied(
-                f"{BROKER_TOKEN_ENV} ist ungültig. Sitzung beendet, keine Anfrage gesendet."
-            )
+            raise KeyDenied("key.token_invalid")
         host, port = broker_endpoint(env.get(BROKER_URL_ENV))
         credential = request_from_broker(token, host, port)
         if credential is not None:
@@ -240,10 +228,7 @@ def resolve_credential(environ: Mapping[str, str] | None = None) -> Credential:
     value = _environment(env)
     if value:
         return Credential(value, "environment")
-    raise KeyUnavailable(
-        "Kein OpenRouter-Schlüssel verfügbar (agent_auth). Quellen: 4AllPass-Broker, "
-        "Keychain KiraBridge.OpenRouter, OpenCode auth.json; Stand: kiros key status."
-    )
+    raise KeyUnavailable("key.unavailable")
 
 
 def _broker_reachable(host: str, port: int) -> bool:
@@ -272,32 +257,31 @@ def key_status(environ: Mapping[str, str] | None = None) -> list[str]:
     env = os.environ if environ is None else environ
     rows: list[tuple[str, str, bool]] = []
     if not env.get(BROKER_TOKEN_ENV, "").strip():
-        rows.append(("4AllPass", f"kein Token ({BROKER_TOKEN_ENV} fehlt)", False))
+        rows.append(("4AllPass", "key.st.no_token", False))
     else:
         try:
             host, port = broker_endpoint(env.get(BROKER_URL_ENV))
         except KeyDenied:
-            rows.append(("4AllPass", "Adresse abgelehnt (nur 127.0.0.1 oder ::1)", False))
+            rows.append(("4AllPass", "key.st.url_rejected", False))
         else:
-            if _broker_reachable(host, port):
-                rows.append(("4AllPass", "bereit (Freigabe wird beim Start angefragt)", True))
-            else:
-                rows.append(("4AllPass", "nicht erreichbar", False))
-    keychain = _present(keychain_status)
-    rows.append(("Keychain", "vorhanden" if keychain else "nicht vorhanden", keychain))
-    opencode = _present(lambda: opencode_credential() is not None)
-    rows.append(("OpenCode auth.json", "vorhanden" if opencode else "nicht vorhanden", opencode))
+            ready = _broker_reachable(host, port)
+            rows.append(("4AllPass", "key.st.ready" if ready else "key.st.unreachable", ready))
+    for name, present in (
+        ("Keychain", _present(keychain_status)),
+        ("OpenCode auth.json", _present(lambda: opencode_credential() is not None)),
+    ):
+        rows.append((name, "key.st.present" if present else "key.st.absent", present))
     if env.get(ALLOW_ENV_KEY_ENV) != "1":
-        rows.append((ENV_KEY, f"deaktiviert ({ALLOW_ENV_KEY_ENV}=1 für CI)", False))
+        rows.append((ENV_KEY, "key.st.env_disabled", False))
     else:
         present = _valid_key(env.get(ENV_KEY)) is not None
-        rows.append((ENV_KEY, "vorhanden" if present else "nicht vorhanden", present))
-    lines = [f"{name}: {state}" for name, state, _ in rows]
+        rows.append((ENV_KEY, "key.st.present" if present else "key.st.absent", present))
+    lines = [f"{name}: {t(state)}" for name, state, _ in rows]
     usable = [name for name, _, ok in rows if ok]
     if not usable:
-        lines.append("Verwendet: keine Quelle; Prompts enden mit agent_auth")
+        lines.append(t("key.st.none"))
     elif usable[0] == "4AllPass" and len(usable) > 1:
-        lines.append(f"Verwendet: 4AllPass nach Freigabe, sonst {usable[1]}")
+        lines.append(t("key.st.uses_fallback", source=usable[1]))
     else:
-        lines.append(f"Verwendet: {usable[0]}")
+        lines.append(t("key.st.uses", source=usable[0]))
     return lines
