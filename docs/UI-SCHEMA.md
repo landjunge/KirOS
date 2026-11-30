@@ -6,13 +6,18 @@ KirOS 0.1.0 exposes a terminal interface. The `kiros` executable and `python -m 
 
 | Entry | Behavior |
 | --- | --- |
-| `kiros --help` | Shows the prompt argument and the model, cost, paid, tools, approval, history and language flags. |
+| `kiros --help` | Shows the prompt argument and the model, cost, paid, tools, approval, history and language flags, plus the subcommand list. `kiros --version` prints `kiros 0.1.0`. |
 | `kiros "PROMPT"` | Runs one OpenRouter request. Prints the answer and a footer with model, token and cost information to stdout. Errors and incomplete-answer notices go to stderr. A failed or incomplete request exits with status 2. |
 | `kiros` | Opens the `kiros>` prompt. Enter submits a nonempty line. `/quit`, Ctrl-D or Ctrl-C at the prompt closes the session. Ctrl-C during a request cancels it and returns to the prompt (a cancelled paid request reserves the remaining budget). Line editing uses `readline`; no readline history file is kept. |
 | `kiros models` | Lists the allowed free and paid model IDs; tool-capable models are marked `(tools)`. |
 | `kiros key status` | Shows one line per key source (4AllPass broker, Keychain, OpenCode `auth.json`, `OPENROUTER_API_KEY`) with its availability, then the source a session would use. It never shows a value or prefix and never sends an access request to 4AllPass. |
 | `/model [ID]`, `/cost`, `/new`, `/help` | In the interactive session, show or set the model, show spending and remaining budget, clear conversation context while retaining the model and budget, or list these commands. |
 | `/tools on\|off` | Turns agent tools on or off for the rest of the session. `on` needs a tool-capable model and prints the working-directory root. |
+| `/send TEAM RECIPIENT TEXT`, `/inbox [TEAM]`, `/acp AGENT PROMPT` | Send a team message, read the inbox or a team log, or run one ACP turn, as the subcommands below. Usage errors print a usage line on stderr and keep the session open. |
+| `kiros worker --json` | Reads one prompt from stdin, prints JSON lines on stdout and exits 0 on success, 2 otherwise. Diagnostics and tool lines go to stderr. |
+| `kiros team send TEAM RECIPIENT TEXT`, `kiros team inbox [TEAM]` | Team channel of the local KiraBridge service. `send` prints the service's JSON reply; `inbox` prints one line per message (`[kind] sender -> recipient: body`, control characters escaped) or `Keine Nachrichten.` / `No messages.`; `--json` prints the raw reply. |
+| `kiros mcp tools`, `kiros mcp call TOOL [JSON]` | Lists the service's granted MCP tools, or calls one with a JSON object and prints the JSON reply. A reply with `error` exits 2. |
+| `kiros acp AGENT [PROMPT]` | Drives an ACP agent (`qwen`, `claude`, `codex` or an absolute path). With a prompt: one turn. Without: one turn per input line (`acp> ` on a terminal), `/quit` or Ctrl-D ends. The answer text of each turn goes to stdout; a stop reason other than `end_turn` is noted on stderr and exits 2. |
 
 ## Agent tools
 
@@ -26,6 +31,16 @@ KirOS 0.1.0 exposes a terminal interface. The `kiros` executable and `python -m 
 | Limits | Commands: minimal environment (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TERM`, `TMPDIR`, `TZ`; secret-looking names dropped), 60 s timeout, 12 KB output. KiraBridge's tool loop: at most 16 tools, 32 KiB per tool result, 8 model turns and 16 tool calls per prompt, a 10-minute deadline for the whole prompt including approval waits, paid cost reserved per turn against the session ceiling. A limit hit ends the prompt with `Anfrage fehlgeschlagen (CODE)`. |
 
 The default model is `nvidia/nemotron-3-ultra-550b-a55b:free`. `--model` selects from the fixed model list. Paid use requires both `--allow-paid` and a positive `--max-cost` in USD per process. An unconfirmed paid outcome reserves the remaining budget. A paid request that would exceed the remaining session ceiling is refused before it is sent. Free models fall back to the other pinned free models when busy; paid models never fall back. Provider errors (rate limit, authentication, payment) are shown with a hint, never with raw provider text. Single-prompt mode exits with 130 on Ctrl-C. Conversation context and usage counters are held in memory for the process lifetime. [Session state](../src/kiros/session.py)
+
+## Worker and coordinator
+
+| Item | Behavior |
+| --- | --- |
+| Worker protocol | Every stdout line is JSON with `"kiros_worker": "1"`: first `{"type": "started"}`, last exactly one `{"type": "result", "success", "text", "model", "prompt_tokens", "completion_tokens", "reported_cost_usd"}`; failures add `error` (a catalog key such as `key.unavailable`). KiraBridge's agent kind `kiros` reads this protocol. [Worker](../src/kiros/worker.py) |
+| Worker grants | Free models only unless `--allow-paid --max-cost`. No tools without `--tools`; with `--tools` reads run, writes and commands only with `--auto-approve`; nothing is ever asked on the terminal. KiraBridge passes `--tools --auto-approve` only when Core granted `local_tools`. No session history is written. |
+| Completion hook | `--board BOARD --order-entry ENTRY [--task-id ID] [--workspace DIR] [--actor NAME]` records `completed` or `failed` with a one-line summary via KiraBridge `record_completion` (no next-task claim). The result line then carries `completion` (`entry_id`, `content_sha256`, `storage_confirmed`). A refused or unconfirmed write sets `success: false` and `completion_error`. Without `--workspace` the ThreadDesk workspace comes from the KiraBridge config. |
+| Team channel and MCP | Connects with `--principal` (default `local`) through the KiraBridge config (`--bridge-config`, else `KIRABRIDGE_CONFIG` or the installed config) to the local service, like `kirabridge team`. Each `send` gets a fresh idempotency key. Missing config or credentials and an unreachable service print one line and exit 2, without paths or tokens. [Coordinator](../src/kiros/coordinator.py) |
+| ACP | One agent process and one ACP v1 session per command; at most 50 turns, 300 s per turn (`--timeout`), 64 KiB answer text per turn. Permission requests are cancelled; the agent gets no file or terminal capability and a minimal environment. A timeout sends `session/cancel` and ends with `ACP-Sitzung abgebrochen (agent_interrupted)`; the prompt is never resent. [ACP session](../src/kiros/acp.py) |
 
 ## Configuration and history
 
@@ -42,4 +57,4 @@ KiraBridge desktop distribution and graphical embedding are planned. Track deliv
 
 ## Verification
 
-With the locked dependencies available, run `uv run --locked pytest -q` for the mocked command and provider tests. Use `uv run --locked kiros --help` and `uv run --locked kiros models` to inspect the entry point and model list without a provider request. [CLI tests](../tests/test_cli.py), [provider tests](../tests/test_provider.py), [key tests](../tests/test_keys.py), [tool tests](../tests/test_tools.py), [CI workflow](../.github/workflows/ci.yml)
+With the locked dependencies available, run `uv run --locked pytest -q` for the mocked command and provider tests. Use `uv run --locked kiros --help` and `uv run --locked kiros models` to inspect the entry point and model list without a provider request. [CLI tests](../tests/test_cli.py), [provider tests](../tests/test_provider.py), [key tests](../tests/test_keys.py), [tool tests](../tests/test_tools.py), [worker tests](../tests/test_worker.py), [team and MCP tests](../tests/test_coordinator.py), [ACP tests](../tests/test_acp.py), [K1 acceptance](../tests/test_k1_acceptance.py), [CI workflow](../.github/workflows/ci.yml)
