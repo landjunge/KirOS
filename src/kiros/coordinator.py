@@ -17,7 +17,7 @@ from typing import Any
 from kirabridge.kiros_api import MCPClientPool, load_bridge_config, local_peer
 
 from kiros.provider import KirosError
-from kiros.tools import visible
+from kiros.text import visible
 
 MESSAGE_KINDS = ("note", "question", "answer", "work", "result")
 CALL_TIMEOUT = 30

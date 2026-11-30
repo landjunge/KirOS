@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import builtins
-import json
 import os
-import stat
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -14,7 +12,6 @@ from kirabridge.kiros_api import OpenRouterAdapter
 from kiros import cli
 from kiros.cli import main
 from kiros.config import load_config
-from kiros.history import History, redact
 from kiros.i18n import set_language, t
 from kiros.keys import Credential
 from kiros.provider import DEFAULT_MODEL, KirosError, TurnResult, execute_prompt
@@ -151,21 +148,20 @@ def _write_config(tmp_path, body, mode=0o600):
 def test_config_values_and_cli_override(tmp_path, monkeypatch, capsys):
     _write_config(
         tmp_path,
-        f'default_model = "{PAID}"\nmax_cost = 0.5\nallow_paid = true\nlanguage = "en"\n'
-        "history = false\n",
+        f'default_model = "{PAID}"\nmax_cost = 0.5\nallow_paid = true\nlanguage = "en"\n',
     )
     cfg = load_config()
     assert (cfg.default_model, cfg.max_cost, cfg.allow_paid) == (PAID, Decimal("0.5"), True)
-    assert cfg.language == "en" and cfg.history is False
+    assert cfg.language == "en"
     sessions = []
 
-    async def fake_send(session, _text, _host=None):
+    async def fake_send(session, _text):
         sessions.append(session)
         return True
 
     monkeypatch.setattr(cli, "_send", fake_send)
     assert main(["hi"]) == 0
-    assert sessions[0].model == PAID and sessions[0].journal is None
+    assert sessions[0].model == PAID
     assert main(["--model", DEFAULT_MODEL, "--max-cost", "0.2", "--no-allow-paid", "hi"]) == 0
     assert sessions[1].model == DEFAULT_MODEL and sessions[1].max_cost == Decimal("0.2")
     assert sessions[1].allow_paid is False
@@ -178,7 +174,8 @@ def test_config_values_and_cli_override(tmp_path, monkeypatch, capsys):
         "max_cost = -1",
         'allow_paid = "yes"',
         'language = "fr"',
-        "history = 1",
+        "history = true",
+        "tools = true",
         "max_cost = true",
         'default_model = ""',
         "not toml [",
@@ -192,7 +189,7 @@ def test_bad_config_exits_2(tmp_path, body, capsys):
 
 
 def test_config_permission_warning(tmp_path, capsys):
-    _write_config(tmp_path, "history = true\n", mode=0o644)
+    _write_config(tmp_path, 'language = "de"\n', mode=0o644)
     load_config()
     assert "chmod 600" in capsys.readouterr().err
 
@@ -204,59 +201,6 @@ def test_xdg_config_home(tmp_path, monkeypatch):
     (tmp_path / "x" / "kiros" / "config.toml").write_text('language = "en"\n')
     os.chmod(tmp_path / "x" / "kiros" / "config.toml", 0o600)
     assert load_config().language == "en"
-
-
-# 4. history
-
-
-def test_redact_patterns():
-    text = (
-        "key sk-or-v1-abcdef123456 and Bearer abcdefghijkl1234 api_key=hunter2 "
-        f"hex {'a1' * 20} b64 {'Ab3' * 15} ok"
-    )
-    out = redact(text)
-    for leaked in ("sk-or", "abcdefghijkl1234", "hunter2", "a1" * 20, "Ab3" * 15):
-        assert leaked not in out
-    assert out.endswith(" ok") and "[REDACTED]" in out
-    assert redact("plain text 123") == "plain text 123"
-
-
-def test_history_file_permissions_and_content(tmp_path):
-    hist = History()
-    hist.write(model="m", prompt="use sk-or-secretsecret1", answer="a", result=_result())
-    hist.write(model="m", prompt="second", answer="b", result=_result())
-    assert stat.S_IMODE(hist.path.stat().st_mode) == 0o600
-    assert stat.S_IMODE(hist.path.parent.stat().st_mode) == 0o700
-    rows = [json.loads(line) for line in hist.path.read_text().splitlines()]
-    assert len(rows) == 2 and rows[0]["prompt"] == "use [REDACTED]"
-    assert rows[0]["cost_usd"] == "0" and rows[0]["prompt_tokens"] == 4
-    assert str(tmp_path / "state") in str(hist.path)
-
-
-async def test_send_writes_history_only_when_enabled(monkeypatch, tmp_path):
-    async def fake_exec(*_a, **_k):
-        return _result()
-
-    monkeypatch.setattr(cli, "execute_prompt", fake_exec)
-    on = Session(model=DEFAULT_MODEL, journal=History())
-    assert await cli._send(on, "hi")
-    assert on.journal.path.exists()
-    off = Session(model=DEFAULT_MODEL)
-    assert await cli._send(off, "hi")
-    assert len(list((tmp_path / "state" / "kiros").iterdir())) == 1
-
-
-def test_no_history_flag(monkeypatch):
-    sessions = []
-
-    async def fake_send(session, _t, _host=None):
-        sessions.append(session)
-        return True
-
-    monkeypatch.setattr(cli, "_send", fake_send)
-    main(["--no-history", "x"])
-    main(["x"])
-    assert sessions[0].journal is None and sessions[1].journal is not None
 
 
 # 5. Ctrl-C
@@ -274,7 +218,7 @@ def test_ctrl_c_during_request_returns_to_prompt_and_reserves_paid(monkeypatch, 
     lines = iter(["hello", "/cost", "/quit"])
     monkeypatch.setattr(builtins, "input", lambda _p: next(lines))
 
-    async def interrupted(session, _text, _host=None):
+    async def interrupted(session, _text):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli, "_send", interrupted)
@@ -366,21 +310,3 @@ def test_help_lists_repl_commands(monkeypatch, capsys):
 def test_stream_is_not_used():
     # KiraBridge posts with "stream": False; callbacks only carry request events.
     assert SimpleNamespace  # documented in the PR; no streaming implemented
-
-
-def test_config_model_without_tools_switches_when_tools_start(tmp_path, monkeypatch, capsys):
-    from kiros.provider import tools_model
-
-    nemotron = "nvidia/nemotron-3-ultra-550b-a55b:free"
-    _write_config(tmp_path, f'default_model = "{nemotron}"\ntools = true\nhistory = false\n')
-    sessions = []
-
-    async def fake_send(session, _text, _host=None):
-        sessions.append(session)
-        return True
-
-    monkeypatch.setattr(cli, "_send", fake_send)
-    assert main(["hi"]) == 0
-    assert sessions[0].tools is True and sessions[0].model == tools_model(nemotron)
-    assert sessions[0].model != nemotron
-    assert "verwende" in capsys.readouterr().err
