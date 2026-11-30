@@ -30,14 +30,7 @@
 
 KirOS ist eine Agenten-CLI fürs Terminal mit eigenem Quellcode-Repository. KiraBridge-Entwicklungspakete enthalten bereits die KirOS-CLI. Die gebündelte CLI wurde lokal auf macOS Intel geprüft. KirOS ist hier als Quellcode verfügbar. Ein eigener öffentlicher Installer steht noch aus. [KiraBridge-Paketierung im Quellcode](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
 
-> KirOS ist der Terminal-Chat der Werkzeugfamilie. Es baut nichts nach, was die anderen Werkzeuge schon können: Agenten und Teamkanal kommen von KiraBridge, Budgets, Limits und Modellliste künftig von TollGate, Schlüssel von 4AllPass.
-
-## Rolle in der Familie
-
-- **KirOS:** Chat im Terminal mit einem kostenlosen oder einem freigegebenen bezahlten OpenRouter-Modell, Kostenanzeige je Sitzung, Deutsch oder Englisch.
-- **KiraBridge:** Agenten (Claude, Codex, Qwen, OpenRouter und weitere), ihre Werkzeuge und Freigaben, der Teamkanal. KirOS schreibt und liest dort Nachrichten; Agenten und Werkzeuge bleiben bei KiraBridge.
-- **TollGate:** Nutzungslimits, Budgets, Modellliste und der Anbieteraufruf. KirOS leitet seine Modellaufrufe über das TollGate-Gateway, sobald es lokal läuft; bis dahin ruft KirOS OpenRouter über den Adapter von KiraBridge auf und behält seine Obergrenze je Sitzung.
-- **4AllPass:** Zugangsdaten. 4AllPass gibt Programmen keine Schlüssel heraus; mit TollGate braucht KirOS keinen eigenen Schlüssel.
+> KirOS ist der Terminal-Chat der Werkzeugfamilie. Jeder Zug geht an einen KiraBridge-Agenten; KiraBridge bringt die Agenten, ihre Schlüssel, Modelle, Werkzeuge und Freigaben mit und fragt vor jedem Lauf TollGate. KirOS hat keinen eigenen Anbieterzugang, Schlüssel oder eigenes Budget.
 
 ## Nutzung
 
@@ -45,22 +38,20 @@ KirOS ist eine Agenten-CLI fürs Terminal mit eigenem Quellcode-Repository. Kira
 uv sync --locked
 uv run kiros
 uv run kiros "Erkläre diesen Fehler"
-uv run kiros models
-uv run kiros key status
-uv run kiros --model nvidia/nemotron-3-ultra-550b-a55b:free "Fasse diesen Text zusammen"
-uv run kiros --model deepseek/deepseek-v4.1-flash --allow-paid --max-cost 0.10 "Erkläre diesen Fehler"
+uv run kiros --agent qwen "Prüfe diesen Diff"
+uv run kiros agents
 uv run kiros team send TEAM codex "Status: erledigt" --kind result
 uv run kiros team inbox [TEAM]
 uv run kiros mcp tools
 ```
 
-Die REPL unterstützt `/model [ID]`, `/cost`, `/send`, `/inbox`, `/new`, `/help` und `/quit`. Strg-C bricht eine laufende Anfrage ab und kehrt zum Prompt zurück; Strg-C am leeren Prompt oder Strg-D beendet. Im Einzelprompt-Modus endet Strg-C mit Status 130. Standard sind kostenlose Modelle; ist eines ausgelastet, weicht die Anfrage auf die anderen kostenlosen Modelle aus, bezahlte Modelle haben nie einen Rückfall. Bezahlte Nutzung braucht sowohl `--allow-paid` als auch eine positive Sitzungsobergrenze mit `--max-cost`. Antworten sind reiner Text und werden nicht gestreamt. KirOS schreibt keine Dateien: Es gibt keinen Sitzungsverlauf, und Ergebnisse von Agentenarbeit gehören über KiraBridge nach ThreadDesk.
+Jeder Prompt wird ein Auftrag `agent.execute` für den gewählten Agenten (Standard `openrouter`; `--agent`, `agent = "..."` in der Konfiguration oder `/agent NAME`). KirOS wartet, bis der Auftrag endet, und zeigt die Antwort und eine Fußzeile mit Agent, Modell, Tokens, gemeldeten Kosten und der Entscheidung von TollGate. Braucht ein Auftrag eine Freigabe, zeigt KirOS den lokalen Freigabe-Link. Strg-C beendet das Warten; ein schon angenommener Auftrag läuft in KiraBridge weiter und wird nie doppelt gesendet. `kiros agents` listet die Agenten, die KiraBridge meldet, und markiert die, die dieser Prinzipal nicht nutzen darf.
 
-`kiros key status` zeigt jede Schlüsselquelle und welche eine Sitzung nutzen würde: den 4AllPass-Broker (mit `FOURALLPASS_BROKER_TOKEN`), den Keychain-Eintrag `KiraBridge.OpenRouter`, danach OpenCode `auth.json`; siehe [docs/BROKER.md](docs/BROKER.md). Schlüsselwerte bleiben im Speicher und erscheinen weder als Kommandozeilenargument noch in der Umgebung oder Ausgabe.
+Die REPL unterstützt `/agent [NAME]`, `/cost`, `/new`, `/send`, `/inbox`, `/help` und `/quit`. Der Gesprächskontext (die letzten 8 Züge) geht mit jedem Prompt mit; ein Agentenwechsel löscht ihn. KirOS schreibt keine Dateien.
 
-`kiros team send/inbox`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `local`; `--bridge-config`). Arbeit für Claude, Codex, Qwen oder einen anderen Agenten geht an KiraBridge, zum Beispiel mit dem Dienst-Werkzeug `team_work_create`.
+`kiros team send/inbox`, `/send`, `/inbox`, `kiros agents` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `local`; `--bridge-config`).
 
-Die Ausgabesprache ist standardmäßig Deutsch; `--lang en` oder `language = "en"` in der Konfiguration schaltet auf Englisch. Die optionale, nur gelesene Konfiguration `~/.config/kiros/config.toml` (Ort überschreibbar mit `KIROS_CONFIG_HOME` oder `XDG_CONFIG_HOME`) kennt `default_model`, `max_cost`, `allow_paid` und `language`; Kommandozeilenoptionen haben Vorrang, unbekannte Schlüssel oder ungültige Werte enden mit Status 2, und eine für Gruppe oder Andere lesbare Datei löst eine Warnung aus.
+Die Ausgabesprache ist standardmäßig Deutsch; `--lang en` oder `language = "en"` in der Konfiguration schaltet auf Englisch. Die optionale, nur gelesene Konfiguration `~/.config/kiros/config.toml` (Ort überschreibbar mit `KIROS_CONFIG_HOME` oder `XDG_CONFIG_HOME`) kennt `agent` und `language`; Kommandozeilenoptionen haben Vorrang, unbekannte Schlüssel oder ungültige Werte enden mit Status 2, und eine für Gruppe oder Andere lesbare Datei löst eine Warnung aus.
 
 Das [UI-Schema](docs/UI-SCHEMA.md) beschreibt die verfügbaren Befehle, das Terminalverhalten und die Prüfschritte.
 

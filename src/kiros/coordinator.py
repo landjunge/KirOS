@@ -1,22 +1,24 @@
-"""Coordinator access to the local KiraBridge daemon (SPEC K1): team channel and MCP.
+"""Access to the local KiraBridge daemon: agent turns, team channel and MCP.
 
-KirOS opens the same authenticated MCP connection ``kirabridge team`` and
-``kirabridge message`` use (``load_bridge_config`` -> ``local_peer`` ->
-``MCPClientPool``). There is no second message store: ``/send`` is the daemon's
-``team_message_send``, ``/inbox`` its ``team_messages``, and every other tool the
-principal is granted (``team_work_create`` to hand work to a worker, ...) is
-reachable through ``kiros mcp call``. The principal token stays inside the peer.
+KirOS opens the same authenticated MCP connection ``kirabridge team`` uses
+(``load_bridge_config`` -> ``local_peer`` -> ``MCPClientPool``). A chat turn is one
+``agent.execute`` task (``task_request``, then ``task_get`` until it ends): KiraBridge
+runs the agent with its own keys, models, approvals and TollGate budget check.
+``/send`` is the daemon's ``team_message_send``, ``/inbox`` its ``team_messages``.
+The principal token stays inside the peer.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 import uuid
 from typing import Any
 
 from kirabridge.kiros_api import MCPClientPool, load_bridge_config, local_peer
 
-from kiros.provider import KirosError
+from kiros.errors import KirosError
 from kiros.text import visible
 
 MESSAGE_KINDS = ("note", "question", "answer", "work", "result")
@@ -67,6 +69,82 @@ async def call(
         raise
     except Exception as exc:
         raise _bridge_error(exc, default="coord.unreachable") from None
+
+
+TERMINAL_STATES = {"completed", "failed", "blocked", "unknown", "cancelled"}
+POLL_INTERVAL = 1.0
+
+
+def turn_request(agent: str, prompt: str, *, cwd: str, timeout: float) -> dict:
+    task_id = "kiros-" + uuid.uuid4().hex
+    return {
+        "request": {
+            "task_id": task_id,
+            "idempotency_key": task_id,
+            "operation": "agent.execute",
+            "arguments": {"agent": agent, "prompt": prompt, "cwd": cwd, "timeout": timeout},
+        }
+    }
+
+
+async def ask(
+    agent: str,
+    prompt: str,
+    *,
+    cwd: str,
+    timeout: float,
+    principal: str = "local",
+    config_path: str | None = None,
+    pool_factory=None,
+    on_approval=None,
+    clock=time.monotonic,
+    sleep=asyncio.sleep,
+) -> dict:
+    """One agent turn through KiraBridge; returns the final task (never resent)."""
+    try:
+        config = load_bridge_config(config_path)
+        peer = local_peer(config, principal)
+    except Exception as exc:
+        raise _bridge_error(exc) from None
+    arguments = turn_request(agent, prompt, cwd=cwd, timeout=timeout)
+    task_id = arguments["request"]["task_id"]
+    deadline = clock() + timeout + 60
+    try:
+        async with (pool_factory or MCPClientPool)(call_timeout=CALL_TIMEOUT) as pool:
+            await pool.connect(peer)
+            task = _structured(await pool.call("daemon", "task_request", arguments))
+            if task.get("approval_required") and on_approval is not None:
+                on_approval(task.get("local_approval_url") or "")
+            while not task.get("error") and task.get("state") not in TERMINAL_STATES:
+                if clock() >= deadline:
+                    raise KirosError("send.unconfirmed", task=task_id)
+                await sleep(POLL_INTERVAL)
+                task = _structured(await pool.call("daemon", "task_get", {"task_id": task_id}))
+    except KirosError:
+        raise
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        raise _bridge_error(exc, default="coord.unreachable") from None
+    return {**task, "id": task.get("id") or task_id}
+
+
+async def agents(**options) -> list[tuple[str, str, bool]]:
+    """(id, kind, permitted for agent.execute) for each agent KiraBridge reports."""
+    result = await call("agent_inventory", {}, **options)
+    rows = []
+    for item in result.get("agents") or []:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            continue
+        handoff = (
+            item.get("visible_handoff") if isinstance(item.get("visible_handoff"), dict) else {}
+        )
+        permission = (
+            handoff.get("permission") if isinstance(handoff.get("permission"), dict) else {}
+        )
+        permitted = permission.get("authorized", item.get("authorized")) is True
+        rows.append((visible(item["id"])[:60], visible(str(item.get("kind", "?")))[:40], permitted))
+    return rows
 
 
 async def list_tools(
