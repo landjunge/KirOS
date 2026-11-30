@@ -63,7 +63,7 @@ Prompt commands and the interactive session obtain the key once at start, in the
 
 ## Desktop status and decisions
 
-KiraBridge desktop distribution and graphical embedding are planned. Track delivery and implementation in ThreadDesk **KirOS Arbeiten** `93f71033d45f` (entries `468dbf971aa1` and `320dc8cd5267`). The Big Plan decision `7fb455b083f7:cd7aae5362cd` names Agent Authority as the Family visual reference for graphical surfaces. [KirOS specification](SPEC.md)
+A graphical surface in the KiraBridge desktop app is planned; Agent Authority is the visual reference for it. [KirOS specification](SPEC.md)
 
 ## Verification
 
