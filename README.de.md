@@ -84,4 +84,4 @@ Die Planung liegt im ThreadDesk-Thread „KirOS Arbeiten“. Entscheidungen für
 
 ## Lizenz
 
-Netzwerkpunkt Personal Use License 1.0 (siehe `LICENSE`).
+Netzwerkpunkt Personal Use License 1.0 (siehe [LICENSE](LICENSE)).
