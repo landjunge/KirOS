@@ -23,8 +23,6 @@ class Config:
     max_cost: Decimal | None = None
     allow_paid: bool | None = None
     language: str | None = None
-    history: bool | None = None
-    tools: bool | None = None
 
 
 def parse_cost(value: object) -> Decimal:
@@ -82,11 +80,10 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
             values["max_cost"] = parse_cost(data["max_cost"])
         except ValueError:
             raise bad("max_cost") from None
-    for key in ("allow_paid", "history", "tools"):
-        if key in data:
-            if not isinstance(data[key], bool):
-                raise bad(key)
-            values[key] = data[key]
+    if "allow_paid" in data:
+        if not isinstance(data["allow_paid"], bool):
+            raise bad("allow_paid")
+        values["allow_paid"] = data["allow_paid"]
     if "language" in data:
         if data["language"] not in LANGUAGES:
             raise bad("language")

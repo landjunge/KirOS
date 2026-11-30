@@ -314,8 +314,8 @@ def test_sentinel_key_reaches_only_the_authorization_header(broker, monkeypatch,
     (session,) = sessions
     assert SENTINEL not in repr(session) and SENTINEL not in repr(session.history)
     assert all(SENTINEL not in value for value in os.environ.values())
-    journals = list(Path(os.environ["XDG_STATE_HOME"]).rglob("*.jsonl"))
-    assert journals and all(SENTINEL not in path.read_text() for path in journals)
+    # KirOS writes no files: nothing below the state directory.
+    assert not list(Path(os.environ["XDG_STATE_HOME"]).rglob("*"))
 
 
 def test_status_and_messages_follow_the_language(monkeypatch):
