@@ -34,6 +34,9 @@ AGENTS = {
     "claude": ("claude-agent-acp",),
     "codex": ("codex-acp",),
 }
+# Session mode that makes each known agent ask before edits and commands. Their own
+# defaults ("auto", "agent") approve on their own, so KirOS's [j/N] never came.
+ASK_MODES = {"qwen": "default", "claude": "default", "codex": "read-only"}
 TURN_TIMEOUT = 300.0
 SETUP_TIMEOUT = 60.0
 MAX_TURNS = 50
@@ -84,7 +87,10 @@ class ACPSession:
         approve: Callable[[str], bool] | None = None,
         agent: str | None = None,
         show: Callable[[str], None] | None = None,
+        ask_mode: str | None = None,
     ):
+        # Required session mode; a known agent that does not offer it is refused.
+        self.ask_mode = ask_mode
         self.command = command
         # Without an approver every permission request is rejected.
         self.approve = approve or (lambda _summary: False)
@@ -121,9 +127,11 @@ class ACPSession:
             )
             if not isinstance(init, dict) or init.get("protocolVersion") != 1:
                 raise KirosError("acp.protocol")
-            await self.client.request(
+            session = await self.client.request(
                 "session/new", {"cwd": str(self.cwd), "mcpServers": []}, SETUP_TIMEOUT
             )
+            if self.ask_mode is not None:
+                await self._set_ask_mode(session)
         except BaseException:
             await self.close()
             raise
@@ -131,6 +139,20 @@ class ACPSession:
 
     async def __aexit__(self, *exc) -> None:
         await self.close()
+
+    async def _set_ask_mode(self, session) -> None:
+        """Switch to the asking mode before any prompt; fail closed without it."""
+        modes = session.get("modes") if isinstance(session, dict) else None
+        modes = modes if isinstance(modes, dict) else {}
+        offered = {m.get("id") for m in _items(modes.get("availableModes"))}
+        if self.ask_mode not in offered:
+            raise KirosError("acp.mode_missing", agent=_field(self.agent), mode=self.ask_mode)
+        if modes.get("currentModeId") != self.ask_mode:
+            await self.client.request(
+                "session/set_mode",
+                {"sessionId": self.session_id, "modeId": self.ask_mode},
+                SETUP_TIMEOUT,
+            )
 
     async def _on_request(self, method: str, params) -> dict | None:
         if method == "session/request_permission":

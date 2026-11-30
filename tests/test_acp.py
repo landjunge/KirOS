@@ -38,7 +38,14 @@ while line := sys.stdin.readline():
         send({"jsonrpc": "2.0", "id": ident, "result": {"protocolVersion": 1}})
     elif method == "session/new":
         print("diagnostic line that is not JSON", flush=True)
-        send({"jsonrpc": "2.0", "id": ident, "result": {"sessionId": "sess-1"}})
+        result = {"sessionId": "sess-1"}
+        if "--modes" in sys.argv:
+            current = sys.argv[sys.argv.index("--modes") + 1]
+            result["modes"] = {"currentModeId": current, "availableModes": [
+                {"id": "default", "name": "Ask"}, {"id": "auto", "name": "Auto"}]}
+        send({"jsonrpc": "2.0", "id": ident, "result": result})
+    elif method == "session/set_mode":
+        send({"jsonrpc": "2.0", "id": ident, "result": {}})
     elif method == "session/prompt":
         turn += 1
         text = message["params"]["prompt"][0]["text"]
@@ -315,3 +322,31 @@ def test_qwen_is_started_in_asking_mode_and_options_may_follow_the_agent():
     assert AGENTS["qwen"][-2:] == ("--approval-mode", "default")
     args = commands._parser("acp").parse_intermixed_args(["qwen", "--auto-approve", "do it"])
     assert args.agent == "qwen" and args.auto_approve and args.prompt == ["do it"]
+
+
+async def test_known_agents_are_switched_to_their_asking_mode(fake_agent, tmp_path):
+    command, log = fake_agent
+    async with ACPSession([*command, "--modes", "auto"], cwd=tmp_path, ask_mode="default"):
+        pass
+    assert [m["params"] for m in sent(log, "session/set_mode")] == [
+        {"sessionId": "sess-1", "modeId": "default"}
+    ]
+    log.write_text("")
+    async with ACPSession([*command, "--modes", "default"], cwd=tmp_path, ask_mode="default"):
+        pass
+    assert sent(log, "session/set_mode") == []  # already asking
+
+
+async def test_an_agent_without_the_asking_mode_is_refused_before_any_prompt(fake_agent, tmp_path):
+    command, log = fake_agent
+    for extra, mode in (([], "default"), (["--modes", "auto"], "read-only")):
+        with pytest.raises(KirosError) as refused:
+            async with ACPSession([*command, *extra], cwd=tmp_path, ask_mode=mode):
+                pass
+        assert refused.value.key == "acp.mode_missing"
+    assert sent(log, "session/prompt") == []
+
+
+def test_asking_modes_cover_every_known_agent():
+    assert acp.ASK_MODES == {"qwen": "default", "claude": "default", "codex": "read-only"}
+    assert set(acp.ASK_MODES) == set(AGENTS)

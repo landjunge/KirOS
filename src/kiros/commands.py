@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 from kiros import coordinator, worker
-from kiros.acp import TURN_TIMEOUT, ACPSession, command_for
+from kiros.acp import ASK_MODES, TURN_TIMEOUT, ACPSession, command_for
 from kiros.i18n import t
 from kiros.provider import KirosError
 from kiros.tools import Approver, visible
@@ -107,7 +107,11 @@ async def _acp(args: argparse.Namespace) -> int:
     agent = Path(args.agent).name
     try:
         async with ACPSession(
-            command, timeout=args.timeout, approve=approver, agent=agent
+            command,
+            timeout=args.timeout,
+            approve=approver,
+            agent=agent,
+            ask_mode=ASK_MODES.get(args.agent),  # names only; a path keeps its own mode
         ) as session:
             if args.prompt:
                 return await _acp_turn(session, " ".join(args.prompt))
