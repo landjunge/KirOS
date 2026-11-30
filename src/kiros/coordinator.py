@@ -23,9 +23,26 @@ MESSAGE_KINDS = ("note", "question", "answer", "work", "result")
 CALL_TIMEOUT = 30
 
 
+ERROR_TEXT_LIMIT = 2000
+
+
 def _structured(response: Any) -> dict:
     value = getattr(response, "structuredContent", None)
-    return value if isinstance(value, dict) else {"error": {"code": "invalid_response"}}
+    if isinstance(value, dict):
+        return value
+    if getattr(response, "isError", False):
+        # A rejected call (e.g. argument validation) carries its reason only as
+        # text content. Show it bounded and escaped instead of hiding it.
+        text = "\n".join(
+            part.text
+            for part in getattr(response, "content", None) or []
+            if isinstance(getattr(part, "text", None), str)
+        )
+        error = {"code": "tool_error"}
+        if text.strip():
+            error["message"] = visible(text.strip()[:ERROR_TEXT_LIMIT])
+        return {"error": error}
+    return {"error": {"code": "invalid_response"}}
 
 
 async def call(
