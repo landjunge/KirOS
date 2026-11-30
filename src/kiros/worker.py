@@ -35,8 +35,8 @@ from kiros.provider import (
     MAX_PROMPT_BYTES,
     KirosError,
     execute_prompt,
+    tools_model,
     validate_model,
-    validate_tools_model,
 )
 from kiros.tools import Approver, ToolHost
 
@@ -121,7 +121,9 @@ async def _execute(args: argparse.Namespace, prompt: str, credential):
     paid = validate_model(args.model, allow_paid=args.allow_paid, max_cost=args.max_cost)
     host = None
     if args.tools:
-        validate_tools_model(args.model)
+        # Nobody can answer a refusal here: a free model without tools runs on the
+        # default tool model instead; the result line names the model used.
+        args.model = tools_model(args.model)
         # Never interactive: writes and commands run only with the passed grant.
         approver = Approver(auto_approve=args.auto_approve, interactive=False)
         host = ToolHost(Path.cwd(), approve=approver)

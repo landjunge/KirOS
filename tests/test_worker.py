@@ -149,10 +149,12 @@ def test_granted_tools_may_write_inside_the_cwd(provider, monkeypatch, capsys, t
     assert code == 0 and (tmp_path / "out.txt").read_text() == "done"
 
 
-def test_tools_need_a_tool_model(provider, monkeypatch, capsys):
-    provider()
-    code, lines, _ = run_worker(monkeypatch, capsys, ["--tools"])
-    assert code == 2 and lines[-1]["error"] == "err.tools_model"
+def test_tools_run_a_free_model_without_tools_on_the_default(provider, monkeypatch, capsys):
+    mock = provider(reply("switched"))
+    argv = ["--tools", "--model", "nvidia/nemotron-3-ultra-550b-a55b:free"]
+    code, lines, _ = run_worker(monkeypatch, capsys, argv)
+    assert code == 0 and lines[-1]["text"] == "switched"
+    assert mock.bodies[0]["models"][0] == TOOL_MODEL and lines[-1]["model"] == TOOL_MODEL
 
 
 def test_result_is_recorded_and_read_back_on_the_board(provider, monkeypatch, capsys, tmp_path):

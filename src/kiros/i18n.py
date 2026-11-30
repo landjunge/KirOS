@@ -33,6 +33,7 @@ _CATALOG: dict[str, dict[str, str]] = {
             "brauchen je eine Freigabe."
         ),
         "repl.tools_off": "Werkzeuge aus.",
+        "tools.switched": "Werkzeuge brauchen ein werkzeugfähiges Modell: verwende {model}.",
         "repl.tools_usage": "Verwendung: /tools on|off",
         "models.tools": " (Werkzeuge)",
         "err.tools_model": (
@@ -226,6 +227,7 @@ _CATALOG: dict[str, dict[str, str]] = {
             "Tools on (root: {root}). Reads run directly; each write and command needs approval."
         ),
         "repl.tools_off": "Tools off.",
+        "tools.switched": "Tools need a tool-capable model: using {model}.",
         "repl.tools_usage": "Usage: /tools on|off",
         "models.tools": " (tools)",
         "err.tools_model": (

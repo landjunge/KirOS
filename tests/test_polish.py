@@ -366,3 +366,21 @@ def test_help_lists_repl_commands(monkeypatch, capsys):
 def test_stream_is_not_used():
     # KiraBridge posts with "stream": False; callbacks only carry request events.
     assert SimpleNamespace  # documented in the PR; no streaming implemented
+
+
+def test_config_model_without_tools_switches_when_tools_start(tmp_path, monkeypatch, capsys):
+    from kiros.provider import tools_model
+
+    nemotron = "nvidia/nemotron-3-ultra-550b-a55b:free"
+    _write_config(tmp_path, f'default_model = "{nemotron}"\ntools = true\nhistory = false\n')
+    sessions = []
+
+    async def fake_send(session, _text, _host=None):
+        sessions.append(session)
+        return True
+
+    monkeypatch.setattr(cli, "_send", fake_send)
+    assert main(["hi"]) == 0
+    assert sessions[0].tools is True and sessions[0].model == tools_model(nemotron)
+    assert sessions[0].model != nemotron
+    assert "verwende" in capsys.readouterr().err

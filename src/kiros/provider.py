@@ -19,7 +19,8 @@ from kirabridge.kiros_api import (
 
 from kiros.i18n import t
 
-DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
+# Free and tool-capable, so `/tools on` works without changing the model.
+DEFAULT_MODEL = "particle-ai/particle-1:free"
 MAX_PROMPT_BYTES = 262_144
 MAX_OUTPUT_TOKENS = 1024
 TOOL_MAX_TURNS = 8
@@ -71,6 +72,20 @@ def validate_tools_model(model: str) -> None:
     if model not in OPENROUTER_TOOL_MODELS:
         models = ", ".join(sorted(m for m in OPENROUTER_TOOL_MODELS if m in OPENROUTER_FREE_MODELS))
         raise KirosError("err.tools_model", models=models)
+
+
+def tools_model(model: str) -> str:
+    """The model for a run with tools: a free model without tools becomes the default.
+
+    Paid models are never swapped (another model would change the cost); one
+    without tools is refused like before.
+    """
+    if model in OPENROUTER_TOOL_MODELS:
+        return model
+    if model in OPENROUTER_FREE_MODELS:
+        return DEFAULT_MODEL
+    validate_tools_model(model)
+    return model
 
 
 async def execute_prompt(
