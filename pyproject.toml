@@ -16,7 +16,7 @@ kiros = "kiros.cli:main"
 dev = ["pytest>=8,<10", "pytest-asyncio>=1,<2", "ruff>=0.14,<1"]
 
 [tool.uv.sources]
-kirabridge = { git = "https://github.com/landjunge/KiraBridge.git", rev = "8e1cd4e6f313a371e733e273e1fcfcee71f69bc2" }
+kirabridge = { git = "https://github.com/landjunge/KiraBridge.git", rev = "9cfa64990de5332110bf16353455bad7a133b318" }
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

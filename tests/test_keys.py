@@ -297,7 +297,7 @@ def test_sentinel_key_reaches_only_the_authorization_header(broker, monkeypatch,
     sessions = []
     real_send = cli._send
 
-    async def send(session, text):
+    async def send(session, text, _host=None):
         sessions.append(session)
         return await real_send(session, text)
 

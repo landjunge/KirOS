@@ -159,7 +159,7 @@ def test_config_values_and_cli_override(tmp_path, monkeypatch, capsys):
     assert cfg.language == "en" and cfg.history is False
     sessions = []
 
-    async def fake_send(session, _text):
+    async def fake_send(session, _text, _host=None):
         sessions.append(session)
         return True
 
@@ -249,7 +249,7 @@ async def test_send_writes_history_only_when_enabled(monkeypatch, tmp_path):
 def test_no_history_flag(monkeypatch):
     sessions = []
 
-    async def fake_send(session, _t):
+    async def fake_send(session, _t, _host=None):
         sessions.append(session)
         return True
 
@@ -274,7 +274,7 @@ def test_ctrl_c_during_request_returns_to_prompt_and_reserves_paid(monkeypatch, 
     lines = iter(["hello", "/cost", "/quit"])
     monkeypatch.setattr(builtins, "input", lambda _p: next(lines))
 
-    async def interrupted(session, _text):
+    async def interrupted(session, _text, _host=None):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli, "_send", interrupted)

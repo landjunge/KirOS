@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
+from pathlib import Path
 
 from kiros.history import History
 from kiros.provider import TurnResult
@@ -22,6 +23,9 @@ class Session:
     completion_tokens: int = 0
     history: list[tuple[str, str]] = field(default_factory=list)
     journal: History | None = None
+    tools: bool = False
+    tool_root: Path = field(default_factory=lambda: Path.cwd().resolve())
+    approver: Callable[[str], bool] = lambda _summary: False
     # In-memory key holder (kiros.keys.Credential); excluded from repr.
     credential: Callable[[], str] | None = field(default=None, repr=False)
 

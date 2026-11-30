@@ -43,16 +43,21 @@ class History:
         self.path = state_dir(env) / f"{stamp}-{os.getpid()}.jsonl"
         self._warned = False
 
-    def write(self, *, model: str, prompt: str, answer: str, result) -> None:
+    def write(self, *, model: str, prompt: str, answer: str, result, tool_calls=()) -> None:
+        cost = getattr(result, "reported_cost_usd", None)
         record = {
             "ts": datetime.now(UTC).isoformat(timespec="seconds"),
             "model": model,
             "prompt": redact(prompt),
             "answer": redact(answer),
-            "prompt_tokens": result.prompt_tokens,
-            "completion_tokens": result.completion_tokens,
-            "cost_usd": None if result.reported_cost_usd is None else str(result.reported_cost_usd),
+            "prompt_tokens": getattr(result, "prompt_tokens", None),
+            "completion_tokens": getattr(result, "completion_tokens", None),
+            "cost_usd": None if cost is None else str(cost),
         }
+        if tool_calls:
+            record["tool_calls"] = [
+                {key: redact(str(value)) for key, value in call.items()} for call in tool_calls
+            ]
         try:
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             os.chmod(self.path.parent, 0o700)
