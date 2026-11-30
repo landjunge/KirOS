@@ -301,36 +301,61 @@ def test_cli_piped_stdin_denies_writes_unless_auto_approve(monkeypatch, tmp_path
     assert (tmp_path / "w.txt").read_text() == "x"
 
 
+NO_TOOL_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
+
+
 def test_cli_tools_off_by_default_and_model_gate(monkeypatch, capsys):
     seen = {}
 
     async def fake_send(session, _text, host=None):
-        seen["host"] = host
+        seen["host"], seen["model"] = host, session.model
         return True
 
     monkeypatch.setattr(cli, "_send", fake_send)
     assert main(["--no-history", "hi"]) == 0
     assert seen["host"] is None
-    assert main(["--tools", "--no-history", "hi"]) == 2
+    # The default model can use tools: nothing to switch.
+    assert main(["--tools", "--no-history", "hi"]) == 0
+    assert seen["host"] is not None and seen["model"] == TOOL_MODEL
+    assert "verwende" not in capsys.readouterr().err
+    # A model named on this call is never swapped.
+    assert main(["--tools", "--model", NO_TOOL_MODEL, "--no-history", "hi"]) == 2
     assert "Werkzeugfähig" in capsys.readouterr().err
 
 
-def test_repl_tools_toggle(monkeypatch, capsys):
+def test_repl_tools_on_switches_a_free_model_without_tools(monkeypatch, capsys):
     hosts = []
 
     async def fake_send(session, _text, host=None):
-        hosts.append(host)
+        hosts.append((host, session.model))
         return True
 
     monkeypatch.setattr(cli, "_send", fake_send)
-    lines = iter(
-        ["/tools on", f"/model {TOOL_MODEL}", "/tools on", "a", "/tools off", "b", "/quit"]
-    )
+    lines = iter(["/tools on", "a", f"/model {NO_TOOL_MODEL}", "/tools off", "b", "/quit"])
     monkeypatch.setattr("builtins.input", lambda _p="": next(lines))
-    assert main(["--no-history"]) == 0
-    assert hosts[0] is not None and hosts[1] is None
+    assert main(["--no-history", "--model", NO_TOOL_MODEL]) == 0
+    assert hosts[0][0] is not None and hosts[0][1] == TOOL_MODEL
+    assert hosts[1][0] is None and hosts[1][1] == TOOL_MODEL
     out = capsys.readouterr()
-    assert "Werkzeugfähig" in out.err and "Werkzeuge an" in out.out and "Werkzeuge aus" in out.out
+    assert f"verwende {TOOL_MODEL}" in out.err
+    # While tools are on, an explicit /model without tools is refused, not swapped.
+    assert "Werkzeugfähig" in out.err
+    assert "Werkzeuge an" in out.out and "Werkzeuge aus" in out.out
+
+
+def test_tools_model_keeps_tool_models_and_paid_models():
+    from kirabridge.kiros_api import OPENROUTER_PAID_MODELS, OPENROUTER_TOOL_MODELS
+
+    from kiros.provider import DEFAULT_MODEL, tools_model
+
+    assert DEFAULT_MODEL in OPENROUTER_TOOL_MODELS
+    assert tools_model(NO_TOOL_MODEL) == DEFAULT_MODEL
+    assert tools_model("baidu/ernie-5.5-flash-preview:free") == "baidu/ernie-5.5-flash-preview:free"
+    for paid in OPENROUTER_PAID_MODELS:
+        assert tools_model(paid) == paid
+    with pytest.raises(KirosError) as exc:
+        tools_model("vendor/unlisted")
+    assert exc.value.key == "err.tools_model"
 
 
 # command environment and limits

@@ -22,6 +22,7 @@ from kiros.provider import (
     DEFAULT_MODEL,
     KirosError,
     execute_prompt,
+    tools_model,
     validate_model,
     validate_tools_model,
 )
@@ -202,13 +203,21 @@ def _select_model(session: Session, value: str) -> None:
     session.model = value
 
 
+def _switch_for_tools(session: Session) -> None:
+    """Tools on with a free model that has none: use the default tool model, visibly."""
+    model = tools_model(session.model)
+    if model != session.model:
+        session.model = model
+        print(t("tools.switched", model=model), file=sys.stderr)
+
+
 def _set_tools(session: Session, argument: str) -> None:
     if argument not in {"on", "off"}:
         print(t("repl.tools_usage"), file=sys.stderr)
         return
     if argument == "on":
         try:
-            validate_tools_model(session.model)
+            _switch_for_tools(session)
         except KirosError as exc:
             print(str(exc), file=sys.stderr)
             return
@@ -335,6 +344,9 @@ def _run(parsed: argparse.Namespace, config: Config) -> int:
         return 2
     if session.tools:
         try:
+            if parsed.model is None:
+                # Model from the config or the default, not chosen on this call.
+                _switch_for_tools(session)
             validate_tools_model(session.model)
         except KirosError as exc:
             print(str(exc), file=sys.stderr)
