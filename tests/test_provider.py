@@ -7,15 +7,9 @@ import httpx
 import pytest
 from kirabridge.kiros_api import OpenRouterAdapter
 
+from kiros.keys import Credential
 from kiros.provider import DEFAULT_MODEL, KirosError, execute_prompt, validate_model
 from kiros.session import Session
-
-
-@pytest.fixture
-def keychain_stub(monkeypatch):
-    monkeypatch.setattr(
-        "kirabridge.agent_manager.openrouter._credential", lambda _config: "synthetic-test-key"
-    )
 
 
 def test_model_allowlist_and_paid_gate():
@@ -28,7 +22,7 @@ def test_model_allowlist_and_paid_gate():
         validate_model("deepseek/deepseek-v4.1-flash", allow_paid=True, max_cost=Decimal("0"))
 
 
-async def test_free_request_uses_pinned_model_and_never_returns_secret(keychain_stub):
+async def test_free_request_uses_pinned_model_and_never_returns_secret():
     observed = {}
 
     def handler(request):
@@ -57,6 +51,7 @@ async def test_free_request_uses_pinned_model_and_never_returns_secret(keychain_
         model=DEFAULT_MODEL,
         allow_paid=False,
         remaining_budget=Decimal("0"),
+        credential=Credential("synthetic-test-key", "test"),
         adapter_factory=lambda: OpenRouterAdapter(client_factory=client_factory),
     )
 
@@ -93,6 +88,7 @@ async def test_paid_turn_receives_remaining_hard_ceiling():
         model="deepseek/deepseek-v4.1-flash",
         allow_paid=True,
         remaining_budget=Decimal("0.02"),
+        credential=Credential("synthetic-test-key", "test"),
         adapter_factory=Adapter,
     )
     assert observed["cap"] == Decimal("0.02")
@@ -111,6 +107,7 @@ async def test_provider_exception_text_never_reaches_cli_error():
             model=DEFAULT_MODEL,
             allow_paid=False,
             remaining_budget=Decimal("0"),
+            credential=Credential("synthetic-test-key", "test"),
             adapter_factory=Adapter,
         )
     assert "synthetic-secret-value" not in str(exc.value)

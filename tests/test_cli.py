@@ -5,6 +5,7 @@ from decimal import Decimal
 import pytest
 
 from kiros.cli import main
+from kiros.keys import Credential
 
 
 def test_models_lists_only_closed_free_and_paid_routes(capsys):
@@ -15,22 +16,20 @@ def test_models_lists_only_closed_free_and_paid_routes(capsys):
     assert "Kostenlos:" in out and "Bezahlt" in out
 
 
-def test_key_status_reports_presence_only(monkeypatch, capsys):
-    monkeypatch.setattr("kiros.cli.key_available", lambda: True)
+def test_key_status_prints_status_lines_only(monkeypatch, capsys):
+    monkeypatch.setattr("kiros.cli.key_status", lambda: ["Keychain: vorhanden", "Verwendet: x"])
     assert main(["key", "status"]) == 0
-    out = capsys.readouterr().out
-    assert out.strip() == "OpenRouter-Schlüssel: vorhanden"
-    assert "sk-" not in out and "Bearer" not in out
+    assert capsys.readouterr().out == "Keychain: vorhanden\nVerwendet: x\n"
 
 
 def test_key_status_never_prints_secret_even_if_checker_raises(monkeypatch, capsys):
     def fail():
         raise RuntimeError("synthetic-secret-value")
 
-    monkeypatch.setattr("kiros.cli.key_available", fail)
+    monkeypatch.setattr("kiros.cli.key_status", fail)
     assert main(["key", "status"]) == 0
     out = capsys.readouterr().out
-    assert out.strip() == "OpenRouter-Schlüssel: nicht verfügbar"
+    assert out.strip() == "OpenRouter-Schlüssel: Status nicht verfügbar"
     assert "synthetic-secret-value" not in out
 
 
@@ -81,6 +80,7 @@ def test_repl_commands_keep_budget_across_new(monkeypatch, capsys):
 
     monkeypatch.setattr(builtins, "input", fake_input)
     monkeypatch.setattr(cli, "_send", fake_send)
+    monkeypatch.setattr(cli, "resolve_credential", lambda: Credential("synthetic", "test"))
     assert main(["--allow-paid", "--max-cost", "0.10"]) == 0
     out = capsys.readouterr().out
     assert "Gesprächskontext gelöscht; Sitzungsbudget bleibt bestehen." in out

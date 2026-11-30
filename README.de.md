@@ -27,7 +27,7 @@ uv run kiros --model nvidia/nemotron-3-ultra-550b-a55b:free "Fasse diesen Text z
 uv run kiros --model deepseek/deepseek-v4.1-flash --allow-paid --max-cost 0.10 "Erkläre diesen Fehler"
 ```
 
-Die REPL unterstützt `/model [ID]`, `/cost`, `/new` und `/quit`. Sie nutzt den gepinnten KiraBridge-OpenRouter-Adapter und die geschlossene Modellliste. Standard sind kostenlose Modelle. Bezahlte Nutzung braucht sowohl `--allow-paid` als auch eine positive Sitzungsobergrenze mit `--max-cost`. `kiros key status` zeigt, ob ein Schlüssel verfügbar ist. Schlüsselwerte erscheinen weder als Kommandozeilenargument noch in der Ausgabe.
+Die REPL unterstützt `/model [ID]`, `/cost`, `/new` und `/quit`. Sie nutzt den gepinnten KiraBridge-OpenRouter-Adapter und die geschlossene Modellliste. Standard sind kostenlose Modelle. Bezahlte Nutzung braucht sowohl `--allow-paid` als auch eine positive Sitzungsobergrenze mit `--max-cost`. `kiros key status` zeigt jede Schlüsselquelle und welche eine Sitzung nutzen würde. Der Schlüssel kommt vom 4AllPass-Broker (mit `FOURALLPASS_BROKER_TOKEN`), danach aus dem Keychain-Eintrag `KiraBridge.OpenRouter`, danach aus OpenCode `auth.json`; siehe [docs/BROKER.md](docs/BROKER.md). Schlüsselwerte bleiben im Speicher und erscheinen weder als Kommandozeilenargument noch in der Umgebung oder Ausgabe.
 
 Das [UI-Schema](docs/UI-SCHEMA.md) beschreibt die verfügbaren Befehle, das Terminalverhalten und die Prüfschritte.
 

@@ -9,11 +9,11 @@ from decimal import Decimal, InvalidOperation
 
 from kirabridge.kiros_api import OPENROUTER_FREE_MODELS, OPENROUTER_PAID_MODELS
 
+from kiros.keys import key_status, resolve_credential
 from kiros.provider import (
     DEFAULT_MODEL,
     KirosError,
     execute_prompt,
-    key_available,
     validate_model,
 )
 from kiros.session import Session
@@ -85,6 +85,7 @@ async def _send(session: Session, text: str) -> bool:
             model=session.model,
             allow_paid=session.allow_paid,
             remaining_budget=session.remaining_budget,
+            credential=session.credential,
         )
     except KirosError as exc:
         if session.model not in OPENROUTER_FREE_MODELS and session.allow_paid:
@@ -155,10 +156,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args == ["key", "status"]:
         try:
-            present = key_available()
+            lines = key_status()
         except Exception:
-            present = False
-        print("OpenRouter-Schlüssel: " + ("vorhanden" if present else "nicht verfügbar"))
+            lines = ["OpenRouter-Schlüssel: Status nicht verfügbar"]
+        print("\n".join(lines))
         return 0
 
     parsed = _parser().parse_args(args)
@@ -176,6 +177,16 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if parsed.allow_paid and parsed.max_cost <= 0:
         print("--allow-paid erfordert ein positives --max-cost.", file=sys.stderr)
+        return 2
+    # Resolve the key once per session; a broker refusal ends here, before any
+    # provider request (SPEC S5).
+    try:
+        session.credential = resolve_credential()
+    except KirosError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    except Exception:
+        print("OpenRouter-Schlüssel konnte nicht bezogen werden (agent_auth).", file=sys.stderr)
         return 2
     if parsed.prompt:
         return 0 if asyncio.run(_send(session, " ".join(parsed.prompt))) else 2
