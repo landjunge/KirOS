@@ -28,9 +28,9 @@
 </p>
 <!-- AUTO-DOWNLOADS:END -->
 
-KirOS ist eine Agenten-CLI fürs Terminal mit eigenem Quellcode-Repository. Die Auslieferung über den Desktop-Installer von KiraBridge ist geplant.
+KirOS ist eine Agenten-CLI fürs Terminal mit eigenem Quellcode-Repository. KiraBridge-Entwicklungspakete enthalten bereits die KirOS-CLI. Die gebündelte CLI wurde lokal auf macOS Intel geprüft. KirOS ist hier als Quellcode verfügbar. Ein eigener öffentlicher Installer steht noch aus. [KiraBridge-Paketierung im Quellcode](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
 
-> Der CLI-Kern (S2–S6) und die Worker- und Koordinatorfunktionen (K1) sind in `main` verfügbar. Die Desktop-Integration steht aus.
+> Der CLI-Kern (S2–S6) und die Worker- und Koordinatorfunktionen (K1) sind in `main` verfügbar. Die grafische Integration in die Family-App steht aus.
 
 ## Richtung (beschlossen am 26. November 2026)
 

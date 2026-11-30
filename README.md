@@ -28,9 +28,9 @@
 </p>
 <!-- AUTO-DOWNLOADS:END -->
 
-KirOS is a terminal agent CLI with its own source repository. Distribution through the KiraBridge desktop installer is planned.
+KirOS is a terminal agent CLI with its own source repository. KiraBridge packages already include the KirOS CLI in development builds, and the bundled CLI has been tested locally on macOS Intel. KirOS is available here as source code. A separate public installer is pending. [KiraBridge packaging source](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
 
-> The CLI core (S2–S6) and the worker and coordinator functions (K1) are merged. Desktop integration is pending.
+> The CLI core (S2–S6) and the worker and coordinator functions (K1) are merged. Graphical integration in the Family app is pending.
 
 ## Direction (decided 26 November 2026)
 
