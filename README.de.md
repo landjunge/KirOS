@@ -43,7 +43,7 @@ freigegebene Werkzeuge aufrufen.
 | Stand | Was du nutzen kannst |
 | --- | --- |
 | Im Quellstand verfügbar | Terminal-Chat, Modellwahl, Kosten je Sitzung und deutsche oder englische Ausgabe. Team- und MCP-Befehle nutzen eine eingerichtete KiraBridge-Verbindung und deren Freigaben. |
-| Experimentell | Für die in KiraBridge-Entwicklungspaketen gebündelte KirOS-CLI gibt es native Nachweise auf macOS Intel. Die Bündelung folgt dem eigenen KirOS-Quellstand-Pin von KiraBridge. |
+| Experimentell | Eine frühere, in KiraBridge-Entwicklungspaketen gebündelte KirOS-CLI wurde auf macOS Intel geprüft. Die Bündelung folgt dem eigenen KirOS-Quellstand-Pin von KiraBridge. |
 | Geplant | TollGate übernimmt Budgets, Nutzungslimits, Modelllisten und Anbieteraufrufe, sobald sein Gateway lokal verfügbar ist. |
 
 Agenten, Werkzeuge und Freigaben liegen bei KiraBridge. Die aktuelle CLI
@@ -59,7 +59,7 @@ wurden aus dem eigenständigen Quellstand entfernt. [Aktueller CLI-Vertrag](docs
 
 ## Downloads
 
-KirOS ist eine Agenten-CLI fürs Terminal mit eigenem Quellcode-Repository. KiraBridge-Entwicklungspakete enthalten bereits die KirOS-CLI. Die gebündelte CLI wurde lokal auf macOS Intel geprüft. KirOS ist hier als Quellcode verfügbar. Ein eigener öffentlicher Installer steht noch aus. [KiraBridge-Paketierung im Quellcode](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
+KirOS ist eine Agenten-CLI fürs Terminal mit eigenem Quellcode-Repository. KiraBridge-Entwicklungspakete enthalten bereits die KirOS-CLI. Der frühere gebündelte Stand `3078399` wurde lokal auf macOS Intel geprüft. Dieser Test fand vor KirOS #17 statt. KirOS ist hier als Quellcode verfügbar. Ein eigener öffentlicher Installer steht noch aus. [KiraBridge-Paketierung im Quellcode](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
 
 ## Installation
 

@@ -42,7 +42,7 @@ or call tools granted by that service.
 | Status | What you can use |
 | --- | --- |
 | Available in source | Terminal chat, model selection, session cost display, and German or English output. Team and MCP commands use a configured KiraBridge connection and its grants. |
-| Experimental | The KirOS CLI bundled in KiraBridge development packages has native macOS Intel evidence. The bundle follows KiraBridge's own KirOS pin. |
+| Experimental | An earlier KirOS CLI bundled in KiraBridge development packages was tested on macOS Intel. The bundle follows KiraBridge's own KirOS pin. |
 | Planned | TollGate will own budgets, usage limits, model lists and provider routing when its gateway is available locally. |
 
 KirOS delegates agents, tools and approvals to KiraBridge. The current CLI
@@ -58,7 +58,7 @@ from the standalone source. [Current CLI contract](docs/UI-SCHEMA.md) ·
 
 ## Downloads
 
-KirOS is a terminal agent CLI with its own source repository. KiraBridge packages already include the KirOS CLI in development builds, and the bundled CLI has been tested locally on macOS Intel. KirOS is available here as source code. A separate public installer is pending. [KiraBridge packaging source](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
+KirOS is a terminal agent CLI with its own source repository. KiraBridge packages already include the KirOS CLI in development builds, and the earlier bundled revision `3078399` was tested locally on macOS Intel. That test predates KirOS #17. KirOS is available here as source code. A separate public installer is pending. [KiraBridge packaging source](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
 
 ## Installation
 
