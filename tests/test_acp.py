@@ -8,17 +8,25 @@ import sys
 
 import pytest
 
-from kiros import commands
+from kiros import acp, commands
 from kiros.acp import AGENTS, ACPSession, command_for
 from kiros.provider import KirosError
+from kiros.tools import Approver
 
 FAKE_AGENT = r"""
 import json, sys
 log = open(sys.argv[1], "a")
 def send(message):
     sys.stdout.write(json.dumps(message) + "\n"); sys.stdout.flush()
+ALL = [
+    {"optionId": "always-1", "name": "Always", "kind": "allow_always"},
+    {"optionId": "once-1", "name": "Once", "kind": "allow_once"},
+    {"optionId": "never-1", "name": "Never", "kind": "reject_always"},
+    {"optionId": "no-1", "name": "No", "kind": "reject_once"},
+]
+OPTIONS = {"ask": ALL, "ask-always": ALL[:1], "ask-none": []}
 turn = 0
-for line in sys.stdin:
+while line := sys.stdin.readline():
     message = json.loads(line)
     log.write(json.dumps(message) + "\n"); log.flush()
     method, ident = message.get("method"), message.get("id")
@@ -32,9 +40,17 @@ for line in sys.stdin:
         text = message["params"]["prompt"][0]["text"]
         if text == "hang":
             continue
-        if text == "ask":
+        if text.startswith("ask"):
+            options = OPTIONS[text]
             send({"jsonrpc": "2.0", "id": "perm-1", "method": "session/request_permission",
-                  "params": {"sessionId": "sess-1", "options": []}})
+                  "params": {"sessionId": "sess-1", "options": options, "toolCall": {
+                      "toolCallId": "call-1", "title": "Write \x1b[31mevil\nKind: read",
+                      "kind": "edit", "locations": [{"path": "notes.txt", "line": 3}],
+                      "rawInput": {"path": "notes.txt", "content": "hi\x07"}}}})
+            reply = json.loads(sys.stdin.readline())
+            log.write(json.dumps(reply) + "\n"); log.flush()
+            outcome = reply["result"]["outcome"]
+            text = outcome.get("optionId", outcome["outcome"])
         def chunk(index, value):
             send({"jsonrpc": "2.0", "method": "session/update", "params": {
                 "sessionId": "sess-1", "update": {
@@ -77,14 +93,122 @@ async def test_ten_turn_session_is_stable_without_duplicate_text(fake_agent, tmp
     assert len(sent(log, "session/new")) == 1 and len(sent(log, "initialize")) == 1
 
 
-async def test_permission_requests_are_cancelled(fake_agent, tmp_path):
+def replies(log):
+    return [m["result"] for m in map(json.loads, log.read_text().splitlines()) if "result" in m]
+
+
+async def ask(command, tmp_path, prompt="ask", approve=None, lines=None):
+    """One turn with a permission request; returns the agent's echo and stderr lines."""
+    shown = []
+    async with ACPSession(
+        command, cwd=tmp_path, timeout=10, approve=approve, agent="qwen", show=shown.append
+    ) as session:
+        text, stop = await session.prompt(prompt)
+    assert stop == "end_turn"
+    return text.removeprefix("turn 1: "), shown
+
+
+@pytest.mark.parametrize("answer", ["j\n", "y\n", "ja\n"])
+async def test_yes_selects_allow_once(fake_agent, tmp_path, monkeypatch, capsys, answer):
     command, log = fake_agent
-    async with ACPSession(command, cwd=tmp_path, timeout=10) as session:
-        assert await session.prompt("ask") == ("turn 1: ask", "end_turn")
-    replies = [m for m in map(json.loads, log.read_text().splitlines()) if m.get("id") == "perm-1"]
-    assert replies == [
-        {"jsonrpc": "2.0", "id": "perm-1", "result": {"outcome": {"outcome": "cancelled"}}}
-    ]
+    monkeypatch.setattr(sys, "stdin", io.StringIO(answer))
+    chosen, shown = await ask(command, tmp_path, approve=Approver(interactive=True))
+    assert chosen == "once-1"
+    assert replies(log) == [{"outcome": {"outcome": "selected", "optionId": "once-1"}}]
+    err = capsys.readouterr().err
+    assert "ACP-Agent qwen möchte ein Werkzeug nutzen" in err and "[j/N]" in err
+    assert "Pfad: notes.txt:3" in err and '"content": "hi\\u0007"' in err
+    assert shown == ["» acp qwen Write \\u001b[31mevil\\nKind: read (freigegeben)"]
+
+
+@pytest.mark.parametrize("answer", ["\n", "n\n", "nein\n", "", "always\n"])
+async def test_no_empty_or_eof_selects_reject_once(fake_agent, tmp_path, monkeypatch, answer):
+    command, log = fake_agent
+    monkeypatch.setattr(sys, "stdin", io.StringIO(answer))
+    chosen, shown = await ask(command, tmp_path, approve=Approver(interactive=True))
+    assert chosen == "no-1"
+    assert shown[0].endswith("(abgelehnt)")
+
+
+async def test_ctrl_c_at_the_prompt_rejects_and_the_turn_continues(fake_agent, tmp_path):
+    command, _ = fake_agent
+
+    def interrupted(_summary):
+        raise KeyboardInterrupt
+
+    assert (await ask(command, tmp_path, approve=interrupted))[0] == "no-1"
+
+
+async def test_without_allow_once_nothing_is_asked_and_never_allow_always(fake_agent, tmp_path):
+    command, log = fake_agent
+    asked = []
+    chosen, shown = await ask(command, tmp_path, "ask-always", approve=asked.append)
+    assert chosen == "cancelled" and asked == []
+    assert replies(log)[-1] == {"outcome": {"outcome": "cancelled"}}
+    chosen, _ = await ask(command, tmp_path, "ask-none", approve=lambda _s: True)
+    assert chosen == "cancelled"
+
+
+async def test_no_approver_rejects(fake_agent, tmp_path):
+    command, _ = fake_agent
+    assert (await ask(command, tmp_path))[0] == "no-1"
+
+
+def test_untrusted_request_text_is_escaped_and_bounded():
+    session = ACPSession(["/bin/agent\x1b"])
+    call = {
+        "title": "t\x1b]0;x\x07\u202e" + "a" * 1000,
+        "kind": "execute\nPfad: /etc",
+        "locations": [{"path": f"f{n}\r"} for n in range(25)],
+        "rawInput": {"command": ["rm", "-rf", "x\x1b" * 5000]},
+    }
+    summary = session._summary(call, acp._field(call["title"]))
+    assert not any(ch in summary for ch in "\x1b\x07\r\u202e")
+    lines = summary.splitlines()
+    assert lines[0].startswith("ACP-Agent agent\\u001b möchte") and len(lines[0]) < 400
+    assert lines[1] == "Art: execute\\nPfad: /etc"
+    assert lines[2] == "Pfad: f0\\u000d" and "… und 5 weitere Pfade" in lines
+    assert "\\u001b" in summary and lines[-1].startswith("… ") and len(summary) < 10_000
+
+
+def test_malformed_requests_are_rejected_without_asking():
+    session = ACPSession(["/bin/agent"], approve=lambda _s: pytest.fail("asked"), show=print)
+    for params in (None, [], {"options": "x"}, {"options": [{"kind": ["allow_once"]}]}):
+        assert session._permission(params) == {"outcome": "cancelled"}
+    weird = {"options": [{"kind": "reject_once", "optionId": "no"}], "toolCall": {"locations": 5}}
+    assert session._permission(weird) == {"outcome": "selected", "optionId": "no"}
+    weird["options"].append({"kind": "allow_once", "optionId": "yes"})
+    weird["toolCall"]["rawInput"] = [1, None]
+    asked = ACPSession(["/bin/agent"], approve=lambda summary: "[\n  1," in summary, show=print)
+    assert asked._permission(weird) == {"outcome": "selected", "optionId": "yes"}
+
+
+def acp_script(command, tmp_path):
+    script = tmp_path / "agent"
+    script.write_text(f"#!/bin/sh\nexec {' '.join(command)}\n")
+    script.chmod(0o700)
+    return str(script)
+
+
+def test_cli_piped_input_rejects_without_asking(fake_agent, tmp_path, monkeypatch, capsys):
+    command, log = fake_agent
+    monkeypatch.setattr(sys, "stdin", io.StringIO("j\n"))
+    assert commands.run("acp", [acp_script(command, tmp_path), "--", "ask"]) == 0
+    out, err = capsys.readouterr()
+    assert out == "turn 1: no-1\n"
+    assert "[j/N]" not in err and "» acp agent Write" in err and "(abgelehnt)" in err
+    assert sys.stdin.read() == "j\n"  # nothing was read from piped input
+
+
+def test_cli_auto_approve_selects_allow_once(fake_agent, tmp_path, monkeypatch, capsys):
+    command, log = fake_agent
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    script = acp_script(command, tmp_path)
+    assert commands.run("acp", ["--auto-approve", script, "--", "ask"]) == 0
+    out, err = capsys.readouterr()
+    assert out == "turn 1: once-1\n"
+    assert "(automatisch freigegeben: --auto-approve)" in err and "(freigegeben)" in err
+    assert replies(log) == [{"outcome": {"outcome": "selected", "optionId": "once-1"}}]
 
 
 async def test_a_timed_out_turn_is_unknown_and_never_resent(fake_agent, tmp_path):

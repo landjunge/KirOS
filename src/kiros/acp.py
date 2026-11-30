@@ -2,22 +2,28 @@
 
 One process, one ACP session, one prompt per turn. Each turn starts with
 ``begin_turn()`` so only that turn's text is returned; chunks repeated with the same
-``messageId``/``chunkIndex`` are dropped by the client. Permission requests from the
-agent are always cancelled: KirOS grants no tools to a driven agent. A timeout or a
+``messageId``/``chunkIndex`` are dropped by the client. Each permission request
+from the agent is shown and asked through KirOS's ``Approver``: yes selects the
+agent's ``allow_once`` option, anything else ``reject_once`` (or cancels).
+``allow_always`` is never chosen, so every request is asked again. A timeout or a
 disconnect ends the session as unknown; a prompt is never sent twice.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
+import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from kirabridge.kiros_api import ACPClient
 
+from kiros.i18n import t
 from kiros.provider import KirosError
-from kiros.tools import scrubbed_env
+from kiros.tools import scrubbed_env, visible
 
 # Launch commands of the ACP servers; a path to another ACP executable also works.
 AGENTS = {
@@ -29,6 +35,10 @@ TURN_TIMEOUT = 300.0
 SETUP_TIMEOUT = 60.0
 MAX_TURNS = 50
 MAX_TEXT_BYTES = 65536
+# Bounds for showing an untrusted permission request.
+FIELD_LIMIT = 300
+MAX_LOCATIONS = 20
+INPUT_LIMIT = 8000
 
 
 def command_for(agent: str) -> list[str]:
@@ -46,11 +56,34 @@ def command_for(agent: str) -> list[str]:
     return [found, *rest]
 
 
+def _field(value) -> str:
+    """One bounded, escaped line of untrusted agent text."""
+    text = visible(str(value)[:FIELD_LIMIT])
+    return text.replace("\n", "\\n").replace("\t", "\\t")
+
+
+def _items(value) -> list[dict]:
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
 class ACPSession:
     """An owned ACP agent process with one negotiated session."""
 
-    def __init__(self, command: list[str], *, cwd: Path | None = None, timeout=TURN_TIMEOUT):
+    def __init__(
+        self,
+        command: list[str],
+        *,
+        cwd: Path | None = None,
+        timeout=TURN_TIMEOUT,
+        approve: Callable[[str], bool] | None = None,
+        agent: str | None = None,
+        show: Callable[[str], None] | None = None,
+    ):
         self.command = command
+        # Without an approver every permission request is rejected.
+        self.approve = approve or (lambda _summary: False)
+        self.agent = agent or Path(command[0]).name
+        self.show = show or (lambda line: print(line, file=sys.stderr))
         self.cwd = (cwd or Path.cwd()).resolve()
         self.timeout = timeout
         self.turns = 0
@@ -70,7 +103,7 @@ class ACPSession:
         except OSError:
             raise KirosError("acp.start_failed") from None
         self.client = ACPClient(self.process, max_text_bytes=MAX_TEXT_BYTES)
-        self.client.on_request = self._deny
+        self.client.on_request = self._on_request
         self.client.start()
         try:
             init = await self.client.request(
@@ -89,11 +122,53 @@ class ACPSession:
     async def __aexit__(self, *exc) -> None:
         await self.close()
 
-    @staticmethod
-    async def _deny(method: str, _params) -> dict | None:
+    async def _on_request(self, method: str, params) -> dict | None:
         if method == "session/request_permission":
-            return {"outcome": {"outcome": "cancelled"}}
+            return {"outcome": self._permission(params)}
         return None  # fs/terminal capabilities were not offered
+
+    def _permission(self, params) -> dict:
+        """Ask once per request; only ``allow_once`` is ever selected."""
+        params = params if isinstance(params, dict) else {}
+        options = [o for o in _items(params.get("options")) if isinstance(o.get("kind"), str)]
+        choice = {o["kind"]: o.get("optionId") for o in reversed(options)}
+        allow, reject = choice.get("allow_once"), choice.get("reject_once")
+        call = params.get("toolCall") if isinstance(params.get("toolCall"), dict) else {}
+        title = _field(call.get("title") or call.get("kind") or "?")
+        approved = False
+        # A request for another session or without an allow_once option is
+        # rejected without asking.
+        if isinstance(allow, str) and params.get("sessionId") == self.session_id:
+            try:
+                approved = self.approve(self._summary(call, title))
+            except (KeyboardInterrupt, EOFError):
+                approved = False
+        status = t("acp.allowed") if approved else t("tool.denied")
+        self.show(f"{t('tool.call', name='acp ' + _field(self.agent), target=title)} ({status})")
+        if approved:
+            return {"outcome": "selected", "optionId": allow}
+        if isinstance(reject, str):
+            return {"outcome": "selected", "optionId": reject}
+        return {"outcome": "cancelled"}
+
+    def _summary(self, call: dict, title: str) -> str:
+        lines = [t("acp.ask", agent=_field(self.agent), title=title)]
+        if call.get("kind"):
+            lines.append(t("acp.ask_kind", kind=_field(call["kind"])))
+        locations = _items(call.get("locations"))
+        for location in locations[:MAX_LOCATIONS]:
+            line = location.get("line")
+            suffix = f":{line}" if isinstance(line, int) else ""
+            lines.append(t("acp.ask_path", path=_field(location.get("path")) + suffix))
+        if len(locations) > MAX_LOCATIONS:
+            lines.append(t("acp.ask_more", count=len(locations) - MAX_LOCATIONS))
+        if "rawInput" in call:
+            raw = json.dumps(call["rawInput"], ensure_ascii=False, indent=2)
+            lines.append(t("acp.ask_input"))
+            lines.append(visible(raw[:INPUT_LIMIT]))
+            if len(raw) > INPUT_LIMIT:
+                lines.append(t("acp.ask_clipped", count=len(raw) - INPUT_LIMIT))
+        return "\n".join(lines)
 
     @property
     def session_id(self) -> str | None:

@@ -17,7 +17,7 @@ KirOS 0.1.0 exposes a terminal interface. The `kiros` executable and `python -m 
 | `kiros worker --json` | Reads one prompt from stdin, prints JSON lines on stdout and exits 0 on success, 2 otherwise. Diagnostics and tool lines go to stderr. |
 | `kiros team send TEAM RECIPIENT TEXT`, `kiros team inbox [TEAM]` | Team channel of the local KiraBridge service. `send` prints the service's JSON reply; `inbox` prints one line per message (`[kind] sender -> recipient: body`, control characters escaped) or `Keine Nachrichten.` / `No messages.`; `--json` prints the raw reply. |
 | `kiros mcp tools`, `kiros mcp call TOOL [JSON]` | Lists the service's granted MCP tools, or calls one with a JSON object and prints the JSON reply. A reply with `error` exits 2. |
-| `kiros acp AGENT [PROMPT]` | Drives an ACP agent (`qwen`, `claude`, `codex` or an absolute path). With a prompt: one turn. Without: one turn per input line (`acp> ` on a terminal), `/quit` or Ctrl-D ends. The answer text of each turn goes to stdout; a stop reason other than `end_turn` is noted on stderr and exits 2. |
+| `kiros acp AGENT [PROMPT] [--auto-approve]` | Drives an ACP agent (`qwen`, `claude`, `codex` or an absolute path). With a prompt: one turn. Without: one turn per input line (`acp> ` on a terminal), `/quit` or Ctrl-D ends. The answer text of each turn goes to stdout; a stop reason other than `end_turn` is noted on stderr and exits 2. |
 
 ## Agent tools
 
@@ -40,7 +40,16 @@ The default model is `particle-ai/particle-1:free` (free, tool-capable). Turning
 | Worker grants | Free models only unless `--allow-paid --max-cost`. No tools without `--tools`; with `--tools` reads run, writes and commands only with `--auto-approve`; nothing is ever asked on the terminal. KiraBridge passes `--tools --auto-approve` only when Core granted `local_tools`. No session history is written. |
 | Completion hook | `--board BOARD --order-entry ENTRY [--task-id ID] [--workspace DIR] [--actor NAME]` records `completed` or `failed` with a one-line summary via KiraBridge `record_completion` (no next-task claim). The result line then carries `completion` (`entry_id`, `content_sha256`, `storage_confirmed`). A refused or unconfirmed write sets `success: false` and `completion_error`. Without `--workspace` the ThreadDesk workspace comes from the KiraBridge config. |
 | Team channel and MCP | Connects with `--principal` (default `local`) through the KiraBridge config (`--bridge-config`, else `KIRABRIDGE_CONFIG` or the installed config) to the local service, like `kirabridge team`. Each `send` gets a fresh idempotency key. Missing config or credentials and an unreachable service print one line and exit 2, without paths or tokens. [Coordinator](../src/kiros/coordinator.py) |
-| ACP | One agent process and one ACP v1 session per command; at most 50 turns, 300 s per turn (`--timeout`), 64 KiB answer text per turn. Permission requests are cancelled; the agent gets no file or terminal capability and a minimal environment. A timeout sends `session/cancel` and ends with `ACP-Sitzung abgebrochen (agent_interrupted)`; the prompt is never resent. [ACP session](../src/kiros/acp.py) |
+| ACP | One agent process and one ACP v1 session per command; at most 50 turns, 300 s per turn (`--timeout`), 64 KiB answer text per turn. The agent gets no file or terminal capability from KirOS and a minimal environment; it uses its own tools in the current directory. A timeout counts approval waits. A timeout sends `session/cancel` and ends with `ACP-Sitzung abgebrochen (agent_interrupted)`; the prompt is never resent. [ACP session](../src/kiros/acp.py) |
+
+## ACP permission requests
+
+| Item | Behavior |
+| --- | --- |
+| Display | Each `session/request_permission` prints `ACP-Agent AGENT möchte ein Werkzeug nutzen: TITLE` / `ACP agent AGENT wants to use a tool: TITLE`, then `Art:`/`Kind:`, one `Pfad:`/`Path:` line per location (at most 20, `path:line`), and `Eingabe:`/`Input:` with the raw input as JSON (at most 8000 characters, the rest counted). Agent text is escaped (`\u001b`, `\n` in one-line fields) and each field is cut at 300 characters. [ACP session](../src/kiros/acp.py) |
+| Approval | Same prompt as agent tools: `Ausführen? [j/N]` / `Run it? [y/N]` on stderr; only `j`, `ja`, `y`, `yes` approve. Yes selects the agent's `allow_once` option; no, empty, Ctrl-D or Ctrl-C selects `reject_once` (or `cancelled` if none is offered) and the turn continues. `allow_always` and `reject_always` are never selected. A request without an `allow_once` option, or for another session, is rejected without asking. |
+| Piped input | Every request is rejected without asking and without reading stdin. `--auto-approve` selects `allow_once` for every request, prints each summary and `(automatisch freigegeben …)`. The REPL command `/acp` takes no `--auto-approve`; it asks on a terminal. |
+| Display line | One stderr line per request, `» acp AGENT TITLE (freigegeben)` / `(allowed)` or `(abgelehnt)` / `(denied)`. |
 
 ## Configuration and history
 

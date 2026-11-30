@@ -6,12 +6,13 @@ import argparse
 import asyncio
 import json
 import sys
+from pathlib import Path
 
 from kiros import coordinator, worker
 from kiros.acp import TURN_TIMEOUT, ACPSession, command_for
 from kiros.i18n import t
 from kiros.provider import KirosError
-from kiros.tools import visible
+from kiros.tools import Approver, visible
 
 SUBCOMMANDS = ("worker", "team", "mcp", "acp")
 
@@ -47,6 +48,7 @@ def _parser(name: str) -> argparse.ArgumentParser:
         parser.add_argument("agent", help=t("acp.help.agent"))
         parser.add_argument("prompt", nargs="*", help=t("acp.help.prompt"))
         parser.add_argument("--timeout", type=float, default=TURN_TIMEOUT)
+        parser.add_argument("--auto-approve", action="store_true", help=t("acp.help.auto_approve"))
     return parser
 
 
@@ -99,8 +101,12 @@ async def _coordinate(name: str, args: argparse.Namespace) -> int:
 
 async def _acp(args: argparse.Namespace) -> int:
     command = command_for(args.agent)
+    approver = Approver(auto_approve=args.auto_approve)
+    agent = Path(args.agent).name
     try:
-        async with ACPSession(command, timeout=args.timeout) as session:
+        async with ACPSession(
+            command, timeout=args.timeout, approve=approver, agent=agent
+        ) as session:
             if args.prompt:
                 return await _acp_turn(session, " ".join(args.prompt))
             interactive = sys.stdin.isatty()

@@ -187,6 +187,17 @@ _CATALOG: dict[str, dict[str, str]] = {
         "acp.description": "Einen externen ACP-Agenten (qwen, claude, codex) steuern",
         "acp.help.agent": "qwen, claude, codex oder der absolute Pfad eines ACP-Servers",
         "acp.help.prompt": "Prompt für einen Zug; ohne Angabe eine Zeile je Zug, /quit beendet",
+        "acp.help.auto_approve": (
+            "Jede Werkzeug-Anfrage des Agenten einmalig ohne Rückfrage freigeben "
+            "(nötig bei umgeleiteter Eingabe)"
+        ),
+        "acp.ask": "ACP-Agent {agent} möchte ein Werkzeug nutzen: {title}",
+        "acp.ask_kind": "Art: {kind}",
+        "acp.ask_path": "Pfad: {path}",
+        "acp.ask_more": "… und {count} weitere Pfade",
+        "acp.ask_input": "Eingabe:",
+        "acp.ask_clipped": "… {count} weitere Zeichen nicht angezeigt",
+        "acp.allowed": "freigegeben",
         "acp.unknown": "Unbekannter ACP-Agent. Bekannt: {agents} (oder ein absoluter Pfad).",
         "acp.not_found": "ACP-Agent {agent} ist nicht installiert oder nicht ausführbar.",
         "acp.start_failed": "Der ACP-Agent konnte nicht gestartet werden.",
@@ -371,6 +382,16 @@ _CATALOG: dict[str, dict[str, str]] = {
         "acp.description": "Drive an external ACP agent (qwen, claude, codex)",
         "acp.help.agent": "qwen, claude, codex or the absolute path of an ACP server",
         "acp.help.prompt": "Prompt for one turn; without it one line per turn, /quit ends",
+        "acp.help.auto_approve": (
+            "Approve each tool request of the agent once without asking (needed with piped input)"
+        ),
+        "acp.ask": "ACP agent {agent} wants to use a tool: {title}",
+        "acp.ask_kind": "Kind: {kind}",
+        "acp.ask_path": "Path: {path}",
+        "acp.ask_more": "… and {count} more paths",
+        "acp.ask_input": "Input:",
+        "acp.ask_clipped": "… {count} more characters not shown",
+        "acp.allowed": "allowed",
         "acp.unknown": "Unknown ACP agent. Known: {agents} (or an absolute path).",
         "acp.not_found": "ACP agent {agent} is not installed or not executable.",
         "acp.start_failed": "The ACP agent could not be started.",
