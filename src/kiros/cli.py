@@ -1,25 +1,25 @@
-"""Command line entry point for KirOS."""
+"""Command line entry point: a terminal chat with the KiraBridge agents."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import sys
-from decimal import Decimal
 
-from kirabridge.kiros_api import OPENROUTER_FREE_MODELS, OPENROUTER_PAID_MODELS
-
-from kiros import __version__, commands
-from kiros.config import Config, load_config, parse_cost
+from kiros import __version__, commands, coordinator
+from kiros.config import AGENT_NAME, Config, load_config
+from kiros.errors import KirosError
 from kiros.i18n import LANGUAGES, set_language, t
-from kiros.keys import key_status, resolve_credential
-from kiros.provider import DEFAULT_MODEL, KirosError, execute_prompt, validate_model
-from kiros.session import Session
+from kiros.session import DEFAULT_AGENT, MAX_PROMPT_BYTES, Session, decimal_or_none
+from kiros.text import visible
 
 try:  # line editing for input(); no history file is ever persisted
     import readline  # noqa: F401
 except ImportError:  # pragma: no cover - e.g. Windows
     pass
+
+TURN_TIMEOUT = 300.0
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -27,147 +27,116 @@ def _parser() -> argparse.ArgumentParser:
         prog="kiros", description=t("help.description"), epilog=t("help.subcommands")
     )
     parser.add_argument("--version", action="version", version=f"kiros {__version__}")
-    parser.add_argument("--model", default=None, help=t("help.model"))
-    parser.add_argument("--max-cost", type=_cost, default=None, help=t("help.max_cost"))
-    parser.add_argument(
-        "--allow-paid",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help=t("help.allow_paid"),
-    )
+    parser.add_argument("--agent", default=None, help=t("help.agent"))
+    parser.add_argument("--principal", default="local", help=t("coord.help.principal"))
+    parser.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
     parser.add_argument("--lang", choices=LANGUAGES, default=None, help=t("help.lang"))
     parser.add_argument("prompt", nargs="*", help=t("help.prompt"))
     return parser
 
 
-def _cost(value: str) -> Decimal:
-    try:
-        return parse_cost(value)
-    except ValueError:
-        parsed = None
-        try:
-            parsed = Decimal(value)
-        except Exception:
-            pass
-        key = "cost.range" if parsed is not None and parsed.is_finite() else "cost.arg"
-        raise argparse.ArgumentTypeError(t(key)) from None
+def _tokens(prompt: object, completion: object) -> str:
+    if type(prompt) is int and type(completion) is int:
+        return t("footer.tokens", prompt=prompt, completion=completion)
+    return t("footer.tokens_unknown")
 
 
-def _print_models() -> None:
-    print(t("models.free"))
-    for model in sorted(OPENROUTER_FREE_MODELS):
-        print(f"  {model}")
-    print(t("models.paid"))
-    for model in sorted(OPENROUTER_PAID_MODELS):
-        print(f"  {model}")
+def _cost(value) -> str:
+    return t("footer.cost_unknown") if value is None else f"${value:.6f} USD"
+
+
+def _footer(session: Session, evidence: dict) -> str:
+    model = evidence.get("selected_model")
+    parts = [session.agent]
+    if isinstance(model, str) and model:
+        parts.append(visible(model)[:120])
+    parts.append(_tokens(evidence.get("prompt_tokens"), evidence.get("completion_tokens")))
+    parts.append(_cost(decimal_or_none(evidence.get("reported_cost_usd"))))
+    tollgate = evidence.get("tollgate")
+    if isinstance(tollgate, dict) and isinstance(tollgate.get("decision"), str):
+        parts.append(t("footer.tollgate", decision=visible(tollgate["decision"])[:40]))
+    return " · ".join(parts)
 
 
 def _cost_status(session: Session) -> str:
-    actual = (
-        f"${session.reported_cost_usd:.6f} USD"
-        if session.reported_cost_known
-        else t("cost.unknown")
-    )
-    return t(
-        "cost.status",
-        actual=actual,
-        ceiling=f"{session.max_cost:.6f}",
-        remaining=f"{session.remaining_budget:.6f}",
-    )
-
-
-def _footer(session: Session, result) -> str:
     tokens = (
-        t("footer.tokens", prompt=result.prompt_tokens, completion=result.completion_tokens)
-        if result.prompt_tokens is not None and result.completion_tokens is not None
+        _tokens(session.prompt_tokens, session.completion_tokens)
+        if session.tokens_known
         else t("footer.tokens_unknown")
     )
-    if result.reported_cost_usd is None:
-        cost = t("footer.cost_unknown")
-    else:
-        cost = f"${result.reported_cost_usd:.6f} USD"
-    remaining = (
-        " · " + t("footer.remaining", remaining=f"{session.remaining_budget:.6f}")
-        if session.max_cost
-        else ""
-    )
-    return f"{result.model} · {tokens} · {cost}{remaining}"
+    cost = _cost(session.reported_cost_usd if session.cost_known else None)
+    return t("cost.status", tokens=tokens, cost=cost)
 
 
-def _is_paid(session: Session) -> bool:
-    return session.model not in OPENROUTER_FREE_MODELS and session.allow_paid
-
-
-def _check_budget(session: Session) -> None:
-    """Refuse a paid request before sending when the session ceiling is used up."""
-    if session.model in OPENROUTER_PAID_MODELS and session.max_cost > 0:
-        if session.remaining_budget <= 0:
-            raise KirosError("err.budget_exhausted")
-
-
-_NOT_SENT = {"err.budget_exhausted"}
-
-
-async def _send(session: Session, text: str) -> bool:
+async def _send(session: Session, text: str, options: dict) -> bool:
+    prompt = session.prompt_for(text)
+    if not text.strip():
+        print(t("err.prompt_empty"), file=sys.stderr)
+        return False
+    if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
+        print(t("err.prompt_too_big"), file=sys.stderr)
+        return False
     try:
-        _check_budget(session)
-        validate_model(
-            session.model, allow_paid=session.allow_paid, max_cost=session.remaining_budget
-        )
-        prompt = session.prompt_for(text)
-        result = await execute_prompt(
+        task = await coordinator.ask(
+            session.agent,
             prompt,
-            model=session.model,
-            allow_paid=session.allow_paid,
-            remaining_budget=session.remaining_budget,
-            credential=session.credential,
+            cwd=os.getcwd(),
+            timeout=TURN_TIMEOUT,
+            on_approval=lambda url: print(t("send.approval", url=visible(url)), file=sys.stderr),
+            **options,
         )
     except KirosError as exc:
-        if _is_paid(session) and exc.key not in _NOT_SENT:
-            session.reserve_unknown_paid_attempt()
         print(str(exc), file=sys.stderr)
         return False
-    except Exception:
-        # An unclassified provider error may follow a transmitted request. Fail
-        # closed for paid use and do not expose raw exception/provider details.
-        if _is_paid(session):
-            session.reserve_unknown_paid_attempt()
-        print(t("send.unconfirmed"), file=sys.stderr)
+    result = task.get("result") if isinstance(task.get("result"), dict) else {}
+    evidence = result.get("evidence") if isinstance(result.get("evidence"), dict) else {}
+    error = task.get("error") if isinstance(task.get("error"), dict) else None
+    if task.get("state") != "completed" or error:
+        code = (error or {}).get("code") or task.get("state") or "unknown"
+        code = code if isinstance(code, str) and code.replace("_", "").isalnum() else "unknown"
+        print(t("send.failed", code=code), file=sys.stderr)
         return False
+    answer = result.get("text")
+    if not isinstance(answer, str) or not answer.strip():
+        print(t("send.no_text"), file=sys.stderr)
+        return False
+    session.record(text, answer, evidence)
+    print(visible(answer))
+    print(_footer(session, evidence))
+    return result.get("success") is not False
 
-    session.record(text, result)
-    print(result.text)
-    if not result.success:
-        print(t("send.incomplete"), file=sys.stderr)
-    print(_footer(session, result))
-    return result.success
 
-
-def _run_request(session: Session, text: str) -> bool | None:
-    """Run one request; Ctrl-C cancels it (None). Paid cancels reserve the budget."""
+def _run_request(session: Session, text: str, options: dict) -> bool | None:
+    """Run one turn; Ctrl-C stops waiting (None). An accepted task is never resent."""
     try:
-        return asyncio.run(_send(session, text))
+        return asyncio.run(_send(session, text, options))
     except (KeyboardInterrupt, asyncio.CancelledError):
-        # The request may already have been transmitted: outcome is uncertain.
-        if _is_paid(session):
-            session.reserve_unknown_paid_attempt()
-        print("\n" + t("send.cancelled"), file=sys.stderr)
+        print("\n" + t("send.cancelled", task="kirabridge tasks --state running"), file=sys.stderr)
         return None
 
 
-def _select_model(session: Session, value: str) -> None:
-    validate_model(value, allow_paid=session.allow_paid, max_cost=session.remaining_budget)
-    session.model = value
+def _set_agent(session: Session, argument: str, options: dict) -> None:
+    if not argument:
+        print(t("repl.agent", agent=session.agent))
+        return
+    try:
+        permitted = {name for name, _kind, ok in asyncio.run(coordinator.agents(**options)) if ok}
+    except KirosError as exc:
+        print(str(exc), file=sys.stderr)
+        return
+    if argument not in permitted:
+        print(t("agents.unknown", agent=visible(argument)[:60]), file=sys.stderr)
+        return
+    session.agent = argument
+    session.reset_conversation()
+    print(t("repl.agent", agent=session.agent))
 
 
-def _repl(session: Session) -> int:
+def _repl(session: Session, options: dict) -> int:
     while True:
         try:
             line = input("kiros> ").strip()
-        except EOFError:
-            print()
-            return 0
-        except KeyboardInterrupt:
+        except (EOFError, KeyboardInterrupt):
             print()
             return 0
         if not line:
@@ -177,31 +146,38 @@ def _repl(session: Session) -> int:
             return 0
         if command == "/help":
             print(t("repl.help"))
-            continue
-        if command == "/cost":
+        elif command == "/cost":
             print(_cost_status(session))
-            continue
-        if command == "/new":
+        elif command == "/new":
             session.reset_conversation()
             print(t("repl.new"))
-            continue
-        if command == "/model":
-            if not argument:
-                print(session.model)
-                continue
-            try:
-                _select_model(session, argument.strip())
-            except KirosError as exc:
-                print(str(exc), file=sys.stderr)
-                continue
-            print(t("repl.model", model=session.model))
-            continue
-        if commands.repl_command(command, argument.strip()):
-            continue
-        if command.startswith("/"):
+        elif command == "/agent":
+            _set_agent(session, argument.strip(), options)
+        elif commands.repl_command(command, argument.strip()):
+            pass
+        elif command.startswith("/"):
             print(t("repl.unknown"), file=sys.stderr)
-            continue
-        _run_request(session, line)
+        else:
+            _run_request(session, line, options)
+
+
+def _print_agents(args: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="kiros agents")
+    parser.add_argument("--principal", default="local", help=t("coord.help.principal"))
+    parser.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
+    parsed = parser.parse_args(args)
+    try:
+        rows = asyncio.run(
+            coordinator.agents(principal=parsed.principal, config_path=parsed.bridge_config)
+        )
+    except KirosError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    for name, kind, permitted in rows:
+        print(f"{name} ({kind})" + ("" if permitted else t("agents.denied")))
+    if not rows:
+        print(t("agents.none"))
+    return 0
 
 
 def _pre_language(args: list[str]) -> str | None:
@@ -225,55 +201,24 @@ def main(argv: list[str] | None = None) -> int:
     set_language(cli_lang or config.language or "de")
 
     rest = [a for i, a in enumerate(args) if a != "--lang" and (i == 0 or args[i - 1] != "--lang")]
-    if rest == ["models"]:
-        _print_models()
-        return 0
-    if rest == ["key", "status"]:
-        try:
-            lines = key_status()
-        except Exception:
-            lines = [t("key.status_failed")]
-        print("\n".join(lines))
-        return 0
+    if rest and rest[0] == "agents":
+        return _print_agents(rest[1:])
     if rest and rest[0] in commands.SUBCOMMANDS:
         return commands.run(rest[0], rest[1:])
-
-    parsed = _parser().parse_args(args)
-    return _run(parsed, config)
+    return _run(_parser().parse_args(args), config)
 
 
 def _run(parsed: argparse.Namespace, config: Config) -> int:
-    allow_paid = parsed.allow_paid if parsed.allow_paid is not None else bool(config.allow_paid)
-    max_cost = parsed.max_cost if parsed.max_cost is not None else config.max_cost or Decimal("0")
-    session = Session(
-        model=parsed.model or config.default_model or DEFAULT_MODEL,
-        max_cost=max_cost,
-        allow_paid=allow_paid,
-    )
-    try:
-        validate_model(
-            session.model, allow_paid=session.allow_paid, max_cost=session.remaining_budget
-        )
-    except KirosError as exc:
-        print(str(exc), file=sys.stderr)
+    agent = parsed.agent or config.agent or DEFAULT_AGENT
+    if not AGENT_NAME.fullmatch(agent):
+        print(t("agents.unknown", agent=visible(agent)[:60]), file=sys.stderr)
         return 2
-    if allow_paid and max_cost <= 0:
-        print(t("err.allow_paid_cost"), file=sys.stderr)
-        return 2
-    # Resolve the key once per session; a broker refusal ends here, before any
-    # provider request (SPEC S5).
-    try:
-        session.credential = resolve_credential()
-    except KirosError as exc:
-        print(str(exc), file=sys.stderr)
-        return 2
-    except Exception:
-        print(t("key.failed"), file=sys.stderr)
-        return 2
+    session = Session(agent=agent)
+    options = {"principal": parsed.principal, "config_path": parsed.bridge_config}
     if parsed.prompt:
-        outcome = _run_request(session, " ".join(parsed.prompt))
+        outcome = _run_request(session, " ".join(parsed.prompt), options)
         return 130 if outcome is None else (0 if outcome else 2)
-    return _repl(session)
+    return _repl(session, options)
 
 
 if __name__ == "__main__":

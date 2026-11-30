@@ -1,6 +1,6 @@
 # KirOS — Spezifikation (v0.2, 26.11.2026)
 
-> **Änderung 30.11.2026 (Entscheidung des Nutzers):** KirOS baut nichts nach, was die Familienwerkzeuge schon können. Entfernt: eigene Werkzeuge (S6), `kiros worker` und die Agentenart `kiros`, `kiros acp`, `kiros models sync` und der Sitzungsverlauf. Agenten, Werkzeuge und Freigaben gehören zu KiraBridge, Budgets, Limits, Modellliste und Anbieteraufruf zu TollGate (Gateway, sobald es lokal läuft), Zugangsdaten zu 4AllPass. Die folgenden Abschnitte sind der ursprüngliche Entwurf.
+> **Änderung 30.11.2026 (Entscheidung des Nutzers):** KirOS baut nichts nach, was die Familienwerkzeuge schon können. Entfernt: eigene Werkzeuge (S6), `kiros worker` und die Agentenart `kiros`, `kiros acp`, `kiros models sync` und der Sitzungsverlauf. Agenten, Werkzeuge und Freigaben gehören zu KiraBridge, Budgets, Limits, Modellliste und Anbieteraufruf zu TollGate (Gateway, sobald es lokal läuft), Zugangsdaten zu 4AllPass. Zweiter Schritt am selben Tag: Jeder Chat-Zug ist ein KiraBridge-Auftrag `agent.execute`; KirOS hat keinen eigenen OpenRouter-Aufruf, Schlüssel, keine Modellliste und kein Budget mehr (TollGate prüft über KiraBridge). Die folgenden Abschnitte sind der ursprüngliche Entwurf.
 
 Status: Entwurf, Entscheidungen des Koordinators eingearbeitet. Grundlage: `KirOS/README.md` (angelegt 26.11.2026, „Status: planning") und gelesener KiraBridge-Code. BELEGT = aus Datei belegt (Dateiname genannt); VORSCHLAG = noch zu bestätigen.
 
