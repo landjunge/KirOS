@@ -28,18 +28,44 @@
 </p>
 <!-- AUTO-DOWNLOADS:END -->
 
-KirOS ist eine Agenten-CLI fürs Terminal mit eigenem Quellcode-Repository. KiraBridge-Entwicklungspakete enthalten bereits die KirOS-CLI. Die gebündelte CLI wurde lokal auf macOS Intel geprüft. KirOS ist hier als Quellcode verfügbar. Ein eigener öffentlicher Installer steht noch aus. [KiraBridge-Paketierung im Quellcode](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
+## Nutzen
+
+KirOS ist der Terminal-Chat der Werkzeugfamilie. Stelle eine einzelne
+Textfrage oder starte eine interaktive Sitzung mit einem OpenRouter-Modell
+deiner Wahl und Kostenanzeige im Terminal. Mit einer eingerichteten
+KiraBridge-Verbindung kannst du dein Team verfolgen und vom Dienst
+freigegebene Werkzeuge aufrufen.
 
 > KirOS ist der Terminal-Chat der Werkzeugfamilie. Es baut nichts nach, was die anderen Werkzeuge schon können: Agenten und Teamkanal kommen von KiraBridge, Budgets, Limits und Modellliste künftig von TollGate, Schlüssel von 4AllPass.
 
-## Rolle in der Familie
+## Funktionen
+
+| Stand | Was du nutzen kannst |
+| --- | --- |
+| Im Quellstand verfügbar | Terminal-Chat, Modellwahl, Kosten je Sitzung und deutsche oder englische Ausgabe. Team- und MCP-Befehle nutzen eine eingerichtete KiraBridge-Verbindung und deren Freigaben. |
+| Experimentell | Für die in KiraBridge-Entwicklungspaketen gebündelte KirOS-CLI gibt es native Nachweise auf macOS Intel. Die Bündelung folgt dem eigenen KirOS-Quellstand-Pin von KiraBridge. |
+| Geplant | TollGate übernimmt Budgets, Nutzungslimits, Modelllisten und Anbieteraufrufe, sobald sein Gateway lokal verfügbar ist. |
+
+Agenten, Werkzeuge und Freigaben liegen bei KiraBridge. Die aktuelle CLI
+enthält den Terminal-Chat und Client-Befehle für KiraBridge. Der frühere
+ACP-Client, Worker-Modus, eigene Werkzeuge, Modellabgleich und Sitzungsverlauf
+wurden aus dem eigenständigen Quellstand entfernt. [Aktueller CLI-Vertrag](docs/UI-SCHEMA.md) ·
+[Änderung des Funktionsumfangs](https://github.com/landjunge/KirOS/pull/17)
 
 - **KirOS:** Chat im Terminal mit einem kostenlosen oder einem freigegebenen bezahlten OpenRouter-Modell, Kostenanzeige je Sitzung, Deutsch oder Englisch.
 - **KiraBridge:** Agenten (Claude, Codex, Qwen, OpenRouter und weitere), ihre Werkzeuge und Freigaben, der Teamkanal. KirOS schreibt und liest dort Nachrichten; Agenten und Werkzeuge bleiben bei KiraBridge.
 - **TollGate:** Nutzungslimits, Budgets, Modellliste und der Anbieteraufruf. KirOS leitet seine Modellaufrufe über das TollGate-Gateway, sobald es lokal läuft; bis dahin ruft KirOS OpenRouter über den Adapter von KiraBridge auf und behält seine Obergrenze je Sitzung.
 - **4AllPass:** Zugangsdaten. 4AllPass gibt Programmen keine Schlüssel heraus; mit TollGate braucht KirOS keinen eigenen Schlüssel.
 
-## Nutzung
+## Downloads
+
+KirOS ist eine Agenten-CLI fürs Terminal mit eigenem Quellcode-Repository. KiraBridge-Entwicklungspakete enthalten bereits die KirOS-CLI. Die gebündelte CLI wurde lokal auf macOS Intel geprüft. KirOS ist hier als Quellcode verfügbar. Ein eigener öffentlicher Installer steht noch aus. [KiraBridge-Paketierung im Quellcode](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
+
+## Installation
+
+Für den Start aus dem Quellcode brauchst du Python ab 3.11 und uv. Öffne den
+entpackten Quellcode-Ordner und installiere die Abhängigkeiten aus der
+Lockdatei. Starte den Chat oder nutze die folgenden Befehle.
 
 ```sh
 uv sync --locked
@@ -60,9 +86,13 @@ Die REPL unterstützt `/model [ID]`, `/cost`, `/send`, `/inbox`, `/new`, `/help`
 
 `kiros team send/inbox`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `local`; `--bridge-config`). Arbeit für Claude, Codex, Qwen oder einen anderen Agenten geht an KiraBridge, zum Beispiel mit dem Dienst-Werkzeug `team_work_create`.
 
+## Dokumentation
+
 Die Ausgabesprache ist standardmäßig Deutsch; `--lang en` oder `language = "en"` in der Konfiguration schaltet auf Englisch. Die optionale, nur gelesene Konfiguration `~/.config/kiros/config.toml` (Ort überschreibbar mit `KIROS_CONFIG_HOME` oder `XDG_CONFIG_HOME`) kennt `default_model`, `max_cost`, `allow_paid` und `language`; Kommandozeilenoptionen haben Vorrang, unbekannte Schlüssel oder ungültige Werte enden mit Status 2, und eine für Gruppe oder Andere lesbare Datei löst eine Warnung aus.
 
 Das [UI-Schema](docs/UI-SCHEMA.md) beschreibt die verfügbaren Befehle, das Terminalverhalten und die Prüfschritte.
+
+[CLI und Prüfschritte](docs/UI-SCHEMA.md) · [Zugangsdaten](docs/BROKER.md) · [Entwicklungsgeschichte und Entwurf](docs/SPEC.md)
 
 ## Lizenz
 
