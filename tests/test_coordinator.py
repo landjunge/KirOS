@@ -141,3 +141,20 @@ def test_repl_send_and_inbox(daemon, capsys):
     assert FakePool.calls[-1] == ("team_messages", {})
     assert commands.repl_command("/send", "core") and "/send" in capsys.readouterr().err
     assert not commands.repl_command("/model", "")
+
+
+def test_rejected_call_shows_the_bounded_error_text():
+    rejected = SimpleNamespace(
+        structuredContent=None,
+        isError=True,
+        content=[SimpleNamespace(text="content\n  Field required\x1b[31m" + "x" * 3000)],
+    )
+    error = coordinator._structured(rejected)["error"]
+    assert error["code"] == "tool_error"
+    assert error["message"].startswith("content\n  Field required\\u001b[31m")
+    assert len(error["message"]) <= coordinator.ERROR_TEXT_LIMIT + 10
+
+
+def test_response_without_structured_content_stays_invalid():
+    response = SimpleNamespace(structuredContent=None, isError=False, content=[])
+    assert coordinator._structured(response) == {"error": {"code": "invalid_response"}}
