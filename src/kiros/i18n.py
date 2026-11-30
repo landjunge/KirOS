@@ -47,8 +47,40 @@ _CATALOG: dict[str, dict[str, str]] = {
         "cost.range": "--max-cost muss zwischen 0 und 1000000 USD liegen",
         "models.free": "Kostenlos:",
         "models.paid": "Bezahlt (nur mit --allow-paid und --max-cost):",
-        "key.present": "OpenRouter-Schlüssel: vorhanden",
-        "key.absent": "OpenRouter-Schlüssel: nicht verfügbar",
+        "key.denied": (
+            "4AllPass hat den Schlüsselzugriff verweigert ({reason}). "
+            "Sitzung beendet, keine Anfrage gesendet."
+        ),
+        "key.token_rejected": (
+            "4AllPass hat das Pairing-Token oder die Anfrage abgelehnt. "
+            "Sitzung beendet, keine Anfrage gesendet."
+        ),
+        "key.broker_invalid": (
+            "4AllPass-Broker hat ungültig geantwortet. Sitzung beendet, keine Anfrage gesendet."
+        ),
+        "key.url_rejected": (
+            "FOURALLPASS_BROKER_URL ist abgelehnt: nur http://127.0.0.1 oder http://[::1] "
+            "mit Port. Sitzung beendet, keine Anfrage gesendet."
+        ),
+        "key.token_invalid": (
+            "FOURALLPASS_BROKER_TOKEN ist ungültig. Sitzung beendet, keine Anfrage gesendet."
+        ),
+        "key.unavailable": (
+            "Kein OpenRouter-Schlüssel verfügbar (agent_auth). Quellen: 4AllPass-Broker, "
+            "Keychain KiraBridge.OpenRouter, OpenCode auth.json; Stand: kiros key status."
+        ),
+        "key.failed": "OpenRouter-Schlüssel konnte nicht bezogen werden (agent_auth).",
+        "key.status_failed": "OpenRouter-Schlüssel: Status nicht verfügbar",
+        "key.st.no_token": "kein Token (FOURALLPASS_BROKER_TOKEN fehlt)",
+        "key.st.url_rejected": "Adresse abgelehnt (nur 127.0.0.1 oder ::1)",
+        "key.st.ready": "bereit (Freigabe wird beim Start angefragt)",
+        "key.st.unreachable": "nicht erreichbar",
+        "key.st.present": "vorhanden",
+        "key.st.absent": "nicht vorhanden",
+        "key.st.env_disabled": "deaktiviert (KIROS_ALLOW_ENV_KEY=1 für CI)",
+        "key.st.uses": "Verwendet: {source}",
+        "key.st.uses_fallback": "Verwendet: 4AllPass nach Freigabe, sonst {source}",
+        "key.st.none": "Verwendet: keine Quelle; Prompts enden mit agent_auth",
         "cost.status": (
             "Gemeldete Kosten: {actual} · Budgetobergrenze: ${ceiling} USD · "
             "verbleibend: ${remaining} USD"
@@ -149,8 +181,36 @@ _CATALOG: dict[str, dict[str, str]] = {
         "cost.range": "--max-cost must be between 0 and 1000000 USD",
         "models.free": "Free:",
         "models.paid": "Paid (only with --allow-paid and --max-cost):",
-        "key.present": "OpenRouter key: available",
-        "key.absent": "OpenRouter key: not available",
+        "key.denied": "4AllPass refused key access ({reason}). Session ended, no request sent.",
+        "key.token_rejected": (
+            "4AllPass rejected the pairing token or the request. Session ended, no request sent."
+        ),
+        "key.broker_invalid": (
+            "The 4AllPass broker sent an invalid reply. Session ended, no request sent."
+        ),
+        "key.url_rejected": (
+            "FOURALLPASS_BROKER_URL is refused: only http://127.0.0.1 or http://[::1] "
+            "with a port. Session ended, no request sent."
+        ),
+        "key.token_invalid": (
+            "FOURALLPASS_BROKER_TOKEN is invalid. Session ended, no request sent."
+        ),
+        "key.unavailable": (
+            "No OpenRouter key available (agent_auth). Sources: 4AllPass broker, "
+            "Keychain KiraBridge.OpenRouter, OpenCode auth.json; see kiros key status."
+        ),
+        "key.failed": "The OpenRouter key could not be obtained (agent_auth).",
+        "key.status_failed": "OpenRouter key: status not available",
+        "key.st.no_token": "no token (FOURALLPASS_BROKER_TOKEN not set)",
+        "key.st.url_rejected": "address refused (only 127.0.0.1 or ::1)",
+        "key.st.ready": "ready (approval is requested at start)",
+        "key.st.unreachable": "not reachable",
+        "key.st.present": "available",
+        "key.st.absent": "not available",
+        "key.st.env_disabled": "disabled (KIROS_ALLOW_ENV_KEY=1 for CI)",
+        "key.st.uses": "Uses: {source}",
+        "key.st.uses_fallback": "Uses: 4AllPass after approval, otherwise {source}",
+        "key.st.none": "Uses: no source; prompts end with agent_auth",
         "cost.status": (
             "Reported cost: {actual} · budget ceiling: ${ceiling} USD · remaining: ${remaining} USD"
         ),

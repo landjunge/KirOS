@@ -26,6 +26,8 @@ class Session:
     tools: bool = False
     tool_root: Path = field(default_factory=lambda: Path.cwd().resolve())
     approver: Callable[[str], bool] = lambda _summary: False
+    # In-memory key holder (kiros.keys.Credential); excluded from repr.
+    credential: Callable[[], str] | None = field(default=None, repr=False)
 
     @property
     def remaining_budget(self) -> Decimal:

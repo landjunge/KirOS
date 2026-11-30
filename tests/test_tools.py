@@ -12,6 +12,7 @@ from kirabridge.kiros_api import OpenRouterAdapter
 
 from kiros import cli, tools
 from kiros.cli import main
+from kiros.keys import Credential
 from kiros.provider import KirosError, execute_prompt
 from kiros.session import Session
 from kiros.tools import Approver, ToolHost, scrubbed_env, visible
@@ -20,9 +21,12 @@ TOOL_MODEL = "particle-ai/particle-1:free"
 PAID = "deepseek/deepseek-v4.1-flash"
 
 
-@pytest.fixture
+KEY = Credential("synthetic-test-key", "test")
+
+
+@pytest.fixture(autouse=True)
 def key(monkeypatch):
-    monkeypatch.setattr("kirabridge.agent_manager.openrouter._credential", lambda _c: "test-key")
+    monkeypatch.setattr(cli, "resolve_credential", lambda: KEY)
 
 
 def _call(name, arguments, call_id="call_1"):
@@ -76,6 +80,7 @@ async def _run(script, host, model=TOOL_MODEL, **kw):
         model=model,
         allow_paid=kw.pop("allow_paid", False),
         remaining_budget=kw.pop("remaining_budget", Decimal("0")),
+        credential=KEY,
         adapter_factory=script.adapter,
         tool_host=host,
         **kw,
@@ -96,6 +101,7 @@ async def test_tools_off_sends_no_tools(key):
         model=TOOL_MODEL,
         allow_paid=False,
         remaining_budget=Decimal("0"),
+        credential=KEY,
         adapter_factory=script.adapter,
     )
     assert "tools" not in script.bodies[0]
@@ -420,7 +426,7 @@ def test_tool_calls_are_recorded_redacted_in_history(key, tmp_path, monkeypatch)
             Script(_reply(_call("run_command", {"command": "echo sk-abcdefghijklmnop"})), _reply())
         ),
     )
-    session = Session(model=TOOL_MODEL, tools=True, approver=lambda _s: False)
+    session = Session(model=TOOL_MODEL, tools=True, approver=lambda _s: False, credential=KEY)
     from kiros.history import History
 
     session.journal = History()

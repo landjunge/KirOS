@@ -16,10 +16,17 @@ from kiros.cli import main
 from kiros.config import load_config
 from kiros.history import History, redact
 from kiros.i18n import set_language, t
+from kiros.keys import Credential
 from kiros.provider import DEFAULT_MODEL, KirosError, TurnResult, execute_prompt
 from kiros.session import Session
 
 PAID = "deepseek/deepseek-v4.1-flash"
+KEY = Credential("synthetic-test-key", "test")
+
+
+@pytest.fixture(autouse=True)
+def synthetic_key(monkeypatch):
+    monkeypatch.setattr(cli, "resolve_credential", lambda: KEY)
 
 
 def _result(model=DEFAULT_MODEL, cost="0", reserved="0", text="answer"):
@@ -65,6 +72,7 @@ async def test_provider_categories_map_to_hints(status, category, model, needle)
             model=model,
             allow_paid=model == PAID,
             remaining_budget=Decimal("1"),
+            credential=KEY,
             adapter_factory=_Failing(status, category),
         )
     text = str(exc.value)
@@ -73,7 +81,6 @@ async def test_provider_categories_map_to_hints(status, category, model, needle)
 
 
 async def test_real_429_on_free_model_gives_busy_hint(monkeypatch):
-    monkeypatch.setattr("kirabridge.agent_manager.openrouter._credential", lambda _c: "k")
 
     def client_factory(**kw):
         return httpx.AsyncClient(
@@ -86,6 +93,7 @@ async def test_real_429_on_free_model_gives_busy_hint(monkeypatch):
             model=DEFAULT_MODEL,
             allow_paid=False,
             remaining_budget=Decimal("0"),
+            credential=KEY,
             adapter_factory=lambda: OpenRouterAdapter(client_factory=client_factory),
         )
     assert "--model" in str(exc.value) and "slow down" not in str(exc.value)
@@ -100,7 +108,12 @@ async def test_paid_never_gets_fallbacks():
             return {"success": True, "text": "x", "evidence": {}}
 
     await execute_prompt(
-        "p", model=PAID, allow_paid=True, remaining_budget=Decimal("1"), adapter_factory=Adapter
+        "p",
+        model=PAID,
+        allow_paid=True,
+        remaining_budget=Decimal("1"),
+        credential=KEY,
+        adapter_factory=Adapter,
     )
     assert seen["fb"] == []
 

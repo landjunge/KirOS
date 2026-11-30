@@ -16,11 +16,11 @@ from kirabridge.kiros_api import (
 from kiros.config import Config, load_config, parse_cost
 from kiros.history import History
 from kiros.i18n import LANGUAGES, set_language, t
+from kiros.keys import key_status, resolve_credential
 from kiros.provider import (
     DEFAULT_MODEL,
     KirosError,
     execute_prompt,
-    key_available,
     validate_model,
     validate_tools_model,
 )
@@ -136,6 +136,7 @@ async def _send(session: Session, text: str, host: ToolHost | None = None) -> bo
             allow_paid=session.allow_paid,
             remaining_budget=session.remaining_budget,
             tool_host=host,
+            credential=session.credential,
         )
     except KirosError as exc:
         if _is_paid(session) and exc.key not in _NOT_SENT:
@@ -282,10 +283,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if rest == ["key", "status"]:
         try:
-            present = key_available()
+            lines = key_status()
         except Exception:
-            present = False
-        print(t("key.present" if present else "key.absent"))
+            lines = [t("key.status_failed")]
+        print("\n".join(lines))
         return 0
 
     parsed = _parser().parse_args(args)
@@ -313,6 +314,16 @@ def _run(parsed: argparse.Namespace, config: Config) -> int:
         return 2
     if allow_paid and max_cost <= 0:
         print(t("err.allow_paid_cost"), file=sys.stderr)
+        return 2
+    # Resolve the key once per session; a broker refusal ends here, before any
+    # provider request (SPEC S5).
+    try:
+        session.credential = resolve_credential()
+    except KirosError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    except Exception:
+        print(t("key.failed"), file=sys.stderr)
         return 2
     if session.tools:
         try:

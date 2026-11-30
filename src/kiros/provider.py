@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -10,10 +11,10 @@ from typing import Any
 
 from kirabridge.kiros_api import (
     OPENROUTER_FREE_MODELS,
+    OPENROUTER_MEMORY_CREDENTIAL_SOURCE,
     OPENROUTER_PAID_MODELS,
     OPENROUTER_TOOL_MODELS,
     OpenRouterAdapter,
-    credential_status,
 )
 
 from kiros.i18n import t
@@ -72,19 +73,13 @@ def validate_tools_model(model: str) -> None:
         raise KirosError("err.tools_model", models=models)
 
 
-def key_available() -> bool:
-    try:
-        return bool(credential_status())
-    except Exception:
-        return False
-
-
 async def execute_prompt(
     prompt: str,
     *,
     model: str,
     allow_paid: bool,
     remaining_budget: Decimal,
+    credential: Callable[[], str],
     adapter_factory=OpenRouterAdapter,
     tool_host=None,
 ) -> TurnResult:
@@ -118,7 +113,10 @@ async def execute_prompt(
         openrouter_paid_max_prompt_bytes=MAX_PROMPT_BYTES if paid else None,
         openrouter_paid_max_output_tokens=MAX_OUTPUT_TOKENS if paid else None,
         openrouter_paid_max_cost_usd=remaining_budget if paid else None,
-        openrouter_credential_source="macos_keychain",
+        # The key reaches the adapter only through this in-memory callable
+        # (kiros.keys.Credential); never argv, environment or config files.
+        openrouter_credential_source=OPENROUTER_MEMORY_CREDENTIAL_SOURCE,
+        openrouter_credential_provider=credential,
         api_key_env="OPENROUTER_API_KEY",
         openrouter_mcp_tools=tools,
         openrouter_mcp_operations=[],
