@@ -1,19 +1,26 @@
 # KirOS UI schema
 
-KirOS 0.1.0 exposes a terminal interface. The `kiros` executable and `python -m kiros.cli` share the [CLI entry point](../src/kiros/cli.py). The terminal application controls the window, scrolling and font. KirOS currently prints English argument help and German status and error messages.
+KirOS 0.1.0 exposes a terminal interface. The `kiros` executable and `python -m kiros.cli` share the [CLI entry point](../src/kiros/cli.py). The terminal application controls the window, scrolling and font. KirOS prints German by default and English with `--lang en` or `language = "en"` in the config; all user-facing strings come from the [text catalog](../src/kiros/i18n.py).
 
 ## Terminal commands
 
 | Entry | Behavior |
 | --- | --- |
-| `kiros --help` | Shows the prompt argument and model and cost flags. |
+| `kiros --help` | Shows the prompt argument and the model, cost, paid, history and language flags. |
 | `kiros "PROMPT"` | Runs one OpenRouter request. Prints the answer and a footer with model, token and cost information to stdout. Errors and incomplete-answer notices go to stderr. A failed or incomplete request exits with status 2. |
-| `kiros` | Opens the `kiros>` prompt. Enter submits a nonempty line. `/quit` or end of input closes the session. |
+| `kiros` | Opens the `kiros>` prompt. Enter submits a nonempty line. `/quit`, Ctrl-D or Ctrl-C at the prompt closes the session. Ctrl-C during a request cancels it and returns to the prompt (a cancelled paid request reserves the remaining budget). Line editing uses `readline`; no readline history file is kept. |
 | `kiros models` | Lists the allowed free and paid model IDs. |
 | `kiros key status` | Shows whether an OpenRouter key is available. The command exposes only key presence. |
-| `/model [ID]`, `/cost`, `/new` | In the interactive session, show or set the model, show spending and remaining budget, or clear conversation context while retaining the model and budget. |
+| `/model [ID]`, `/cost`, `/new`, `/help` | In the interactive session, show or set the model, show spending and remaining budget, clear conversation context while retaining the model and budget, or list these commands. |
 
-The default model is `nvidia/nemotron-3-ultra-550b-a55b:free`. `--model` selects from the fixed model list. Paid use requires both `--allow-paid` and a positive `--max-cost` in USD per process. An unconfirmed paid outcome reserves the remaining budget. Conversation context and usage counters are held in memory for the process lifetime. [Session state](../src/kiros/session.py)
+The default model is `nvidia/nemotron-3-ultra-550b-a55b:free`. `--model` selects from the fixed model list. Paid use requires both `--allow-paid` and a positive `--max-cost` in USD per process. An unconfirmed paid outcome reserves the remaining budget. A paid request that would exceed the remaining session ceiling is refused before it is sent. Free models fall back to the other pinned free models when busy; paid models never fall back. Provider errors (rate limit, authentication, payment) are shown with a hint, never with raw provider text. Single-prompt mode exits with 130 on Ctrl-C. Conversation context and usage counters are held in memory for the process lifetime. [Session state](../src/kiros/session.py)
+
+## Configuration and history
+
+| Item | Behavior |
+| --- | --- |
+| `~/.config/kiros/config.toml` | Optional, read-only. Keys: `default_model`, `max_cost`, `allow_paid`, `language`, `history`. `KIROS_CONFIG_HOME` (directory) or `XDG_CONFIG_HOME` relocate it. Flags override it; unknown keys or bad values exit with status 2; group- or world-readable files warn on stderr. [Config loader](../src/kiros/config.py) |
+| `~/.local/state/kiros/` | One JSONL file per session (time, model, prompt, answer, tokens, cost), directory 0700, files 0600, `XDG_STATE_HOME` honored. Secret patterns become `[REDACTED]`. `--no-history` or `history = false` turns it off. [History writer](../src/kiros/history.py) |
 
 ## Desktop status and decisions
 

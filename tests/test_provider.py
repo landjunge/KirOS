@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import httpx
 import pytest
-from kirabridge.kiros_api import OpenRouterAdapter
+from kirabridge.kiros_api import OPENROUTER_FREE_MODELS, OpenRouterAdapter
 
 from kiros.provider import DEFAULT_MODEL, KirosError, execute_prompt, validate_model
 from kiros.session import Session
@@ -62,7 +62,9 @@ async def test_free_request_uses_pinned_model_and_never_returns_secret(keychain_
 
     assert result.success is True
     assert result.text == "synthetic answer"
-    assert observed["body"]["models"] == [DEFAULT_MODEL]
+    models = observed["body"]["models"]
+    assert models[0] == DEFAULT_MODEL
+    assert set(models) == set(OPENROUTER_FREE_MODELS) and len(models) == len(set(models))
     assert observed["body"]["messages"] == [{"role": "user", "content": "a synthetic prompt"}]
     assert "tools" not in observed["body"]
     assert observed["authorization"] == "Bearer synthetic-test-key"
