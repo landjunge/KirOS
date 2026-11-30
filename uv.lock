@@ -317,7 +317,7 @@ wheels = [
 [[package]]
 name = "kirabridge"
 version = "0.8.0rc83"
-source = { git = "https://github.com/landjunge/KiraBridge.git?rev=6113982e81549640afdaff237b2933467418d89c#6113982e81549640afdaff237b2933467418d89c" }
+source = { git = "https://github.com/landjunge/KiraBridge.git?rev=f15a9bba8161b890d0c0bebf021fa5a2be7f30b1#f15a9bba8161b890d0c0bebf021fa5a2be7f30b1" }
 dependencies = [
     { name = "cryptography", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
     { name = "httpx" },
@@ -342,7 +342,7 @@ dev = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "kirabridge", git = "https://github.com/landjunge/KiraBridge.git?rev=6113982e81549640afdaff237b2933467418d89c" }]
+requires-dist = [{ name = "kirabridge", git = "https://github.com/landjunge/KiraBridge.git?rev=f15a9bba8161b890d0c0bebf021fa5a2be7f30b1" }]
 
 [package.metadata.requires-dev]
 dev = [
