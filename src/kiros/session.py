@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from kiros.history import History
 from kiros.provider import TurnResult
 
 
@@ -19,6 +20,7 @@ class Session:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     history: list[tuple[str, str]] = field(default_factory=list)
+    journal: History | None = None
 
     @property
     def remaining_budget(self) -> Decimal:
