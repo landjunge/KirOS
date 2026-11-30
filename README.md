@@ -84,4 +84,4 @@ Planning lives in the ThreadDesk thread "KirOS Arbeiten". Family-wide decisions 
 
 ## License
 
-Netzwerkpunkt Personal Use License 1.0 (see `LICENSE`).
+Netzwerkpunkt Personal Use License 1.0 (see [LICENSE](LICENSE)).
