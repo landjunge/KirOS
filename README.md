@@ -30,7 +30,7 @@
 
 KirOS is a terminal agent CLI with its own source repository. Distribution through the KiraBridge desktop installer is planned.
 
-> The first S2/S3 CLI and its mock tests are merged. Desktop integration is pending.
+> The CLI core (S2–S6) and the worker and coordinator functions (K1) are merged. Desktop integration is pending.
 
 ## Direction (decided 26 November 2026)
 
@@ -54,11 +54,29 @@ uv run kiros --model deepseek/deepseek-v4.1-flash --allow-paid --max-cost 0.10 "
 uv run kiros --tools --model particle-ai/particle-1:free "Read README.md and fix the typo"
 ```
 
-The REPL supports `/model [ID]`, `/cost`, `/tools on|off`, `/new`, `/help`, and `/quit`. Ctrl-C cancels a running request and returns to the prompt; Ctrl-C at the empty prompt or Ctrl-D exits. In single-prompt mode Ctrl-C exits with status 130. It uses the pinned KiraBridge OpenRouter adapter and closed model list. Free models are the default. Paid use requires both `--allow-paid` and a positive `--max-cost` session ceiling. `kiros key status` lists each key source and which one a session would use. The key comes from the 4AllPass broker (with `FOURALLPASS_BROKER_TOKEN`), then the Keychain item `KiraBridge.OpenRouter`, then OpenCode `auth.json`; see [docs/BROKER.md](docs/BROKER.md). Key values stay in memory, out of command-line arguments, environment and output.
+The REPL supports `/model [ID]`, `/cost`, `/tools on|off`, `/send`, `/inbox`, `/acp`, `/new`, `/help`, and `/quit`. Ctrl-C cancels a running request and returns to the prompt; Ctrl-C at the empty prompt or Ctrl-D exits. In single-prompt mode Ctrl-C exits with status 130. It uses the pinned KiraBridge OpenRouter adapter and closed model list. Free models are the default. Paid use requires both `--allow-paid` and a positive `--max-cost` session ceiling. `kiros key status` lists each key source and which one a session would use. The key comes from the 4AllPass broker (with `FOURALLPASS_BROKER_TOKEN`), then the Keychain item `KiraBridge.OpenRouter`, then OpenCode `auth.json`; see [docs/BROKER.md](docs/BROKER.md). Key values stay in memory, out of command-line arguments, environment and output.
 
 Output language is German by default; `--lang en` or `language = "en"` in the config switches to English. The optional read-only config `~/.config/kiros/config.toml` (`KIROS_CONFIG_HOME` or `XDG_CONFIG_HOME` override the location) accepts `default_model`, `max_cost`, `allow_paid`, `language`, `history` and `tools`; command-line flags win, unknown keys or bad values exit with status 2, and a group- or world-readable file triggers a warning. Each session is logged to `~/.local/state/kiros/` (`XDG_STATE_HOME`; directory 0700, files 0600, one JSONL file per session) with secret patterns replaced by `[REDACTED]`; disable it with `--no-history` or `history = false`. Free models that are busy fall back to the other pinned free models; paid models never fall back. Answers are not streamed: the pinned KiraBridge adapter sends non-streaming requests.
 
 Agent tools are off by default. `--tools`, `tools = true` in the config or `/tools on` turn them on for the tool-capable models (`kiros models` marks them; the default model is not one). The model can then list directories, read files and search text inside the current working directory; paths that leave it, also through symlinks, are refused. Every file write or edit shows the path and the full diff, every command shows the full command line, and each one runs only after `y` at the `[y/N]` prompt. With piped input KirOS cannot ask, so writes and commands are denied unless `--auto-approve` is given; that flag approves every write and command without asking. A denied call runs nothing; the model gets a denial back. Commands run with a minimal environment (no keys, tokens or other secret-looking variables), a 60-second timeout and bounded output. File contents and command output that tools return are sent to the model provider. Each tool call appears as one line (`» read_file README.md`) on stderr and is recorded in the session history. KiraBridge's tool loop enforces the limits: at most 16 tools, bounded tool and result sizes, 8 model turns and 16 tool calls per prompt; on paid models every tool turn reserves its cost upper bound against the session ceiling.
+
+## Worker and coordinator (K1)
+
+KirOS works next to Codex, Claude and Qwen in KiraBridge, as a worker or as the coordinator. It uses KiraBridge's own building blocks through the `kirabridge.kiros_api` facade; there is no separate daemon or message store.
+
+```sh
+echo "Summarize the open issues" | kiros worker --json
+kiros team send TEAM coordinator "Status: done" --kind result
+kiros team inbox [TEAM]
+kiros mcp tools
+kiros mcp call team_work_create '{"request": {...}}'
+kiros acp qwen "Review this diff"
+kiros acp claude
+```
+
+- **Worker:** KiraBridge's agent kind `kiros` starts one `kiros worker --json` per task, with the prompt on stdin. KirOS prints JSON lines (one `started` line, then exactly one `result` line). Role and permissions come from KiraBridge: tools (`--tools --auto-approve`) are passed only when Core granted `local_tools` for the task; otherwise the run is text only. With `--board BOARD --order-entry ENTRY` the result is also written to the ThreadDesk board through KiraBridge's completion hook, read back and confirmed. The hook refuses text that looks like a credential. The worker keeps no history.
+- **Team channel and MCP:** `kiros team send/inbox`, the REPL commands `/send` and `/inbox`, and `kiros mcp tools/call` use the same authenticated connection to the local KiraBridge service as `kirabridge team` (`--principal`, default `local`; `--bridge-config`). As coordinator, KirOS gives work to workers with the daemon's `team_work_create` tool.
+- **ACP:** `kiros acp qwen|claude|codex [PROMPT]` drives an installed ACP agent through KiraBridge's `ACPClient`: one process and session, one turn per prompt or input line, `/quit` ends. Permission requests are always cancelled. A timeout or disconnect ends the session with outcome unknown, and nothing is retried. `/acp AGENT PROMPT` in the REPL runs one turn.
 
 The [UI schema](docs/UI-SCHEMA.md) records the available commands, terminal behavior and verification steps.
 

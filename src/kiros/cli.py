@@ -13,6 +13,7 @@ from kirabridge.kiros_api import (
     OPENROUTER_TOOL_MODELS,
 )
 
+from kiros import __version__, commands
 from kiros.config import Config, load_config, parse_cost
 from kiros.history import History
 from kiros.i18n import LANGUAGES, set_language, t
@@ -34,7 +35,10 @@ except ImportError:  # pragma: no cover - e.g. Windows
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="kiros", description=t("help.description"))
+    parser = argparse.ArgumentParser(
+        prog="kiros", description=t("help.description"), epilog=t("help.subcommands")
+    )
+    parser.add_argument("--version", action="version", version=f"kiros {__version__}")
     parser.add_argument("--model", default=None, help=t("help.model"))
     parser.add_argument("--max-cost", type=_cost, default=None, help=t("help.max_cost"))
     parser.add_argument(
@@ -251,6 +255,8 @@ def _repl(session: Session) -> int:
                 continue
             print(t("repl.model", model=session.model))
             continue
+        if commands.repl_command(command, argument.strip()):
+            continue
         if command.startswith("/"):
             print(t("repl.unknown"), file=sys.stderr)
             continue
@@ -288,6 +294,8 @@ def main(argv: list[str] | None = None) -> int:
             lines = [t("key.status_failed")]
         print("\n".join(lines))
         return 0
+    if rest and rest[0] in commands.SUBCOMMANDS:
+        return commands.run(rest[0], rest[1:])
 
     parsed = _parser().parse_args(args)
     return _run(parsed, config)

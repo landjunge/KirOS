@@ -102,6 +102,9 @@ _CATALOG: dict[str, dict[str, str]] = {
             "  /cost        Kosten und verbleibendes Budget\n"
             "  /new         Gesprächskontext löschen (Budget bleibt)\n"
             "  /tools on|off  Werkzeuge ein- oder ausschalten\n"
+            "  /send TEAM EMPFÄNGER TEXT  Nachricht im KiraBridge-Teamkanal\n"
+            "  /inbox [TEAM]  Posteingang oder Teamprotokoll lesen\n"
+            "  /acp AGENT PROMPT  einen Zug an einen ACP-Agenten (qwen, claude, codex)\n"
             "  /help        diese Hilfe\n"
             "  /quit        beenden"
         ),
@@ -142,6 +145,61 @@ _CATALOG: dict[str, dict[str, str]] = {
         "cfg.bad_value": "Konfiguration {path}: ungültiger Wert für '{key}'.",
         "cfg.perms": ("Warnung: {path} ist für Gruppe/Andere lesbar; empfohlen ist chmod 600."),
         "hist.failed": "Warnung: Sitzungsverlauf konnte nicht geschrieben werden.",
+        "help.subcommands": (
+            "Weitere Befehle: models, key status, worker, team, mcp, acp (jeweils --help)."
+        ),
+        "worker.description": (
+            "Einen KiraBridge-Auftrag nicht interaktiv ausführen (Prompt über stdin, JSON-"
+            "Zeilen auf stdout)"
+        ),
+        "worker.help.json": "JSON-Zeilenprotokoll ausgeben (immer aktiv; für KiraBridge)",
+        "worker.help.board": "ThreadDesk-Brett für den Abschlusseintrag",
+        "worker.help.order_entry": "Exakte Auftrags-Eintrags-ID auf dem Brett",
+        "worker.help.task_id": "Auftrags-ID im Abschlusseintrag",
+        "worker.help.workspace": (
+            "ThreadDesk-Arbeitsbereich (Standard: aus der KiraBridge-Konfiguration)"
+        ),
+        "worker.help.actor": "Name im Abschlusseintrag",
+        "worker.board_pair": "--board und --order-entry nur zusammen angeben.",
+        "worker.prompt_encoding": "Der Prompt auf stdin ist kein UTF-8.",
+        "worker.no_workspace": "Kein ThreadDesk-Arbeitsbereich konfiguriert (--workspace).",
+        "worker.unconfirmed": "Der Abschlusseintrag konnte nicht zurückgelesen werden.",
+        "worker.completion_rejected": (
+            "KiraBridge hat den Abschlusseintrag abgewiesen (IDs, Steuerzeichen oder ein "
+            "mögliches Geheimnis im Ergebnis)."
+        ),
+        "worker.completion_failed": "Der Abschlusseintrag ist fehlgeschlagen.",
+        "coord.help.principal": "KiraBridge-Prinzipal (Standard: local)",
+        "coord.help.config": "Pfad zur KiraBridge-Konfiguration (Standard: installierte)",
+        "coord.kind": "Nachrichtenart muss eine von {kinds} sein.",
+        "coord.config": "KiraBridge-Konfiguration oder Zugang fehlt.",
+        "coord.unreachable": "Der KiraBridge-Dienst ist nicht erreichbar.",
+        "coord.failed_code": "KiraBridge hat abgelehnt ({code}).",
+        "team.description": "Nachrichten im KiraBridge-Teamkanal senden und lesen",
+        "team.help.send": "Nachricht an ein Teammitglied oder 'coordinator' senden",
+        "team.help.inbox": "Eigenen Posteingang (ohne Team) oder ein Teamprotokoll lesen",
+        "team.empty": "Keine Nachrichten.",
+        "mcp.description": "MCP-Werkzeuge des lokalen KiraBridge-Dienstes nutzen",
+        "mcp.help.tools": "Freigegebene Werkzeuge auflisten",
+        "mcp.help.call": "Ein Werkzeug mit JSON-Argumenten aufrufen",
+        "mcp.arguments": "Die Argumente müssen ein JSON-Objekt sein.",
+        "acp.description": "Einen externen ACP-Agenten (qwen, claude, codex) steuern",
+        "acp.help.agent": "qwen, claude, codex oder der absolute Pfad eines ACP-Servers",
+        "acp.help.prompt": "Prompt für einen Zug; ohne Angabe eine Zeile je Zug, /quit beendet",
+        "acp.unknown": "Unbekannter ACP-Agent. Bekannt: {agents} (oder ein absoluter Pfad).",
+        "acp.not_found": "ACP-Agent {agent} ist nicht installiert oder nicht ausführbar.",
+        "acp.start_failed": "Der ACP-Agent konnte nicht gestartet werden.",
+        "acp.protocol": "Der Agent spricht nicht ACP Version 1.",
+        "acp.closed": "Die ACP-Sitzung ist beendet.",
+        "acp.max_turns": "Höchstens {limit} Züge je ACP-Sitzung.",
+        "acp.unconfirmed": "Der Agent hat den Zug nicht bestätigt; Ausgang unbekannt.",
+        "acp.stopped": "Zug beendet mit {reason}.",
+        "acp.failed_code": (
+            "ACP-Sitzung abgebrochen ({code}); Ausgang unbekannt, nichts wird wiederholt."
+        ),
+        "acp.failed": "ACP-Sitzung abgebrochen; Ausgang unbekannt, nichts wird wiederholt.",
+        "repl.send_usage": "Verwendung: /send TEAM EMPFÄNGER TEXT",
+        "repl.acp_usage": "Verwendung: /acp AGENT PROMPT",
     },
     "en": {
         "help.description": "KiraBridge OpenRouter CLI",
@@ -231,6 +289,9 @@ _CATALOG: dict[str, dict[str, str]] = {
             "  /cost        cost and remaining budget\n"
             "  /new         clear conversation context (budget is kept)\n"
             "  /tools on|off  turn agent tools on or off\n"
+            "  /send TEAM RECIPIENT TEXT  message on the KiraBridge team channel\n"
+            "  /inbox [TEAM]  read your inbox or a team log\n"
+            "  /acp AGENT PROMPT  one turn to an ACP agent (qwen, claude, codex)\n"
             "  /help        this help\n"
             "  /quit        exit"
         ),
@@ -270,6 +331,56 @@ _CATALOG: dict[str, dict[str, str]] = {
         "cfg.bad_value": "Config {path}: invalid value for '{key}'.",
         "cfg.perms": "Warning: {path} is readable by group/others; chmod 600 is recommended.",
         "hist.failed": "Warning: the session history could not be written.",
+        "help.subcommands": (
+            "More commands: models, key status, worker, team, mcp, acp (each with --help)."
+        ),
+        "worker.description": (
+            "Run one KiraBridge task non-interactively (prompt on stdin, JSON lines on stdout)"
+        ),
+        "worker.help.json": "Print the JSON line protocol (always on; for KiraBridge)",
+        "worker.help.board": "ThreadDesk board for the completion entry",
+        "worker.help.order_entry": "Exact order entry ID on the board",
+        "worker.help.task_id": "Task ID in the completion entry",
+        "worker.help.workspace": "ThreadDesk workspace (default: from the KiraBridge config)",
+        "worker.help.actor": "Name in the completion entry",
+        "worker.board_pair": "Give --board and --order-entry together.",
+        "worker.prompt_encoding": "The prompt on stdin is not UTF-8.",
+        "worker.no_workspace": "No ThreadDesk workspace is configured (--workspace).",
+        "worker.unconfirmed": "The completion entry could not be read back.",
+        "worker.completion_rejected": (
+            "KiraBridge rejected the completion entry (IDs, control characters or a possible "
+            "secret in the result)."
+        ),
+        "worker.completion_failed": "The completion entry failed.",
+        "coord.help.principal": "KiraBridge principal (default: local)",
+        "coord.help.config": "Path to the KiraBridge config (default: the installed one)",
+        "coord.kind": "Message kind must be one of {kinds}.",
+        "coord.config": "KiraBridge config or credentials are missing.",
+        "coord.unreachable": "The KiraBridge service is not reachable.",
+        "coord.failed_code": "KiraBridge refused ({code}).",
+        "team.description": "Send and read messages on the KiraBridge team channel",
+        "team.help.send": "Send a message to a team member or 'coordinator'",
+        "team.help.inbox": "Read your own inbox (no team) or a team log",
+        "team.empty": "No messages.",
+        "mcp.description": "Use the MCP tools of the local KiraBridge service",
+        "mcp.help.tools": "List the granted tools",
+        "mcp.help.call": "Call one tool with JSON arguments",
+        "mcp.arguments": "The arguments must be a JSON object.",
+        "acp.description": "Drive an external ACP agent (qwen, claude, codex)",
+        "acp.help.agent": "qwen, claude, codex or the absolute path of an ACP server",
+        "acp.help.prompt": "Prompt for one turn; without it one line per turn, /quit ends",
+        "acp.unknown": "Unknown ACP agent. Known: {agents} (or an absolute path).",
+        "acp.not_found": "ACP agent {agent} is not installed or not executable.",
+        "acp.start_failed": "The ACP agent could not be started.",
+        "acp.protocol": "The agent does not speak ACP version 1.",
+        "acp.closed": "The ACP session has ended.",
+        "acp.max_turns": "At most {limit} turns per ACP session.",
+        "acp.unconfirmed": "The agent did not confirm the turn; outcome unknown.",
+        "acp.stopped": "Turn ended with {reason}.",
+        "acp.failed_code": "ACP session aborted ({code}); outcome unknown, nothing is retried.",
+        "acp.failed": "ACP session aborted; outcome unknown, nothing is retried.",
+        "repl.send_usage": "Usage: /send TEAM RECIPIENT TEXT",
+        "repl.acp_usage": "Usage: /acp AGENT PROMPT",
     },
 }
 
