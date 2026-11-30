@@ -48,6 +48,29 @@ _CATALOG: dict[str, dict[str, str]] = {
         "cost.range": "--max-cost muss zwischen 0 und 1000000 USD liegen",
         "models.free": "Kostenlos:",
         "models.paid": "Bezahlt (nur mit --allow-paid und --max-cost):",
+        "sync.source": "Abgleich mit dem öffentlichen OpenRouter-Katalog ({url}), ohne Schlüssel:",
+        "sync.ok": "ok: {model}",
+        "sync.missing": "FEHLT: {model} steht nicht mehr im Katalog",
+        "sync.no_price": "PREIS UNKLAR: {model} hat keinen lesbaren Preis",
+        "sync.not_free": (
+            "NICHT MEHR KOSTENLOS: {model} kostet {prompt} / {completion} USD je 1 Mio. "
+            "Token (Eingabe/Ausgabe)"
+        ),
+        "sync.over_ceiling": (
+            "ÜBER DER PREISGRENZE: {model} kostet {prompt} / {completion} USD je 1 Mio. "
+            "Token, freigegeben sind {max_prompt} / {max_completion}; bezahlte Anfragen "
+            "scheitern, bis die Grenze mit deiner Freigabe angepasst ist"
+        ),
+        "sync.tools_lost": "WERKZEUGE WEG: {model} bietet keine Werkzeuge mehr an",
+        "sync.tools_new": "Hinweis: {model} bietet jetzt Werkzeuge an, ist aber ohne gepinnt",
+        "sync.candidates": "Kostenlose werkzeugfähige Modelle, die nicht gepinnt sind:",
+        "sync.context": " (Kontext {tokens} Token)",
+        "sync.adopt": (
+            "Übernommen wird nichts. Die Liste ist in KiraBridge gepinnt "
+            "(openrouter_models.py); eine Änderung braucht deine ausdrückliche Freigabe."
+        ),
+        "sync.unreachable": "Der OpenRouter-Katalog ist nicht erreichbar.",
+        "sync.invalid": "Der OpenRouter-Katalog hat ein unerwartetes Format.",
         "key.denied": (
             "4AllPass hat den Schlüsselzugriff verweigert ({reason}). "
             "Sitzung beendet, keine Anfrage gesendet."
@@ -147,7 +170,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "cfg.perms": ("Warnung: {path} ist für Gruppe/Andere lesbar; empfohlen ist chmod 600."),
         "hist.failed": "Warnung: Sitzungsverlauf konnte nicht geschrieben werden.",
         "help.subcommands": (
-            "Weitere Befehle: models, key status, worker, team, mcp, acp (jeweils --help)."
+            "Weitere Befehle: models, models sync, key status, worker, team, mcp, acp "
+            "(jeweils --help)."
         ),
         "worker.description": (
             "Einen KiraBridge-Auftrag nicht interaktiv ausführen (Prompt über stdin, JSON-"
@@ -256,6 +280,28 @@ _CATALOG: dict[str, dict[str, str]] = {
         "cost.range": "--max-cost must be between 0 and 1000000 USD",
         "models.free": "Free:",
         "models.paid": "Paid (only with --allow-paid and --max-cost):",
+        "sync.source": "Checked against the public OpenRouter catalog ({url}), without a key:",
+        "sync.ok": "ok: {model}",
+        "sync.missing": "MISSING: {model} is no longer in the catalog",
+        "sync.no_price": "PRICE UNCLEAR: {model} has no readable price",
+        "sync.not_free": (
+            "NO LONGER FREE: {model} costs {prompt} / {completion} USD per 1M tokens (input/output)"
+        ),
+        "sync.over_ceiling": (
+            "OVER THE PRICE CEILING: {model} costs {prompt} / {completion} USD per 1M "
+            "tokens, approved are {max_prompt} / {max_completion}; paid requests fail until "
+            "the ceiling is changed with your approval"
+        ),
+        "sync.tools_lost": "TOOLS GONE: {model} no longer offers tools",
+        "sync.tools_new": "Note: {model} now offers tools but is pinned without them",
+        "sync.candidates": "Free tool-capable models that are not pinned:",
+        "sync.context": " (context {tokens} tokens)",
+        "sync.adopt": (
+            "Nothing is adopted. The list is pinned in KiraBridge (openrouter_models.py); "
+            "a change needs your explicit approval."
+        ),
+        "sync.unreachable": "The OpenRouter catalog is unreachable.",
+        "sync.invalid": "The OpenRouter catalog has an unexpected format.",
         "key.denied": "4AllPass refused key access ({reason}). Session ended, no request sent.",
         "key.token_rejected": (
             "4AllPass rejected the pairing token or the request. Session ended, no request sent."
@@ -349,7 +395,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "cfg.perms": "Warning: {path} is readable by group/others; chmod 600 is recommended.",
         "hist.failed": "Warning: the session history could not be written.",
         "help.subcommands": (
-            "More commands: models, key status, worker, team, mcp, acp (each with --help)."
+            "More commands: models, models sync, key status, worker, team, mcp, acp "
+            "(each with --help)."
         ),
         "worker.description": (
             "Run one KiraBridge task non-interactively (prompt on stdin, JSON lines on stdout)"
