@@ -21,3 +21,16 @@ jobs:
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
       - run: uv run --locked pytest -q
+
+  # A green main push starts the KiraBridge KIROS pin right away (GitHub starts its
+  # hourly schedule late or not at all). No checkout: no repository code sees the token.
+  kirabridge-pin:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Start KiraBridge KirOS pin
+        env:
+          GH_TOKEN: ${{ secrets.KIRABRIDGE_DISPATCH }}
+        run: gh workflow run kiros-pin.yml -R landjunge/KiraBridge --ref main
