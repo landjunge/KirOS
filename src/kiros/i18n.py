@@ -14,6 +14,35 @@ _CATALOG: dict[str, dict[str, str]] = {
         "help.no_history": "Sitzungsverlauf nicht speichern",
         "help.lang": "Sprache der Ausgaben (de oder en)",
         "help.prompt": "Prompt; ohne Angabe startet eine interaktive Sitzung",
+        "help.tools": "Agenten-Werkzeuge (Dateien, Befehle) im aktuellen Verzeichnis einschalten",
+        "help.auto_approve": (
+            "Jede Dateiänderung und jeden Befehl ohne Rückfrage freigeben "
+            "(nötig bei umgeleiteter Eingabe)"
+        ),
+        "tool.call": "» {name} {target}",
+        "tool.ok": "ausgeführt",
+        "tool.denied": "abgelehnt",
+        "tool.error": "Fehler",
+        "tool.confirm": "Ausführen? [j/N] ",
+        "tool.auto_approved": "(automatisch freigegeben: --auto-approve)",
+        "tool.ask_create": "Neue Datei {path} anlegen ({size} Bytes, +{added} Zeilen):",
+        "tool.ask_write": "Datei {path} ändern (+{added} −{removed} Zeilen, danach {size} Bytes):",
+        "tool.ask_command": "Befehl in {cwd} ausführen:\n{command}",
+        "repl.tools_on": (
+            "Werkzeuge an (Wurzel: {root}). Lesen läuft direkt; Schreiben und Befehle "
+            "brauchen je eine Freigabe."
+        ),
+        "repl.tools_off": "Werkzeuge aus.",
+        "repl.tools_usage": "Verwendung: /tools on|off",
+        "models.tools": " (Werkzeuge)",
+        "err.tools_model": (
+            "Das Modell darf keine Werkzeuge nutzen. Werkzeugfähig: {models}. "
+            "Mit --model bzw. /model wechseln oder Werkzeuge ausschalten."
+        ),
+        "err.tools_noninteractive": (
+            "Hinweis: Eingabe ist umgeleitet; Schreiben und Befehle werden ohne "
+            "--auto-approve abgelehnt."
+        ),
         "cost.arg": "--max-cost muss ein Dezimalbetrag in USD sein",
         "cost.range": "--max-cost muss zwischen 0 und 1000000 USD liegen",
         "models.free": "Kostenlos:",
@@ -40,6 +69,7 @@ _CATALOG: dict[str, dict[str, str]] = {
             "  /model [ID]  Modell anzeigen oder wechseln\n"
             "  /cost        Kosten und verbleibendes Budget\n"
             "  /new         Gesprächskontext löschen (Budget bleibt)\n"
+            "  /tools on|off  Werkzeuge ein- oder ausschalten\n"
             "  /help        diese Hilfe\n"
             "  /quit        beenden"
         ),
@@ -89,6 +119,32 @@ _CATALOG: dict[str, dict[str, str]] = {
         "help.no_history": "Do not save the session history",
         "help.lang": "Output language (de or en)",
         "help.prompt": "Prompt; omit for an interactive session",
+        "help.tools": "Enable agent tools (files, commands) in the current directory",
+        "help.auto_approve": (
+            "Approve every file change and command without asking (needed with piped input)"
+        ),
+        "tool.call": "» {name} {target}",
+        "tool.ok": "done",
+        "tool.denied": "denied",
+        "tool.error": "error",
+        "tool.confirm": "Run it? [y/N] ",
+        "tool.auto_approved": "(approved automatically: --auto-approve)",
+        "tool.ask_create": "Create new file {path} ({size} bytes, +{added} lines):",
+        "tool.ask_write": "Change file {path} (+{added} −{removed} lines, then {size} bytes):",
+        "tool.ask_command": "Run command in {cwd}:\n{command}",
+        "repl.tools_on": (
+            "Tools on (root: {root}). Reads run directly; each write and command needs approval."
+        ),
+        "repl.tools_off": "Tools off.",
+        "repl.tools_usage": "Usage: /tools on|off",
+        "models.tools": " (tools)",
+        "err.tools_model": (
+            "This model may not use tools. Tool-capable: {models}. "
+            "Switch with --model or /model, or turn tools off."
+        ),
+        "err.tools_noninteractive": (
+            "Note: input is piped; writes and commands are denied without --auto-approve."
+        ),
         "cost.arg": "--max-cost must be a decimal USD amount",
         "cost.range": "--max-cost must be between 0 and 1000000 USD",
         "models.free": "Free:",
@@ -114,6 +170,7 @@ _CATALOG: dict[str, dict[str, str]] = {
             "  /model [ID]  show or switch the model\n"
             "  /cost        cost and remaining budget\n"
             "  /new         clear conversation context (budget is kept)\n"
+            "  /tools on|off  turn agent tools on or off\n"
             "  /help        this help\n"
             "  /quit        exit"
         ),

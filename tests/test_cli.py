@@ -75,7 +75,7 @@ def test_repl_commands_keep_budget_across_new(monkeypatch, capsys):
     def fake_input(_prompt):
         return next(lines)
 
-    async def fake_send(session, text):
+    async def fake_send(session, text, _host=None):
         seen.append((session.model, session.remaining_budget, text))
         return True
 

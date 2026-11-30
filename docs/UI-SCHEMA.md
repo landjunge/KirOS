@@ -6,12 +6,24 @@ KirOS 0.1.0 exposes a terminal interface. The `kiros` executable and `python -m 
 
 | Entry | Behavior |
 | --- | --- |
-| `kiros --help` | Shows the prompt argument and the model, cost, paid, history and language flags. |
+| `kiros --help` | Shows the prompt argument and the model, cost, paid, tools, approval, history and language flags. |
 | `kiros "PROMPT"` | Runs one OpenRouter request. Prints the answer and a footer with model, token and cost information to stdout. Errors and incomplete-answer notices go to stderr. A failed or incomplete request exits with status 2. |
 | `kiros` | Opens the `kiros>` prompt. Enter submits a nonempty line. `/quit`, Ctrl-D or Ctrl-C at the prompt closes the session. Ctrl-C during a request cancels it and returns to the prompt (a cancelled paid request reserves the remaining budget). Line editing uses `readline`; no readline history file is kept. |
-| `kiros models` | Lists the allowed free and paid model IDs. |
+| `kiros models` | Lists the allowed free and paid model IDs; tool-capable models are marked `(tools)`. |
 | `kiros key status` | Shows whether an OpenRouter key is available. The command exposes only key presence. |
 | `/model [ID]`, `/cost`, `/new`, `/help` | In the interactive session, show or set the model, show spending and remaining budget, clear conversation context while retaining the model and budget, or list these commands. |
+| `/tools on\|off` | Turns agent tools on or off for the rest of the session. `on` needs a tool-capable model and prints the working-directory root. |
+
+## Agent tools
+
+| Item | Behavior |
+| --- | --- |
+| Enabling | Off by default. `--tools`, `tools = true` in the config or `/tools on`. Only tool-capable models (`kiros models`) may use them; otherwise KirOS refuses before sending (exit 2 at start). [Tool host](../src/kiros/tools.py) |
+| Read-only tools | `list_directory`, `read_file`, `search_text` run without a prompt, inside the working directory at start only; paths that leave it (also through symlinks) return an error to the model. Tool results (file contents, command output) are sent to the model provider. |
+| Writes and commands | `write_file`, `edit_file` print the path, line counts and the full unified diff; `run_command` prints the directory and the full command. Control and invisible characters are shown escaped (`\u001b`). The prompt `Ausführen? [j/N]` / `Run it? [y/N]` is printed on stderr and reads one line from stdin; only `j`, `ja`, `y`, `yes` approve, anything else or Ctrl-D denies. Ctrl-C at the prompt or during a command cancels the request (a running command is killed). |
+| Piped input | Writes and commands are denied without asking; a note on stderr says so. `--auto-approve` approves every write and command, prints each summary and `(automatisch freigegeben …)`. It is a flag only, not a config key. |
+| Display | One stderr line per call, `» TOOL TARGET`, with `(abgelehnt)`/`(denied)` or `(Fehler)`/`(error)` appended when it did not run. Tool calls (tool, target, status) are added to the session history record, secret patterns redacted, also when the request fails afterwards. |
+| Limits | Commands: minimal environment (`PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TERM`, `TMPDIR`, `TZ`; secret-looking names dropped), 60 s timeout, 12 KB output. KiraBridge's tool loop: at most 16 tools, 32 KiB per tool result, 8 model turns and 16 tool calls per prompt, a 10-minute deadline for the whole prompt including approval waits, paid cost reserved per turn against the session ceiling. A limit hit ends the prompt with `Anfrage fehlgeschlagen (CODE)`. |
 
 The default model is `nvidia/nemotron-3-ultra-550b-a55b:free`. `--model` selects from the fixed model list. Paid use requires both `--allow-paid` and a positive `--max-cost` in USD per process. An unconfirmed paid outcome reserves the remaining budget. A paid request that would exceed the remaining session ceiling is refused before it is sent. Free models fall back to the other pinned free models when busy; paid models never fall back. Provider errors (rate limit, authentication, payment) are shown with a hint, never with raw provider text. Single-prompt mode exits with 130 on Ctrl-C. Conversation context and usage counters are held in memory for the process lifetime. [Session state](../src/kiros/session.py)
 
@@ -19,8 +31,8 @@ The default model is `nvidia/nemotron-3-ultra-550b-a55b:free`. `--model` selects
 
 | Item | Behavior |
 | --- | --- |
-| `~/.config/kiros/config.toml` | Optional, read-only. Keys: `default_model`, `max_cost`, `allow_paid`, `language`, `history`. `KIROS_CONFIG_HOME` (directory) or `XDG_CONFIG_HOME` relocate it. Flags override it; unknown keys or bad values exit with status 2; group- or world-readable files warn on stderr. [Config loader](../src/kiros/config.py) |
-| `~/.local/state/kiros/` | One JSONL file per session (time, model, prompt, answer, tokens, cost), directory 0700, files 0600, `XDG_STATE_HOME` honored. Secret patterns become `[REDACTED]`. `--no-history` or `history = false` turns it off. [History writer](../src/kiros/history.py) |
+| `~/.config/kiros/config.toml` | Optional, read-only. Keys: `default_model`, `max_cost`, `allow_paid`, `language`, `history`, `tools`. `KIROS_CONFIG_HOME` (directory) or `XDG_CONFIG_HOME` relocate it. Flags override it; unknown keys or bad values exit with status 2; group- or world-readable files warn on stderr. [Config loader](../src/kiros/config.py) |
+| `~/.local/state/kiros/` | One JSONL file per session (time, model, prompt, answer, tokens, cost, tool calls), directory 0700, files 0600, `XDG_STATE_HOME` honored. Secret patterns become `[REDACTED]`. `--no-history` or `history = false` turns it off. [History writer](../src/kiros/history.py) |
 
 ## Desktop status and decisions
 
@@ -28,4 +40,4 @@ KiraBridge desktop distribution and graphical embedding are planned. Track deliv
 
 ## Verification
 
-With the locked dependencies available, run `uv run --locked pytest -q` for the mocked command and provider tests. Use `uv run --locked kiros --help` and `uv run --locked kiros models` to inspect the entry point and model list without a provider request. [CLI tests](../tests/test_cli.py), [provider tests](../tests/test_provider.py), [CI workflow](../.github/workflows/ci.yml)
+With the locked dependencies available, run `uv run --locked pytest -q` for the mocked command and provider tests. Use `uv run --locked kiros --help` and `uv run --locked kiros models` to inspect the entry point and model list without a provider request. [CLI tests](../tests/test_cli.py), [provider tests](../tests/test_provider.py), [tool tests](../tests/test_tools.py), [CI workflow](../.github/workflows/ci.yml)
