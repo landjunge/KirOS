@@ -202,6 +202,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "acp.not_found": "ACP-Agent {agent} ist nicht installiert oder nicht ausführbar.",
         "acp.start_failed": "Der ACP-Agent konnte nicht gestartet werden.",
         "acp.protocol": "Der Agent spricht nicht ACP Version 1.",
+        "acp.mode_missing": (
+            "{agent} bietet den fragenden Modus {mode} nicht an; KirOS startet ihn nicht "
+            "ohne Nachfrage vor Änderungen."
+        ),
         "acp.closed": "Die ACP-Sitzung ist beendet.",
         "acp.max_turns": "Höchstens {limit} Züge je ACP-Sitzung.",
         "acp.unconfirmed": "Der Agent hat den Zug nicht bestätigt; Ausgang unbekannt.",
@@ -396,6 +400,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "acp.not_found": "ACP agent {agent} is not installed or not executable.",
         "acp.start_failed": "The ACP agent could not be started.",
         "acp.protocol": "The agent does not speak ACP version 1.",
+        "acp.mode_missing": (
+            "{agent} does not offer the asking mode {mode}; KirOS does not run it "
+            "without asking before changes."
+        ),
         "acp.closed": "The ACP session has ended.",
         "acp.max_turns": "At most {limit} turns per ACP session.",
         "acp.unconfirmed": "The agent did not confirm the turn; outcome unknown.",
