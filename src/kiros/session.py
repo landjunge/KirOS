@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -21,6 +22,8 @@ class Session:
     completion_tokens: int = 0
     history: list[tuple[str, str]] = field(default_factory=list)
     journal: History | None = None
+    # In-memory key holder (kiros.keys.Credential); excluded from repr.
+    credential: Callable[[], str] | None = field(default=None, repr=False)
 
     @property
     def remaining_budget(self) -> Decimal:
