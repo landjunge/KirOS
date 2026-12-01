@@ -4,7 +4,8 @@ Usage: fake_codex_app_server.py app-server --state FILE [--mode MODE]
 Like Codex 0.172 stdio, it reports a turn only through events (turn/started,
 item/completed, turn/completed) and refuses thread/turns/list.
 Modes: normal, slow (finishes 0.6 s later), lost-response (never answers turn/start
-but runs the turn), crash-mid-turn (exits before the turn finishes), no-final.
+but runs the turn), crash-mid-turn (exits before the turn finishes), no-final, late-evidence
+(contradicting evidence after the reported end).
 FILE counts turn/start requests across restarts.
 """
 
@@ -56,6 +57,21 @@ def finish(thread_id, turn_id, text):
         "turn/completed",
         {"threadId": thread_id, "turn": {"id": turn_id, "status": "completed", "items": []}},
     )
+    if mode == "late-evidence":
+        # Contradicting evidence for a turn whose end was already reported.
+        event(
+            "item/completed",
+            {
+                "threadId": thread_id,
+                "turnId": turn_id,
+                "completedAtMs": 2,
+                "item": {"type": "agentMessage", "phase": "final_answer", "text": "ANDERS"},
+            },
+        )
+        event(
+            "turn/completed",
+            {"threadId": thread_id, "turn": {"id": turn_id, "status": "failed", "items": []}},
+        )
 
 
 threads = 0

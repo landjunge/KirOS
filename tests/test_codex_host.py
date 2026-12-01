@@ -7,6 +7,7 @@ the end. Unclear cases stay unknown and never start another turn.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 from pathlib import Path
@@ -270,3 +271,49 @@ async def test_failed_initialization_reaps_the_owned_child_and_waiters(env, monk
     (server,) = children
     assert server.process.returncode is not None
     assert server.reader.done() and not server.pending and starts() == 0
+
+
+class _BrokenPipe:
+    """stdin whose write (or drain) fails like a pipe the child no longer reads."""
+
+    def __init__(self, failing):
+        self.failing = failing
+
+    def write(self, data):
+        if self.failing == "write":
+            raise BrokenPipeError(32, "Broken pipe")
+
+    async def drain(self):
+        raise ConnectionResetError(54, "Connection reset by peer")
+
+
+@pytest.mark.parametrize("failing", ["write", "drain"])
+async def test_a_failed_turn_start_write_ends_the_owned_child_and_never_resends(env, failing):
+    make, ledger, turn_starts = env
+    host = await make()
+    host.server.process.stdin = _BrokenPipe(failing)
+    with pytest.raises(KirosError) as ended:
+        await host.submit("tm-30", "Hallo")
+    assert ended.value.key == "codex.host_ended"
+    assert host.server.process.returncode is not None and not host.server.pending
+    record = ledger.get("tm-30")
+    assert record["state"] == "unknown" and turn_starts() == 0
+    again = await host.submit("tm-30", "Hallo")  # unclear execution: the id stays held
+    assert again["state"] == "unknown" and turn_starts() == 0
+    with pytest.raises(KirosError) as refused:
+        await host.submit("tm-31", "Noch etwas")
+    assert refused.value.key == "codex.host_ended" and ledger.get("tm-31") is None
+
+
+async def test_contradicting_evidence_after_the_end_withdraws_the_answer(env):
+    make, ledger, turn_starts = env
+    host = await make("late-evidence")
+    await host.submit("tm-32", "Sag OK")
+    await asyncio.sleep(0.3)  # the late events follow the reported end
+    record = await host.wait("tm-32", timeout=5)
+    assert record["state"] == "unknown" and record["answer"] is None
+    assert record["reason"] == "turn_evidence_conflict"
+    with pytest.raises(KirosError) as busy:
+        await host.submit("tm-33", "Weiter")
+    assert busy.value.key == "codex.busy" and ledger.get("tm-33") is None
+    assert turn_starts() == 1
