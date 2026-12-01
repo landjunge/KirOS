@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import pytest_asyncio
 
 from kiros import codex_host
 from kiros.codex_host import AppServer, CodexHost, Ledger, state_path
@@ -32,8 +33,8 @@ def verify(turn, body):
     return finals[0]["text"]
 
 
-@pytest.fixture
-def env(tmp_path):
+@pytest_asyncio.fixture
+async def env(tmp_path):
     launcher = tmp_path / "codex"
     launcher.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{FAKE}" "$@"\n')
     launcher.chmod(0o700)
@@ -43,22 +44,22 @@ def env(tmp_path):
     ledger = Ledger(tmp_path / "state" / "codex-host.sqlite3")
     servers = []
 
-    async def host(mode="normal"):
+    async def host(mode="normal", *, session="kiros#7", verifier=verify):
         server = await AppServer.start(
             str(launcher), work, extra_args=("--state", str(counter), "--mode", mode)
         )
         servers.append(server)
-        return await CodexHost.open(server, ledger, work, session="kiros#7", verify=verify)
+        return await CodexHost.open(server, ledger, work, session=session, verify=verifier)
 
     def turn_starts():
         return json.loads(counter.read_text())["turn_starts"] if counter.exists() else 0
 
-    yield host, ledger, turn_starts
-    for server in servers:
-        try:
-            server.process.kill()
-        except ProcessLookupError:
-            pass
+    try:
+        yield host, ledger, turn_starts
+    finally:
+        for server in servers:
+            await server.close()
+        ledger.db.close()
 
 
 async def test_a_task_gets_one_turn_and_its_verified_answer(env):
@@ -194,7 +195,7 @@ async def test_input_merged_into_another_turn_proves_neither_task(env):
     host = await make("steer-when-busy")
     await host.submit("tm-11", "Erster Auftrag")
     # Bypass the busy guard as a second client of the same thread would.
-    assert ledger.claim("tm-12", None, host.thread_id, host.generation, "Zweiter")
+    assert ledger.claim("tm-12", host.session, host.thread_id, host.generation, "Zweiter")
     host.bodies["tm-12"] = "Zweiter"
     started = await host.server.call(
         "turn/start",
@@ -207,3 +208,65 @@ async def test_input_merged_into_another_turn_proves_neither_task(env):
     second = host.accept("tm-12", started["turn"]["id"])
     assert second["state"] == "unknown" and second["reason"] in {"turn_shared", "merged_into_turn"}
     assert ledger.get("tm-11")["state"] == "unknown"
+
+
+async def test_an_oversized_final_is_rejected_without_truncating_the_verification_input(env):
+    make, _, starts = env
+    from kirabridge.kiros_api import codex_verified_answer
+
+    host = await make("oversized-final", verifier=codex_verified_answer)
+    await host.submit("tm-oversize", "Original")
+    done = await host.wait("tm-oversize", timeout=5)
+    assert done["state"] == "unknown" and done["reason"] == "turn_unverified"
+    assert done["answer"] is None and starts() == 1
+
+
+async def test_completed_answer_can_be_replayed_only_by_its_same_session(env):
+    make, _, starts = env
+    host = await make()
+    await host.submit("tm-session", "Exact")
+    assert (await host.wait("tm-session", timeout=5))["state"] == "completed"
+    await host.server.close()
+
+    foreign = await make(session="kiros#8")
+    for operation in (foreign.submit("tm-session", "Exact"), foreign.wait("tm-session", timeout=1)):
+        with pytest.raises(KirosError) as refused:
+            await operation
+        assert refused.value.key == "codex.task_unknown"
+    same = await make()
+    assert (await same.submit("tm-session", "Exact"))["answer"] == "ANTWORT: Exact"
+    assert (await same.wait("tm-session", timeout=1))["answer"] == "ANTWORT: Exact"
+    assert starts() == 1
+
+
+async def test_missing_turn_id_holds_the_thread_until_its_owned_process_ends(env):
+    make, ledger, starts = env
+    host = await make("missing-turn-id")
+    record = await host.submit("tm-uncertain", "First")
+    assert record["state"] == "unknown" and record["reason"] == "turn_id_missing"
+    with pytest.raises(KirosError) as blocked:
+        await host.submit("tm-next", "Second")
+    assert blocked.value.key == "codex.busy"
+    assert ledger.get("tm-next") is None and starts() == 1
+    await host.server.close()
+    after = await make()
+    assert (await after.submit("tm-uncertain", "First"))["state"] == "unknown"
+    assert starts() == 1
+
+
+async def test_failed_initialization_reaps_the_owned_child_and_waiters(env, monkeypatch):
+    make, _, starts = env
+    children = []
+    original = AppServer.__init__
+
+    def capture(self, process):
+        original(self, process)
+        children.append(self)
+
+    monkeypatch.setattr(AppServer, "__init__", capture)
+    with pytest.raises(KirosError) as refused:
+        await make("reject-initialize")
+    assert refused.value.key == "codex.rpc_rejected"
+    (server,) = children
+    assert server.process.returncode is not None
+    assert server.reader.done() and not server.pending and starts() == 0

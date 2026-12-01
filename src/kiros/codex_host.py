@@ -37,7 +37,8 @@ from kiros.errors import KirosError
 TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 RPC_TIMEOUT = 30.0
 MAX_LINE = 8 * 1024 * 1024
-MAX_ANSWER_CHARS = 262144
+TERMINAL_TURN_STATES = frozenset({"completed", "failed", "interrupted"})
+UNCONFIRMED_START_REASONS = frozenset({"start_unconfirmed", "turn_id_missing"})
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS codex_tasks (
@@ -107,10 +108,10 @@ class Ledger:
         ).fetchall()
         return [self.get(row["task_id"]) for row in rows]
 
-    def by_turn(self, generation: str, turn_id: str) -> dict | None:
+    def by_turn(self, generation: str, thread_id: str, turn_id: str) -> dict | None:
         row = self.db.execute(
-            "SELECT task_id FROM codex_tasks WHERE generation=? AND turn_id=?",
-            (generation, turn_id),
+            "SELECT task_id FROM codex_tasks WHERE generation=? AND thread_id=? AND turn_id=?",
+            (generation, thread_id, turn_id),
         ).fetchone()
         return self.get(row["task_id"]) if row else None
 
@@ -147,15 +148,19 @@ class AppServer:
             limit=MAX_LINE,
         )
         server = cls(process)
-        await server.call(
-            "initialize",
-            # turn/start's clientUserMessageId sits in the experimental API, as for KiraBridge.
-            {
-                "clientInfo": {"name": "kiros", "version": "1"},
-                "capabilities": {"experimentalApi": True},
-            },
-        )
-        await server.notify("initialized", {})
+        try:
+            await server.call(
+                "initialize",
+                # turn/start's clientUserMessageId sits in the experimental API, as for KiraBridge.
+                {
+                    "clientInfo": {"name": "kiros", "version": "1"},
+                    "capabilities": {"experimentalApi": True},
+                },
+            )
+            await server.notify("initialized", {})
+        except BaseException:
+            await server.close()
+            raise
         return server
 
     @property
@@ -212,12 +217,16 @@ class AppServer:
         identifier = self.counter
         future = asyncio.get_running_loop().create_future()
         self.pending[identifier] = future
-        await self._send({"id": identifier, "method": method, "params": params})
         try:
             async with asyncio.timeout(timeout):
+                await self._send({"id": identifier, "method": method, "params": params})
                 response = await future
         finally:
             self.pending.pop(identifier, None)
+            if future.done() and not future.cancelled():
+                future.exception()
+            else:
+                future.cancel()
         if response.get("error") or not isinstance(response.get("result"), dict):
             error = response.get("error")
             detail = error.get("message") if isinstance(error, dict) else None
@@ -230,12 +239,18 @@ class AppServer:
 
     async def close(self):
         if self.process.returncode is None:
-            self.process.terminate()
+            try:
+                self.process.terminate()
+            except ProcessLookupError:
+                pass
             try:
                 async with asyncio.timeout(5):
                     await self.process.wait()
             except TimeoutError:
-                self.process.kill()
+                try:
+                    self.process.kill()
+                except ProcessLookupError:
+                    pass
                 await self.process.wait()
         try:
             async with asyncio.timeout(5):
@@ -260,12 +275,7 @@ def _user_item(item: dict) -> dict:
 
 
 def _final_item(item: dict) -> dict:
-    text = item.get("text")
-    return {
-        "type": "agentMessage",
-        "phase": "final_answer",
-        "text": text[:MAX_ANSWER_CHARS] if isinstance(text, str) else text,
-    }
+    return {"type": "agentMessage", "phase": "final_answer", "text": item.get("text")}
 
 
 class CodexHost:
@@ -277,9 +287,11 @@ class CodexHost:
         ledger: Ledger,
         thread_id: str,
         *,
-        session: str | None = None,
+        session: str,
         verify: Callable[[dict, str], str] | None = None,
     ):
+        if not isinstance(session, str) or not re.fullmatch(r"kiros#[1-9][0-9]{0,6}", session):
+            raise KirosError("codex.session_invalid")
         self.server, self.ledger, self.thread_id = server, ledger, thread_id
         self.session = session
         self.verify = verify or _answer_rule()
@@ -292,14 +304,19 @@ class CodexHost:
 
     @classmethod
     async def open(cls, server: AppServer, ledger: Ledger, cwd: Path, **options) -> CodexHost:
-        started = await server.call(
-            "thread/start",
-            {"cwd": str(cwd), "approvalPolicy": "never", "sandbox": "read-only"},
-        )
-        thread_id = (started.get("thread") or {}).get("id")
-        if not isinstance(thread_id, str) or not thread_id:
-            raise KirosError("codex.thread_missing")
-        return cls(server, ledger, thread_id, **options)
+        try:
+            started = await server.call(
+                "thread/start",
+                {"cwd": str(cwd), "approvalPolicy": "never", "sandbox": "read-only"},
+            )
+            thread = started.get("thread")
+            thread_id = thread.get("id") if isinstance(thread, dict) else None
+            if not isinstance(thread_id, str) or not thread_id:
+                raise KirosError("codex.thread_missing")
+            return cls(server, ledger, thread_id, **options)
+        except BaseException:
+            await server.close()
+            raise
 
     # Events -------------------------------------------------------------------
 
@@ -314,7 +331,10 @@ class CodexHost:
             return
         if method == "turn/started":
             turn_id = (params.get("turn") or {}).get("id")
-            if isinstance(turn_id, str) and self.ledger.by_turn(self.generation, turn_id) is None:
+            if (
+                isinstance(turn_id, str)
+                and self.ledger.by_turn(self.generation, self.thread_id, turn_id) is None
+            ):
                 self.loose.setdefault(turn_id, {"items": []})
         elif method == "item/completed":
             item, turn_id = params.get("item") or {}, params.get("turnId")
@@ -331,7 +351,7 @@ class CodexHost:
         self.changed.set()
 
     def _record(self, turn_id: str, item: dict | None, *, status: str | None = None):
-        record = self.ledger.by_turn(self.generation, turn_id)
+        record = self.ledger.by_turn(self.generation, self.thread_id, turn_id)
         if record is None and item and item["type"] == "userMessage":
             record = self._bind(turn_id, item)
             if record is not None:
@@ -349,11 +369,21 @@ class CodexHost:
         if item and item["type"] == "userMessage" and item.get("clientId") != record["task_id"]:
             # Another task's input landed in this turn: neither task is proved any more.
             other = self.ledger.get(item.get("clientId") or "")
-            if other is not None and other["generation"] == self.generation:
-                self.ledger.update(other["task_id"], state="unknown", reason="merged_into_turn")
+            if (
+                other is not None
+                and other["generation"] == self.generation
+                and other["thread_id"] == self.thread_id
+            ):
+                self.ledger.update(
+                    other["task_id"], state="unknown", reason="merged_into_turn", answer=None
+                )
             evidence["items"].append(item)
             self.ledger.update(
-                record["task_id"], state="unknown", reason="merged_into_turn", evidence=evidence
+                record["task_id"],
+                state="unknown",
+                reason="merged_into_turn",
+                answer=None,
+                evidence=evidence,
             )
             return
         if item:
@@ -371,11 +401,12 @@ class CodexHost:
         record = self.ledger.get(client_id)
         if (
             record is None
+            or record["session"] != self.session
             or record["thread_id"] != self.thread_id
             or record["generation"] != self.generation
             or record["turn_id"] is not None
             or record["state"] not in {"submitting", "unknown"}
-            or record["reason"] not in {None, "start_unconfirmed"}
+            or (record["reason"] is not None and record["reason"] not in UNCONFIRMED_START_REASONS)
         ):
             return None
         loose = self.loose.pop(turn_id, {"items": []})
@@ -389,7 +420,7 @@ class CodexHost:
     def _settle(self, task_id: str):
         record = self.ledger.get(task_id)
         evidence = record["evidence"]
-        if record["state"] != "running" or "status" not in evidence:
+        if record["state"] != "running" or evidence.get("status") not in TERMINAL_TURN_STATES:
             return
         body = self.bodies.get(task_id)
         users = [item for item in evidence["items"] if item["type"] == "userMessage"]
@@ -408,16 +439,22 @@ class CodexHost:
 
     def _active(self) -> dict | None:
         """The task whose turn may still run in this thread (at most one at a time)."""
-        for record in self.ledger.open_in(self.generation):
-            if record["thread_id"] == self.thread_id:
-                return record
-        for record in self.ledger.db.execute(
-            "SELECT task_id FROM codex_tasks WHERE generation=? AND thread_id=? "
-            "AND state='unknown' AND reason='start_unconfirmed'",
+        row = self.ledger.db.execute(
+            "SELECT task_id FROM codex_tasks WHERE generation=? AND thread_id=? AND ("
+            "state IN ('submitting','running') OR (state='unknown' AND (reason IS NULL OR "
+            "reason NOT IN ('turn_evidence_mismatch','turn_unverified','host_ended')))) "
+            "LIMIT 1",
             (self.generation, self.thread_id),
-        ).fetchall():
-            return self.ledger.get(record["task_id"])
-        return None
+        ).fetchone()
+        return self.ledger.get(row["task_id"]) if row else None
+
+    def _owned_record(self, task_id: str) -> dict:
+        record = self.ledger.get(task_id)
+        if record is None or record["session"] != self.session:
+            raise KirosError("codex.task_unknown", task=task_id)
+        if record["generation"] != self.generation and record["state"] in {"submitting", "running"}:
+            return self.ledger.update(task_id, state="unknown", reason="host_ended")
+        return record
 
     async def submit(self, task_id: str, body: str) -> dict:
         """Request one turn for this task id at most once; repeat calls report its state."""
@@ -425,20 +462,16 @@ class CodexHost:
             raise KirosError("codex.task_invalid")
         existing = self.ledger.get(task_id)
         active = self._active()
+        if existing is None and not self.server.running:
+            raise KirosError("codex.host_ended")
         if existing is None and active is not None:
             # Codex appends a turn/start sent during a running turn to that turn. One task,
             # one turn: refuse without a record, so a later delivery starts it cleanly.
             raise KirosError("codex.busy", task=active["task_id"])
         if not self.ledger.claim(task_id, self.session, self.thread_id, self.generation, body):
-            record = self.ledger.get(task_id)
+            record = self._owned_record(task_id)
             if record["body_sha256"] != _sha(body):
                 raise KirosError("codex.task_conflict", task=task_id)
-            if record["generation"] != self.generation and record["state"] not in {
-                "completed",
-                "unknown",
-            }:
-                # An earlier process ended before the end was proved: stop, never resend.
-                record = self.ledger.update(task_id, state="unknown", reason="host_ended")
             return record
         self.bodies[task_id] = body
         try:
@@ -455,21 +488,24 @@ class CodexHost:
             if self.ledger.get(task_id)["state"] == "submitting":
                 self.ledger.update(task_id, state="unknown", reason="start_unconfirmed")
             raise
-        return self.accept(task_id, (started.get("turn") or {}).get("id"))
+        turn = started.get("turn")
+        return self.accept(task_id, turn.get("id") if isinstance(turn, dict) else None)
 
     def accept(self, task_id: str, turn_id) -> dict:
         """Bind the turn id from turn/start's answer (unless its events already did)."""
-        record = self.ledger.get(task_id)
+        record = self._owned_record(task_id)
+        if record["thread_id"] != self.thread_id or record["generation"] != self.generation:
+            raise KirosError("codex.task_unknown", task=task_id)
         if not isinstance(turn_id, str) or not turn_id:
             if record["state"] == "submitting":
                 return self.ledger.update(task_id, state="unknown", reason="turn_id_missing")
             return record
         if record["turn_id"] not in {None, turn_id}:
-            return self.ledger.update(task_id, state="unknown", reason="turn_conflict")
-        owner = self.ledger.by_turn(self.generation, turn_id)
+            return self.ledger.update(task_id, state="unknown", reason="turn_conflict", answer=None)
+        owner = self.ledger.by_turn(self.generation, self.thread_id, turn_id)
         if owner is not None and owner["task_id"] != task_id:
-            self.ledger.update(owner["task_id"], state="unknown", reason="turn_shared")
-            return self.ledger.update(task_id, state="unknown", reason="turn_shared")
+            self.ledger.update(owner["task_id"], state="unknown", reason="turn_shared", answer=None)
+            return self.ledger.update(task_id, state="unknown", reason="turn_shared", answer=None)
         if record["turn_id"] is None:
             loose = self.loose.pop(turn_id, {"items": []})
             evidence = {"items": loose["items"]}
@@ -485,13 +521,11 @@ class CodexHost:
         """Wait until this task's end is proved or its state becomes unknown."""
         deadline = time.monotonic() + timeout
         while True:
-            record = self.ledger.get(task_id)
-            if record is None:
-                raise KirosError("codex.task_unknown", task=task_id)
+            record = self._owned_record(task_id)
             # An unconfirmed start of this process may still be bound by its own events.
             bindable = (
                 record["state"] == "unknown"
-                and record["reason"] == "start_unconfirmed"
+                and record["reason"] in UNCONFIRMED_START_REASONS
                 and record["generation"] == self.generation
                 and self.server.running
             )

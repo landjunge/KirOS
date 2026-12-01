@@ -6,7 +6,7 @@ Grundlage: Big Plan #65, #69 und #70, KirOS Arbeiten #9 sowie der Auftrag des Ko
 
 - KirOS startet `codex app-server` selbst über stdio (JSON-RPC) und hält den Prozess. Ein eigener Gesprächsfaden läuft mit `approvalPolicy: never` und `sandbox: read-only`.
 - Jeder Auftrag hat eine feste Kennung. Vor dem ersten `turn/start` schreibt KirOS den Auftrag ins Auftragsbuch: Kennung, KirOS-Sitzung (z. B. `kiros#7`), Gesprächsfaden, Prozessgeneration und Prüfsumme des Texts. Das Auftragsbuch liegt in `$XDG_STATE_HOME/kiros/codex-host.sqlite3` (0600).
-- Den Lauf verfolgt KirOS über die Ereignisse des app-servers: `turn/started`, `item/completed` (Nutzernachricht mit `clientId`, Abschlussantwort) und `turn/completed`. Gespeichert werden nur die nötigen Belege.
+- Den Lauf verfolgt KirOS über die Ereignisse des app-servers: `turn/started`, `item/completed` (Nutzernachricht mit `clientId`, Abschlussantwort) und `turn/completed`. Gespeichert werden nur die nötigen Belege. Die Prüfung erhält den vollständigen Antworttext.
 - Das Ende eines Laufs belegt KiraBridges Regel `kirabridge.kiros_api.codex_verified_answer` (genau eine Nutzernachricht mit exakt dem Text, genau eine Abschlussantwort).
 
 ## Regeln
@@ -14,10 +14,10 @@ Grundlage: Big Plan #65, #69 und #70, KirOS Arbeiten #9 sowie der Auftrag des Ko
 | Lage | Ergebnis |
 | --- | --- |
 | Auftrag läuft, dieselbe Kennung kommt noch einmal | derselbe Lauf, Zustand `running` |
-| Ende belegt, dieselbe Kennung kommt noch einmal | das gespeicherte Ergebnis, auch nach Prozessende |
+| Ende belegt, dieselbe Kennung kommt noch einmal | dieselbe KirOS-Sitzung erhält das gespeicherte Ergebnis, auch nach Prozessende |
 | Antwort auf `turn/start` verloren, Prozess läuft | Zuordnung über `clientId` in diesem Faden und dieser Generation, genau ein Treffer |
 | Prozess endet vor dem belegten Ende | `unknown` (`host_ended`), kein weiterer Lauf |
-| Belege fehlen, sind mehrdeutig oder unvollständig | `unknown`, kein weiterer Lauf |
+| Belege fehlen, sind mehrdeutig oder unvollständig | `unknown`. Bei unklarem Turn-Ende bleibt der Faden für neue Aufträge gesperrt |
 | Ein anderer Auftrag läuft im Faden | Ablehnung `codex.busy`, nichts gesendet, kein Eintrag |
 | Codex hängt fremde Eingaben in einen laufenden Lauf | beide Aufträge `unknown` (`merged_into_turn`/`turn_shared`) |
 

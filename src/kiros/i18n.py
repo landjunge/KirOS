@@ -72,6 +72,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "codex.bridge_old": "Dieses KiraBridge kann das Turn-Ende noch nicht prüfen "
         "(codex_verified_answer).",
         "codex.thread_missing": "Codex hat keinen Gesprächsfaden geliefert.",
+        "codex.session_invalid": "Ungültige KirOS-Sitzungskennung.",
         "codex.task_invalid": "Ungültige Auftragskennung oder leerer Auftrag.",
         "codex.task_conflict": "Auftrag {task} gibt es schon mit anderem Text; "
         "nichts wird gesendet.",
@@ -164,6 +165,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "codex.bridge_old": "This KiraBridge cannot prove a turn's end yet "
         "(codex_verified_answer).",
         "codex.thread_missing": "Codex returned no thread.",
+        "codex.session_invalid": "Invalid KirOS session ID.",
         "codex.task_invalid": "Invalid task id or empty task.",
         "codex.task_conflict": "Task {task} already exists with other text; nothing is sent.",
         "codex.task_unknown": "Task {task} is unknown.",

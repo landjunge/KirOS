@@ -48,7 +48,7 @@ def finish(thread_id, turn_id, text):
                 "item": {
                     "type": "agentMessage",
                     "phase": "final_answer",
-                    "text": "ANTWORT: " + text,
+                    "text": "A" * 262145 if mode == "oversized-final" else "ANTWORT: " + text,
                 },
             },
         )
@@ -66,6 +66,9 @@ for line in sys.stdin:
     if identifier is None:
         continue
     if method == "initialize":
+        if mode == "reject-initialize":
+            write({"id": identifier, "error": {"code": -32603, "message": "synthetic"}})
+            continue
         write({"id": identifier, "result": {"userAgent": "fake/1"}})
     elif method == "thread/start":
         threads += 1
@@ -92,6 +95,9 @@ for line in sys.stdin:
             write({"id": identifier, "result": {"turn": {"id": turn_id, "status": "inProgress"}}})
             continue
         turn_id = f"turn-{number}"
+        if mode == "missing-turn-id":
+            write({"id": identifier, "result": {"turn": {}}})
+            continue
         if mode == "steer-when-busy":
             active[thread_id] = turn_id
         event(
