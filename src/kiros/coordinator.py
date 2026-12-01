@@ -116,16 +116,68 @@ async def addressed(prompt: str, **options) -> dict | None:
                 **options,
             )
             return None if acked.get("error") else message
+    return await _team_request(prompt, **options)
+
+
+INBOX_PAGES = 20
+
+
+async def _team_request(prompt: str, **options) -> dict | None:
+    """A team message to ``kiros`` with this body, from the one inbox, acknowledged."""
+    cursor = {"after": 0, "after_direct": 0}
+    for _ in range(INBOX_PAGES):
+        page = await call("team_messages", {**cursor, "limit": 50, "body_chars": 4000}, **options)
+        for item in page.get("items") or []:
+            if (
+                isinstance(item, dict)
+                and item.get("source") == "team"
+                and item.get("to") == RECEIVER
+                and item.get("body") == prompt
+                and item.get("body_truncated") is False
+                and item.get("kind") in REQUEST_KINDS
+                and item.get("acknowledged") is False
+                and isinstance(item.get("id"), str)
+                and isinstance(item.get("thread"), str)
+            ):
+                acked = await call(
+                    "team_message_ack",
+                    {"team_id": item["thread"], "message_id": item["id"]},
+                    **options,
+                )
+                if acked.get("error"):
+                    return None
+                return {
+                    "id": item["id"],
+                    "sender": item.get("from"),
+                    "team_id": item["thread"],
+                    "source": "team",
+                }
+        following = page.get("next") or {}
+        moved = {
+            "after": following.get("after_team", cursor["after"]),
+            "after_direct": following.get("after_direct", cursor["after_direct"]),
+        }
+        if not page.get("more") or moved == cursor:
+            return None
+        cursor = moved
     return None
 
 
 async def answer(message: dict, text: str, **options) -> dict:
     """Reply to an acknowledged request; one idempotent answer per message."""
+    body = text[:ANSWER_LIMIT] or "-"
+    key = "kiros-answer-" + message["id"]
+    if message.get("source") == "team":
+        request = send_arguments(
+            message["team_id"], message["sender"], body, kind="answer", reply_to=message["id"]
+        )
+        request["request"]["idempotency_key"] = key
+        return await call("team_message_send", request, **options)
     request = {
         "recipient": message["sender"],
         "conversation_id": message["conversation_id"],
-        "idempotency_key": "kiros-answer-" + message["id"],
-        "body": text[:ANSWER_LIMIT] or "-",
+        "idempotency_key": key,
+        "body": body,
         "kind": "answer",
         "reply_to": message["id"],
     }
