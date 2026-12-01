@@ -215,3 +215,15 @@ def test_catalogs_have_the_same_keys():
     from kiros.i18n import _CATALOG
 
     assert set(_CATALOG["de"]) == set(_CATALOG["en"])
+
+
+def test_tools_never_run_in_the_home_folder(bridge, monkeypatch, tmp_path, capsys):
+    calls, _ = bridge
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    assert main(["--tools", "x"]) == 2
+    assert "Projektordner" in capsys.readouterr().err and not calls
+    project = tmp_path / "projekt"
+    project.mkdir()
+    monkeypatch.chdir(project)
+    assert main(["--tools", "x"]) == 0 and calls

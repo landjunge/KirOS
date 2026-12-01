@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import os
 import sys
+from pathlib import Path
 
 from kiros import __version__, commands, coordinator
 from kiros.config import MODEL_ID, Config, load_config
@@ -98,6 +99,13 @@ def _check_choice(engine: coordinator.Engine, model: str | None, tools: bool) ->
             raise KirosError("tools.model", model=effective.id)
 
 
+def _check_workdir(cwd: Path) -> None:
+    """File tools work in the task's directory; never the home folder or the root."""
+    resolved = cwd.resolve()
+    if resolved in {Path.home().resolve(), Path(resolved.anchor)}:
+        raise KirosError("tools.cwd", path=resolved)
+
+
 async def _send(session: Session, text: str, runtime: Runtime) -> bool:
     prompt = session.prompt_for(text)
     if not text.strip():
@@ -109,6 +117,8 @@ async def _send(session: Session, text: str, runtime: Runtime) -> bool:
     try:
         engine = await runtime.engine()
         _check_choice(engine, session.model, session.tools)
+        if session.tools:
+            _check_workdir(Path.cwd())
         task = await coordinator.ask(
             engine.agent,
             prompt,

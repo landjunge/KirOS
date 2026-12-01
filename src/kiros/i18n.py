@@ -23,6 +23,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "repl.tools_usage": "Verwendung: /tools [on|off]",
         "tools.model": "Modell {model} kann keine Werkzeuge nutzen; wähle mit /model eines "
         "mit Werkzeugen.",
+        "tools.cwd": "Werkzeuge nicht in {path}: wechsle in einen Projektordner.",
         "tools.unavailable": "Der KiraBridge-Agent {agent} hat keine Dateiwerkzeuge freigegeben.",
         "cfg.bad_value": "Konfiguration {path}: ungültiger Wert für '{key}'.",
         "cfg.parse": "Konfiguration {path} ist kein gültiges TOML.",
@@ -89,6 +90,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "repl.tools_on": "Tools on.",
         "repl.tools_usage": "Usage: /tools [on|off]",
         "tools.model": "Model {model} cannot use tools; pick one with tools via /model.",
+        "tools.cwd": "No tools in {path}: change to a project directory.",
         "tools.unavailable": "The KiraBridge agent {agent} has no file tools enabled.",
         "cfg.bad_value": "Config {path}: invalid value for '{key}'.",
         "cfg.parse": "Config {path} is not valid TOML.",
