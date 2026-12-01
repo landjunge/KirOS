@@ -68,7 +68,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "repl.new": "Gesprächskontext gelöscht.",
         "repl.working": "⋯ KirOS arbeitet (Strg+C bricht ab)",
         "codex.host_ended": "Der Codex-Prozess von KirOS ist beendet.",
-        "codex.rpc_rejected": "Codex hat die Anfrage {method} abgelehnt.",
+        "codex.rpc_rejected": "Codex hat die Anfrage {method} abgelehnt ({detail}).",
         "codex.bridge_old": "Dieses KiraBridge kann das Turn-Ende noch nicht prüfen "
         "(codex_verified_answer).",
         "codex.thread_missing": "Codex hat keinen Gesprächsfaden geliefert.",
@@ -76,6 +76,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "codex.task_conflict": "Auftrag {task} gibt es schon mit anderem Text; "
         "nichts wird gesendet.",
         "codex.task_unknown": "Auftrag {task} ist nicht bekannt.",
+        "codex.busy": "Codex arbeitet noch an Auftrag {task}; nichts wurde gesendet.",
         "reply.failed": "KirOS konnte den Auftrag nicht ausführen ({code}).",
         "reply.sent": "↳ Antwort an {sender} gesendet.",
         "reply.unsent": "Antwort an {sender} nicht zugestellt ({code}).",
@@ -159,13 +160,14 @@ _CATALOG: dict[str, dict[str, str]] = {
         "repl.new": "Conversation context cleared.",
         "repl.working": "⋯ KirOS is working (Ctrl+C cancels)",
         "codex.host_ended": "KirOS's Codex process has ended.",
-        "codex.rpc_rejected": "Codex rejected the {method} request.",
+        "codex.rpc_rejected": "Codex rejected the {method} request ({detail}).",
         "codex.bridge_old": "This KiraBridge cannot prove a turn's end yet "
         "(codex_verified_answer).",
         "codex.thread_missing": "Codex returned no thread.",
         "codex.task_invalid": "Invalid task id or empty task.",
         "codex.task_conflict": "Task {task} already exists with other text; nothing is sent.",
         "codex.task_unknown": "Task {task} is unknown.",
+        "codex.busy": "Codex is still working on task {task}; nothing was sent.",
         "reply.failed": "KirOS could not carry out the request ({code}).",
         "reply.sent": "↳ Answer sent to {sender}.",
         "reply.unsent": "Answer to {sender} not delivered ({code}).",
