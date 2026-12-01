@@ -308,3 +308,14 @@ def test_launcher_passes_everything_else_to_the_cli(bridge, capsys):
     calls, _ = bridge
     assert launch(["Hallo"]) == 0
     assert calls[0]["prompt"] == "Hallo"
+
+
+def test_workdir_sets_the_session_folder(bridge, tmp_path, monkeypatch, capsys):
+    calls, _ = bridge
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / "arbeit"
+    folder.mkdir()
+    assert main(["--workdir", str(folder), "Hallo"]) == 0
+    assert calls[0]["cwd"] == str(folder.resolve())
+    assert main(["--workdir", str(tmp_path / "fehlt"), "Hallo"]) == 2
+    assert "Arbeitsordner nicht gefunden" in capsys.readouterr().err

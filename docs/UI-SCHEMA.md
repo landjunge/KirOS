@@ -8,7 +8,7 @@ KirOS is the fourth CLI of the tool family, next to Qwen, Claude and Codex ([req
 
 | Entry | Behavior |
 | --- | --- |
-| `kiros --help` | Shows the prompt argument and the model, tools, principal, bridge-config and language flags, plus the subcommand list. `kiros --version` prints `kiros 0.1.0` without contacting KiraBridge. |
+| `kiros --help` | Shows the prompt argument and the model, tools, principal, bridge-config, language and workdir flags, plus the subcommand list. `kiros --version` prints `kiros 0.1.0` without contacting KiraBridge. |
 | `kiros "PROMPT"` | Sends one turn to KiraBridge's permitted `openrouter_api` agent (`openrouter` preferred) with the chosen model (`--model`, config `model`, else KiraBridge's configured model) and, with `--tools` or config `tools = true`, the agent's granted file operations. It waits for the task to end and prints the answer, then a footer `KirOS · model · tokens · tools: N · cost · TollGate: decision` on stdout. A model outside KiraBridge's list, or tools with a model or agent that cannot use them, exits 2 before anything is sent. Errors go to stderr; a failed task, an empty answer or an unreachable service exits 2; Ctrl-C exits 130 without resending. |
 | `kiros` | Opens the `kiros>` prompt. Enter submits a nonempty line with the last 8 turns as context. `/quit`, Ctrl-D or Ctrl-C at the prompt closes the session. Ctrl-C during a turn stops waiting and returns to the prompt; the accepted task keeps running in KiraBridge. Line editing uses `readline`; no readline history file is kept. |
 | `/model [ID]` | Lists KiraBridge's selectable models (`*` current; free/paid, tools), or switches to one of them. |
