@@ -16,6 +16,7 @@ class FakePool:
     calls: list = []
     peers: list = []
     reply: dict = {"ok": True}
+    by_tool: dict = {}
 
     def __init__(self, *, call_timeout):
         assert call_timeout == coordinator.CALL_TIMEOUT
@@ -32,7 +33,8 @@ class FakePool:
     async def call(self, peer_id, tool, arguments):
         assert peer_id == "daemon"
         FakePool.calls.append((tool, arguments))
-        return SimpleNamespace(structuredContent=FakePool.reply)
+        reply = FakePool.by_tool.get(tool, FakePool.reply)
+        return SimpleNamespace(structuredContent=reply.pop(0) if isinstance(reply, list) else reply)
 
     async def list_tools(self, peer_id):
         return [SimpleNamespace(name="team_messages"), SimpleNamespace(name="bridge_health")]
@@ -41,6 +43,7 @@ class FakePool:
 @pytest.fixture
 def daemon(monkeypatch):
     FakePool.calls, FakePool.peers, FakePool.reply = [], [], {"ok": True}
+    FakePool.by_tool = {}
     seen = {}
 
     def load(path):
@@ -315,7 +318,7 @@ def test_addressed_ignores_typed_lines_and_other_identities(daemon):
     FakePool.reply = {"messages": [{**REQUEST, "acknowledged": 1.0}]}
     assert asyncio.run(coordinator.addressed(REQUEST["body"], principal="kiros")) is None
     assert asyncio.run(coordinator.addressed(REQUEST["body"], principal="local")) is None
-    assert [tool for tool, _ in FakePool.calls] == ["message_receive"]
+    assert [tool for tool, _ in FakePool.calls] == ["message_receive", "team_messages"]
 
 
 def test_addressed_reports_a_refused_ack_as_no_request(daemon):
@@ -335,3 +338,61 @@ def test_answer_replies_once_to_the_sender(daemon):
     assert message["kind"] == "answer" and message["conversation_id"] == "c1"
     assert message["idempotency_key"] == "kiros-answer-m1"
     assert len(message["body"]) == coordinator.ANSWER_LIMIT
+
+
+TEAM_ITEM = {
+    "source": "team",
+    "id": "tm-1",
+    "from": "codex",
+    "to": "kiros",
+    "kind": "question",
+    "thread": "kirabridge-team",
+    "acknowledged": False,
+    "body": "Teamfrage",
+    "body_truncated": False,
+}
+
+
+def test_addressed_finds_a_team_request_on_a_later_inbox_page(daemon):
+    FakePool.by_tool = {
+        "message_receive": {"messages": []},
+        "team_messages": [
+            {
+                "items": [{**TEAM_ITEM, "acknowledged": True}, {**TEAM_ITEM, "source": "direct"}],
+                "next": {"after_team": 7, "after_direct": 3},
+                "more": True,
+            },
+            {"items": [TEAM_ITEM], "next": {"after_team": 8, "after_direct": 3}, "more": False},
+        ],
+        "team_message_ack": {"id": "tm-1"},
+    }
+    found = asyncio.run(coordinator.addressed("Teamfrage", principal="kiros"))
+    expected = {"id": "tm-1", "sender": "codex", "team_id": "kirabridge-team", "source": "team"}
+    assert found == expected
+    tools = [tool for tool, _ in FakePool.calls]
+    assert tools == ["message_receive", "team_messages", "team_messages", "team_message_ack"]
+    assert FakePool.calls[2][1]["after"] == 7 and FakePool.calls[2][1]["after_direct"] == 3
+    assert FakePool.calls[1][1]["body_chars"] == 4000
+    assert FakePool.calls[3][1] == {"team_id": "kirabridge-team", "message_id": "tm-1"}
+
+
+def test_addressed_skips_truncated_or_answered_team_items(daemon):
+    FakePool.by_tool = {
+        "message_receive": {"messages": []},
+        "team_messages": {
+            "items": [{**TEAM_ITEM, "body_truncated": True}, {**TEAM_ITEM, "kind": "answer"}],
+            "more": False,
+        },
+    }
+    assert asyncio.run(coordinator.addressed("Teamfrage", principal="kiros")) is None
+
+
+def test_answer_to_a_team_request_goes_back_into_the_team(daemon):
+    message = {"id": "tm-1", "sender": "codex", "team_id": "kirabridge-team", "source": "team"}
+    asyncio.run(coordinator.answer(message, "7", principal="kiros"))
+    ((tool, arguments),) = FakePool.calls
+    request = arguments["request"]
+    assert tool == "team_message_send"
+    assert request["team_id"] == "kirabridge-team" and request["recipient"] == "codex"
+    assert request["kind"] == "answer" and request["reply_to"] == "tm-1"
+    assert request["idempotency_key"] == "kiros-answer-tm-1" and request["body"] == "7"
