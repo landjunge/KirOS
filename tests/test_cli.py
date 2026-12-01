@@ -227,3 +227,43 @@ def test_tools_never_run_in_the_home_folder(bridge, monkeypatch, tmp_path, capsy
     project.mkdir()
     monkeypatch.chdir(project)
     assert main(["--tools", "x"]) == 0 and calls
+
+
+def test_repl_answers_the_sender_whose_request_kirabridge_typed(bridge, monkeypatch, capsys):
+    calls, replies = bridge
+    failed = {"id": "k", "state": "failed", "error": {"code": "x"}}
+    replies.extend([done("Zusammenfassung"), done("eigene Antwort"), failed])
+    message = {"id": "m1", "sender": "local", "body": "Auftrag"}
+    answered = []
+
+    async def addressed(text, **options):
+        return message if text == "Auftrag" else None
+
+    async def answer(found, text, **options):
+        answered.append((found["id"], text))
+        return {"ok": True}
+
+    monkeypatch.setattr(coordinator, "addressed", addressed)
+    monkeypatch.setattr(coordinator, "answer", answer)
+    lines = iter(["Auftrag", "selbst getippt", "Auftrag", "/quit"])
+    monkeypatch.setattr(builtins, "input", lambda _p: next(lines))
+    assert main([]) == 0
+    assert [call["prompt"].splitlines()[-1] for call in calls][0] == "Auftrag"
+    assert answered[0] == ("m1", "Zusammenfassung")
+    assert answered[1][0] == "m1" and "nicht ausführen" in answered[1][1]
+    assert len(answered) == 2
+    out = capsys.readouterr().out
+    assert out.count("⋯ KirOS arbeitet (Strg+C bricht ab)") == 3
+    assert out.count("↳ Antwort an local gesendet.") == 2
+    assert out.index("⋯ KirOS arbeitet") < out.index("Zusammenfassung")
+
+
+def test_repl_working_row_matches_the_kirabridge_reader():
+    from kiros.i18n import set_language, t
+
+    rows = []
+    for language in ("de", "en"):
+        set_language(language)
+        rows.append(t("repl.working"))
+    set_language("de")
+    assert rows == ["⋯ KirOS arbeitet (Strg+C bricht ab)", "⋯ KirOS is working (Ctrl+C cancels)"]

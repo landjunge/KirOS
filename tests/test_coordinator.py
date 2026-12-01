@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -274,3 +275,63 @@ def test_turn_request_carries_model_and_tool_scope():
         "openrouter", "p", cwd="/w", timeout=5, tools=("file.read", "file.write")
     )["request"]["arguments"]
     assert writes["local_tools"] is True
+
+
+def test_default_principal_is_kiros_once_kirabridge_knows_it(monkeypatch):
+    configs = iter([SimpleNamespace(principals={"local": 1, "kiros": 2}), SimpleNamespace()])
+    monkeypatch.setattr(coordinator, "load_bridge_config", lambda path: next(configs))
+    assert coordinator.default_principal() == "kiros"
+    assert coordinator.default_principal() == "local"
+
+    def broken(path):
+        raise OSError("no config")
+
+    monkeypatch.setattr(coordinator, "load_bridge_config", broken)
+    assert coordinator.default_principal() == "local"
+
+
+REQUEST = {
+    "id": "m1",
+    "sender": "local",
+    "recipient": "kiros",
+    "conversation_id": "c1",
+    "kind": "work",
+    "body": "Fasse README.md zusammen.",
+    "acknowledged": None,
+    "receipt": "r1",
+}
+
+
+def test_addressed_acknowledges_the_request_with_this_exact_body(daemon):
+    other = {**REQUEST, "id": "m0", "body": "anders"}
+    FakePool.reply = {"messages": [other, {**REQUEST, "kind": "answer"}, REQUEST]}
+    found = asyncio.run(coordinator.addressed(REQUEST["body"], principal="kiros"))
+    assert found["id"] == "m1"
+    assert [tool for tool, _ in FakePool.calls] == ["message_receive", "message_ack"]
+    assert FakePool.calls[1][1] == {"message_id": "m1", "receipt": "r1"}
+
+
+def test_addressed_ignores_typed_lines_and_other_identities(daemon):
+    FakePool.reply = {"messages": [{**REQUEST, "acknowledged": 1.0}]}
+    assert asyncio.run(coordinator.addressed(REQUEST["body"], principal="kiros")) is None
+    assert asyncio.run(coordinator.addressed(REQUEST["body"], principal="local")) is None
+    assert [tool for tool, _ in FakePool.calls] == ["message_receive"]
+
+
+def test_addressed_reports_a_refused_ack_as_no_request(daemon):
+    FakePool.reply = {"messages": [REQUEST], "error": None}
+    assert asyncio.run(coordinator.addressed(REQUEST["body"], principal="kiros"))["id"] == "m1"
+    FakePool.calls.clear()
+    FakePool.reply = {"messages": [REQUEST], "error": {"code": "receipt_conflict"}}
+    assert asyncio.run(coordinator.addressed(REQUEST["body"], principal="kiros")) is None
+
+
+def test_answer_replies_once_to_the_sender(daemon):
+    asyncio.run(coordinator.answer(REQUEST, "x" * 70000, principal="kiros"))
+    ((tool, arguments),) = FakePool.calls
+    message = arguments["message"]
+    assert tool == "message_send"
+    assert message["recipient"] == "local" and message["reply_to"] == "m1"
+    assert message["kind"] == "answer" and message["conversation_id"] == "c1"
+    assert message["idempotency_key"] == "kiros-answer-m1"
+    assert len(message["body"]) == coordinator.ANSWER_LIMIT

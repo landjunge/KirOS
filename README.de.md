@@ -62,9 +62,11 @@ uv run kiros mcp tools
 
 Jeder Zug wird ein Auftrag `agent.execute` an den OpenRouter-Agenten von KiraBridge (Art `openrouter_api`, bevorzugt `openrouter`). Das Modell wählst du mit `--model`, `model = "..."` in der Konfiguration oder `/model ID` aus der Liste, die KiraBridge meldet; ohne Wahl gilt das dort eingestellte Modell. `--tools`, `tools = true` oder `/tools on` schaltet die Dateiwerkzeuge ein, die KiraBridge für diesen Agenten freigegeben hat (Lesen, Auflisten und, wenn erlaubt, Schreiben). Dafür braucht es ein Modell mit Werkzeugen. Die Werkzeuge wirken nur im aktuellen Arbeitsordner; im Home-Ordner und in `/` verweigert KirOS sie. Befehle führt KirOS nicht aus. KirOS wartet, bis der Auftrag endet, und zeigt die Antwort und eine Fußzeile mit Modell, Tokens, Werkzeugaufrufen, gemeldeten Kosten und der Entscheidung von TollGate. Braucht ein Auftrag eine Freigabe, zeigt KirOS den lokalen Freigabe-Link. Strg-C beendet das Warten; ein schon angenommener Auftrag läuft in KiraBridge weiter und wird nie doppelt gesendet. Andere Agenten erreicht KirOS nur über den Teamkanal, nie über deren Fenster.
 
+KirOS nimmt auch Aufträge in seiner sichtbaren Sitzung an. Stellt KiraBridge einen Auftrag an den Agenten `kiros` zu, erscheint der Text am Prompt `kiros>`, und KirOS bearbeitet ihn wie eine getippte Zeile. Nach Return zeigt KirOS eine Arbeitszeile; KiraBridge liest sie als Nachweis, dass die Zeile angekommen ist. Danach bestätigt KirOS den passenden Auftrag und schickt die Antwort an den Absender zurück. KiraBridge tippt nur in einen leeren Prompt, nie in eine laufende KirOS-Sitzung. Zugestellte Aufträge sind eine einfache Zeile mit höchstens 2000 Zeichen und ohne führenden Schrägstrich.
+
 Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/help` und `/quit`. Der Gesprächskontext (die letzten 8 Züge) geht mit jedem Prompt mit. KirOS selbst speichert nichts; Dateien ändert nur KiraBridge über die freigegebenen Werkzeuge.
 
-`kiros team send/inbox`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `local`; `--bridge-config`).
+`kiros team send/inbox`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `kiros`, sobald KiraBridge diese Identität kennt, sonst `local`; `--bridge-config`).
 
 ## Dokumentation
 
