@@ -288,3 +288,23 @@ def test_a_team_delivery_gives_the_model_the_request_without_the_routing_note(
     assert main([]) == 0
     assert calls[0]["prompt"] == "Frage"
     assert "↳ Antwort an codex gesendet." in capsys.readouterr().out
+
+
+def test_version_answers_without_loading_kirabridge(capsys):
+    import subprocess
+    import sys as system
+
+    code = (
+        "import sys;from kiros.launcher import main;rc=main(['--version']);"
+        "assert 'kirabridge' not in sys.modules and 'kiros.cli' not in sys.modules;sys.exit(rc)"
+    )
+    result = subprocess.run([system.executable, "-c", code], capture_output=True, text=True)
+    assert result.returncode == 0 and result.stdout.strip().startswith("kiros ")
+
+
+def test_launcher_passes_everything_else_to_the_cli(bridge, capsys):
+    from kiros.launcher import main as launch
+
+    calls, _ = bridge
+    assert launch(["Hallo"]) == 0
+    assert calls[0]["prompt"] == "Hallo"

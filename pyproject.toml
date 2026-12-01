@@ -10,7 +10,7 @@ requires-python = ">=3.11"
 dependencies = ["kirabridge==0.8.0rc83"]
 
 [project.scripts]
-kiros = "kiros.cli:main"
+kiros = "kiros.launcher:main"
 
 [dependency-groups]
 dev = ["pytest>=8,<10", "pytest-asyncio>=1,<2", "ruff>=0.14,<1"]
