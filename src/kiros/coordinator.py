@@ -1,10 +1,13 @@
-"""Access to the local KiraBridge daemon: agent turns, team channel and MCP.
+"""Access to the local KiraBridge daemon: KirOS turns, team channel and MCP.
 
 KirOS opens the same authenticated MCP connection ``kirabridge team`` uses
-(``load_bridge_config`` -> ``local_peer`` -> ``MCPClientPool``). A chat turn is one
-``agent.execute`` task (``task_request``, then ``task_get`` until it ends): KiraBridge
-runs the agent with its own keys, models, approvals and TollGate budget check.
-``/send`` is the daemon's ``team_message_send``, ``/inbox`` its ``team_messages``.
+(``load_bridge_config`` -> ``local_peer`` -> ``MCPClientPool``). KirOS is its own CLI
+agent; its model calls run through KiraBridge's OpenRouter agent (kind
+``openrouter_api``): one ``agent.execute`` task per turn (``task_request``, then
+``task_get`` until it ends), with the chosen model and, when switched on, KiraBridge's
+reviewed file tools. KiraBridge holds keys, model list, approvals and the TollGate
+budget check. KirOS never forwards prompts to other agents' windows; it reaches them
+through the team channel (``team_message_send`` / ``team_messages``).
 The principal token stays inside the peer.
 """
 
@@ -14,6 +17,8 @@ import asyncio
 import json
 import time
 import uuid
+from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 from kirabridge.kiros_api import MCPClientPool, load_bridge_config, local_peer
@@ -75,14 +80,32 @@ TERMINAL_STATES = {"completed", "failed", "blocked", "unknown", "cancelled"}
 POLL_INTERVAL = 1.0
 
 
-def turn_request(agent: str, prompt: str, *, cwd: str, timeout: float) -> dict:
+WRITE_OPERATIONS = frozenset({"file.write", "file.mkdir"})
+
+
+def turn_request(
+    agent: str,
+    prompt: str,
+    *,
+    cwd: str,
+    timeout: float,
+    model: str | None = None,
+    tools: tuple[str, ...] = (),
+) -> dict:
     task_id = "kiros-" + uuid.uuid4().hex
+    arguments: dict[str, Any] = {"agent": agent, "prompt": prompt, "cwd": cwd, "timeout": timeout}
+    if model:
+        arguments["model"] = model
+    if tools:
+        arguments["mcp_operations"] = list(tools)
+        # Writes need KiraBridge's explicit local-tools scope; reads do not.
+        arguments["local_tools"] = bool(WRITE_OPERATIONS & set(tools))
     return {
         "request": {
             "task_id": task_id,
             "idempotency_key": task_id,
             "operation": "agent.execute",
-            "arguments": {"agent": agent, "prompt": prompt, "cwd": cwd, "timeout": timeout},
+            "arguments": arguments,
         }
     }
 
@@ -99,14 +122,16 @@ async def ask(
     on_approval=None,
     clock=time.monotonic,
     sleep=asyncio.sleep,
+    model: str | None = None,
+    tools: tuple[str, ...] = (),
 ) -> dict:
-    """One agent turn through KiraBridge; returns the final task (never resent)."""
+    """One KirOS turn through KiraBridge; returns the final task (never resent)."""
     try:
         config = load_bridge_config(config_path)
         peer = local_peer(config, principal)
     except Exception as exc:
         raise _bridge_error(exc) from None
-    arguments = turn_request(agent, prompt, cwd=cwd, timeout=timeout)
+    arguments = turn_request(agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools)
     task_id = arguments["request"]["task_id"]
     deadline = clock() + timeout + 60
     try:
@@ -129,22 +154,62 @@ async def ask(
     return {**task, "id": task.get("id") or task_id}
 
 
-async def agents(**options) -> list[tuple[str, str, bool]]:
-    """(id, kind, permitted for agent.execute) for each agent KiraBridge reports."""
+@dataclass(frozen=True)
+class Model:
+    id: str
+    paid: bool
+    tools: bool
+
+
+@dataclass(frozen=True)
+class Engine:
+    """KiraBridge's OpenRouter agent that runs KirOS turns, and what it offers."""
+
+    agent: str
+    configured_model: str | None
+    models: tuple[Model, ...]
+    tool_operations: tuple[str, ...]
+
+    def model(self, model_id: str) -> Model | None:
+        return next((m for m in self.models if m.id == model_id), None)
+
+
+async def engine(**options) -> Engine:
+    """The permitted ``openrouter_api`` agent (``openrouter`` first) from the inventory."""
     result = await call("agent_inventory", {}, **options)
-    rows = []
+    if result.get("error"):
+        raise _bridge_error(SimpleNamespace(code=result["error"].get("code")))
+    candidates = []
     for item in result.get("agents") or []:
-        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+        if not isinstance(item, dict) or item.get("kind") != "openrouter_api":
             continue
-        handoff = (
-            item.get("visible_handoff") if isinstance(item.get("visible_handoff"), dict) else {}
-        )
-        permission = (
-            handoff.get("permission") if isinstance(handoff.get("permission"), dict) else {}
-        )
-        permitted = permission.get("authorized", item.get("authorized")) is True
-        rows.append((visible(item["id"])[:60], visible(str(item.get("kind", "?")))[:40], permitted))
-    return rows
+        handoff = item.get("visible_handoff")
+        permission = handoff.get("permission") if isinstance(handoff, dict) else None
+        if not isinstance(permission, dict) or permission.get("authorized") is not True:
+            continue
+        if isinstance(item.get("id"), str):
+            candidates.append(item)
+    if not candidates:
+        raise KirosError("engine.missing")
+    item = min(candidates, key=lambda c: (c["id"] != "openrouter", c["id"]))
+    rows = item.get("selectable_models")
+    if not isinstance(rows, list):
+        raise KirosError("engine.old")
+    models = tuple(
+        Model(visible(row["id"])[:128], row.get("paid") is True, row.get("tools") is True)
+        for row in rows
+        if isinstance(row, dict) and isinstance(row.get("id"), str)
+    )
+    operations = tuple(
+        op for op in item.get("tool_operations") or [] if isinstance(op, str) and op.isascii()
+    )
+    configured = item.get("configured_model")
+    return Engine(
+        agent=item["id"],
+        configured_model=configured if isinstance(configured, str) else None,
+        models=models,
+        tool_operations=operations,
+    )
 
 
 async def list_tools(

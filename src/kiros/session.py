@@ -1,18 +1,19 @@
-"""Chat session state: the chosen KiraBridge agent, context and reported usage."""
+"""KirOS session state: chosen model, tools switch, context and reported usage."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-DEFAULT_AGENT = "openrouter"
 MAX_PROMPT_BYTES = 262_144
 CONTEXT_TURNS = 8
 
 
 @dataclass
 class Session:
-    agent: str = DEFAULT_AGENT
+    model: str | None = None  # None: the model KiraBridge configured for its OpenRouter agent
+    tools: bool = False
+    tool_calls: int = 0
     history: list[tuple[str, str]] = field(default_factory=list)
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -38,6 +39,9 @@ class Session:
             self.completion_tokens += completion
         else:
             self.tokens_known = False
+        calls = evidence.get("tool_call_count")
+        if type(calls) is int and calls > 0:
+            self.tool_calls += calls
         cost = decimal_or_none(evidence.get("reported_cost_usd"))
         if cost is None:
             self.cost_known = False

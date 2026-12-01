@@ -1,4 +1,4 @@
-"""Command line entry point: a terminal chat with the KiraBridge agents."""
+"""Command line entry point: KirOS, the fourth CLI agent of the KiraBridge family."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ import os
 import sys
 
 from kiros import __version__, commands, coordinator
-from kiros.config import AGENT_NAME, Config, load_config
+from kiros.config import MODEL_ID, Config, load_config
 from kiros.errors import KirosError
 from kiros.i18n import LANGUAGES, set_language, t
-from kiros.session import DEFAULT_AGENT, MAX_PROMPT_BYTES, Session, decimal_or_none
+from kiros.session import MAX_PROMPT_BYTES, Session, decimal_or_none
 from kiros.text import visible
 
 try:  # line editing for input(); no history file is ever persisted
@@ -27,7 +27,8 @@ def _parser() -> argparse.ArgumentParser:
         prog="kiros", description=t("help.description"), epilog=t("help.subcommands")
     )
     parser.add_argument("--version", action="version", version=f"kiros {__version__}")
-    parser.add_argument("--agent", default=None, help=t("help.agent"))
+    parser.add_argument("--model", default=None, help=t("help.model"))
+    parser.add_argument("--tools", action="store_true", default=None, help=t("help.tools"))
     parser.add_argument("--principal", default="local", help=t("coord.help.principal"))
     parser.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
     parser.add_argument("--lang", choices=LANGUAGES, default=None, help=t("help.lang"))
@@ -47,10 +48,13 @@ def _cost(value) -> str:
 
 def _footer(session: Session, evidence: dict) -> str:
     model = evidence.get("selected_model")
-    parts = [session.agent]
+    parts = ["KirOS"]
     if isinstance(model, str) and model:
         parts.append(visible(model)[:120])
     parts.append(_tokens(evidence.get("prompt_tokens"), evidence.get("completion_tokens")))
+    calls = evidence.get("tool_call_count")
+    if session.tools and type(calls) is int:
+        parts.append(t("footer.tool_calls", calls=calls))
     parts.append(_cost(decimal_or_none(evidence.get("reported_cost_usd"))))
     tollgate = evidence.get("tollgate")
     if isinstance(tollgate, dict) and isinstance(tollgate.get("decision"), str):
@@ -68,7 +72,33 @@ def _cost_status(session: Session) -> str:
     return t("cost.status", tokens=tokens, cost=cost)
 
 
-async def _send(session: Session, text: str, options: dict) -> bool:
+class Runtime:
+    """The KiraBridge engine for this process, read once from the agent inventory."""
+
+    def __init__(self, options: dict):
+        self.options = options
+        self._engine: coordinator.Engine | None = None
+
+    async def engine(self) -> coordinator.Engine:
+        if self._engine is None:
+            self._engine = await coordinator.engine(**self.options)
+        return self._engine
+
+
+def _check_choice(engine: coordinator.Engine, model: str | None, tools: bool) -> None:
+    """Refuse a model outside KiraBridge's list or tools the model or agent cannot use."""
+    chosen = engine.model(model) if model else None
+    if model and chosen is None:
+        raise KirosError("model.unknown", model=visible(model)[:128])
+    if tools:
+        if not engine.tool_operations:
+            raise KirosError("tools.unavailable", agent=engine.agent)
+        effective = chosen or engine.model(engine.configured_model or "")
+        if effective is not None and not effective.tools:
+            raise KirosError("tools.model", model=effective.id)
+
+
+async def _send(session: Session, text: str, runtime: Runtime) -> bool:
     prompt = session.prompt_for(text)
     if not text.strip():
         print(t("err.prompt_empty"), file=sys.stderr)
@@ -77,13 +107,17 @@ async def _send(session: Session, text: str, options: dict) -> bool:
         print(t("err.prompt_too_big"), file=sys.stderr)
         return False
     try:
+        engine = await runtime.engine()
+        _check_choice(engine, session.model, session.tools)
         task = await coordinator.ask(
-            session.agent,
+            engine.agent,
             prompt,
             cwd=os.getcwd(),
             timeout=TURN_TIMEOUT,
             on_approval=lambda url: print(t("send.approval", url=visible(url)), file=sys.stderr),
-            **options,
+            model=session.model,
+            tools=engine.tool_operations if session.tools else (),
+            **runtime.options,
         )
     except KirosError as exc:
         print(str(exc), file=sys.stderr)
@@ -106,33 +140,65 @@ async def _send(session: Session, text: str, options: dict) -> bool:
     return result.get("success") is not False
 
 
-def _run_request(session: Session, text: str, options: dict) -> bool | None:
+def _run_request(session: Session, text: str, runtime: Runtime) -> bool | None:
     """Run one turn; Ctrl-C stops waiting (None). An accepted task is never resent."""
     try:
-        return asyncio.run(_send(session, text, options))
+        return asyncio.run(_send(session, text, runtime))
     except (KeyboardInterrupt, asyncio.CancelledError):
         print("\n" + t("send.cancelled", task="kirabridge tasks --state running"), file=sys.stderr)
         return None
 
 
-def _set_agent(session: Session, argument: str, options: dict) -> None:
+def _engine_or_none(runtime: Runtime) -> coordinator.Engine | None:
+    try:
+        return asyncio.run(runtime.engine())
+    except KirosError as exc:
+        print(str(exc), file=sys.stderr)
+        return None
+
+
+def _set_model(session: Session, argument: str, runtime: Runtime) -> None:
+    engine = _engine_or_none(runtime)
+    if engine is None:
+        return
     if not argument:
-        print(t("repl.agent", agent=session.agent))
+        current = session.model or engine.configured_model or "?"
+        for model in engine.models:
+            marks = [t("model.paid") if model.paid else t("model.free")]
+            if model.tools:
+                marks.append(t("model.tools"))
+            pointer = "*" if model.id == current else " "
+            print(f"{pointer} {model.id} ({', '.join(marks)})")
         return
     try:
-        permitted = {name for name, _kind, ok in asyncio.run(coordinator.agents(**options)) if ok}
+        _check_choice(engine, argument, session.tools)
     except KirosError as exc:
         print(str(exc), file=sys.stderr)
         return
-    if argument not in permitted:
-        print(t("agents.unknown", agent=visible(argument)[:60]), file=sys.stderr)
+    session.model = argument
+    print(t("repl.model", model=argument))
+
+
+def _set_tools(session: Session, argument: str, runtime: Runtime) -> None:
+    if argument not in {"", "on", "off"}:
+        print(t("repl.tools_usage"), file=sys.stderr)
         return
-    session.agent = argument
-    session.reset_conversation()
-    print(t("repl.agent", agent=session.agent))
+    if argument == "on":
+        engine = _engine_or_none(runtime)
+        if engine is None:
+            return
+        try:
+            _check_choice(engine, session.model, True)
+        except KirosError as exc:
+            print(str(exc), file=sys.stderr)
+            return
+        session.tools = True
+    elif argument == "off":
+        session.tools = False
+    print(t("repl.tools_on" if session.tools else "repl.tools_off"))
 
 
-def _repl(session: Session, options: dict) -> int:
+def _repl(session: Session, runtime: Runtime) -> int:
     while True:
         try:
             line = input("kiros> ").strip()
@@ -151,33 +217,16 @@ def _repl(session: Session, options: dict) -> int:
         elif command == "/new":
             session.reset_conversation()
             print(t("repl.new"))
-        elif command == "/agent":
-            _set_agent(session, argument.strip(), options)
+        elif command == "/model":
+            _set_model(session, argument.strip(), runtime)
+        elif command == "/tools":
+            _set_tools(session, argument.strip(), runtime)
         elif commands.repl_command(command, argument.strip()):
             pass
         elif command.startswith("/"):
             print(t("repl.unknown"), file=sys.stderr)
         else:
-            _run_request(session, line, options)
-
-
-def _print_agents(args: list[str]) -> int:
-    parser = argparse.ArgumentParser(prog="kiros agents")
-    parser.add_argument("--principal", default="local", help=t("coord.help.principal"))
-    parser.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
-    parsed = parser.parse_args(args)
-    try:
-        rows = asyncio.run(
-            coordinator.agents(principal=parsed.principal, config_path=parsed.bridge_config)
-        )
-    except KirosError as exc:
-        print(str(exc), file=sys.stderr)
-        return 2
-    for name, kind, permitted in rows:
-        print(f"{name} ({kind})" + ("" if permitted else t("agents.denied")))
-    if not rows:
-        print(t("agents.none"))
-    return 0
+            _run_request(session, line, runtime)
 
 
 def _pre_language(args: list[str]) -> str | None:
@@ -201,24 +250,23 @@ def main(argv: list[str] | None = None) -> int:
     set_language(cli_lang or config.language or "de")
 
     rest = [a for i, a in enumerate(args) if a != "--lang" and (i == 0 or args[i - 1] != "--lang")]
-    if rest and rest[0] == "agents":
-        return _print_agents(rest[1:])
     if rest and rest[0] in commands.SUBCOMMANDS:
         return commands.run(rest[0], rest[1:])
     return _run(_parser().parse_args(args), config)
 
 
 def _run(parsed: argparse.Namespace, config: Config) -> int:
-    agent = parsed.agent or config.agent or DEFAULT_AGENT
-    if not AGENT_NAME.fullmatch(agent):
-        print(t("agents.unknown", agent=visible(agent)[:60]), file=sys.stderr)
+    model = parsed.model or config.model
+    if model is not None and not MODEL_ID.fullmatch(model):
+        print(t("model.unknown", model=visible(model)[:128]), file=sys.stderr)
         return 2
-    session = Session(agent=agent)
-    options = {"principal": parsed.principal, "config_path": parsed.bridge_config}
+    tools = config.tools if parsed.tools is None else parsed.tools
+    session = Session(model=model, tools=tools)
+    runtime = Runtime({"principal": parsed.principal, "config_path": parsed.bridge_config})
     if parsed.prompt:
-        outcome = _run_request(session, " ".join(parsed.prompt), options)
+        outcome = _run_request(session, " ".join(parsed.prompt), runtime)
         return 130 if outcome is None else (0 if outcome else 2)
-    return _repl(session, options)
+    return _repl(session, runtime)
 
 
 if __name__ == "__main__":

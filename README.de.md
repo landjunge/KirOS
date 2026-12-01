@@ -30,14 +30,15 @@
 
 ## Nutzen
 
-KirOS ist der Terminal-Chat der Werkzeugfamilie. Sende eine einzelne Frage oder starte ein Gespräch mit einem KiraBridge-Agenten. Über dieselbe Verbindung erreichst du deinen Teamkanal und freigegebene MCP-Werkzeuge.
+KirOS ist die vierte CLI der Werkzeugfamilie, neben Qwen, Claude und Codex. Du stellst Fragen, wählst das Modell und lässt KirOS auf Wunsch Dateien im Arbeitsordner lesen und ändern. Über den Teamkanal arbeitet KirOS mit den anderen Agenten zusammen.
 
 ## Funktionen
 
 | Stand | Was du nutzen kannst |
 | --- | --- |
-| Im Quellcode verfügbar | Einzelne Fragen und interaktiver Chat, Agentenwahl, gemeldete Sitzungskosten und Ausgabe auf Deutsch oder Englisch. |
-| Setzt KiraBridge voraus | Jede Anfrage läuft über den lokalen KiraBridge-Dienst. Er stellt Agenten, Modelle, Werkzeuge und Freigaben bereit und fragt vor dem Start TollGate ab. |
+| Im Quellcode verfügbar | Einzelne Fragen und interaktive Sitzung, Modellwahl aus der geprüften Liste, Dateiwerkzeuge, gemeldete Sitzungskosten, Teamkanal und Ausgabe auf Deutsch oder Englisch. |
+| Setzt KiraBridge voraus | Jeder Zug läuft über den OpenRouter-Agenten des lokalen KiraBridge-Dienstes. KiraBridge stellt Schlüssel, Modellliste, Dateiwerkzeuge und Freigaben bereit und fragt vor dem Start TollGate ab. |
+| Geplant | KirOS als sichtbarer Empfänger für KiraBridge-Aufträge, eigene CLI-Karte und Tab mit Ergebnisvorschau in der Family-App ([Anforderungen](docs/SPEC.md)). |
 | Mit einem früheren Entwicklungspaket geprüft | Der gebündelte KirOS-Stand `3078399` lief auf macOS Intel. Die aktuelle Bündelung folgt dem in KiraBridge hinterlegten KirOS-Quellstand. |
 
 ## Downloads
@@ -52,22 +53,22 @@ Installiere Python ab 3.11 und uv. Öffne den entpackten Quellcode-Ordner und in
 uv sync --locked
 uv run kiros
 uv run kiros "Erkläre diesen Fehler"
-uv run kiros --agent qwen "Prüfe diesen Diff"
-uv run kiros agents
+uv run kiros --model baidu/ernie-5.5-flash-preview:free "Fasse das zusammen"
+uv run kiros --tools "Lege eine README für diesen Ordner an"
 uv run kiros team send TEAM codex "Status: erledigt" --kind result
 uv run kiros team inbox [TEAM]
 uv run kiros mcp tools
 ```
 
-Jeder Prompt wird ein Auftrag `agent.execute` für den gewählten Agenten (Standard `openrouter`; `--agent`, `agent = "..."` in der Konfiguration oder `/agent NAME`). KirOS wartet, bis der Auftrag endet, und zeigt die Antwort und eine Fußzeile mit Agent, Modell, Tokens, gemeldeten Kosten und der Entscheidung von TollGate. Braucht ein Auftrag eine Freigabe, zeigt KirOS den lokalen Freigabe-Link. Strg-C beendet das Warten; ein schon angenommener Auftrag läuft in KiraBridge weiter und wird nie doppelt gesendet. `kiros agents` listet die Agenten, die KiraBridge meldet, und markiert die, die dieser Prinzipal nicht nutzen darf.
+Jeder Zug wird ein Auftrag `agent.execute` an den OpenRouter-Agenten von KiraBridge (Art `openrouter_api`, bevorzugt `openrouter`). Das Modell wählst du mit `--model`, `model = "..."` in der Konfiguration oder `/model ID` aus der Liste, die KiraBridge meldet; ohne Wahl gilt das dort eingestellte Modell. `--tools`, `tools = true` oder `/tools on` schaltet die Dateiwerkzeuge ein, die KiraBridge für diesen Agenten freigegeben hat (Lesen, Auflisten und, wenn erlaubt, Schreiben). Dafür braucht es ein Modell mit Werkzeugen. Befehle führt KirOS nicht aus. KirOS wartet, bis der Auftrag endet, und zeigt die Antwort und eine Fußzeile mit Modell, Tokens, Werkzeugaufrufen, gemeldeten Kosten und der Entscheidung von TollGate. Braucht ein Auftrag eine Freigabe, zeigt KirOS den lokalen Freigabe-Link. Strg-C beendet das Warten; ein schon angenommener Auftrag läuft in KiraBridge weiter und wird nie doppelt gesendet. Andere Agenten erreicht KirOS nur über den Teamkanal, nie über deren Fenster.
 
-Die REPL unterstützt `/agent [NAME]`, `/cost`, `/new`, `/send`, `/inbox`, `/help` und `/quit`. Der Gesprächskontext (die letzten 8 Züge) geht mit jedem Prompt mit; ein Agentenwechsel löscht ihn. KirOS schreibt keine Dateien.
+Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/help` und `/quit`. Der Gesprächskontext (die letzten 8 Züge) geht mit jedem Prompt mit. KirOS selbst speichert nichts; Dateien ändert nur KiraBridge über die freigegebenen Werkzeuge.
 
-`kiros team send/inbox`, `/send`, `/inbox`, `kiros agents` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `local`; `--bridge-config`).
+`kiros team send/inbox`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `local`; `--bridge-config`).
 
 ## Dokumentation
 
-Die Ausgabesprache ist standardmäßig Deutsch; `--lang en` oder `language = "en"` in der Konfiguration schaltet auf Englisch. Die optionale, nur gelesene Konfiguration `~/.config/kiros/config.toml` (Ort überschreibbar mit `KIROS_CONFIG_HOME` oder `XDG_CONFIG_HOME`) kennt `agent` und `language`; Kommandozeilenoptionen haben Vorrang, unbekannte Schlüssel oder ungültige Werte enden mit Status 2, und eine für Gruppe oder Andere lesbare Datei löst eine Warnung aus.
+Die Ausgabesprache ist standardmäßig Deutsch; `--lang en` oder `language = "en"` in der Konfiguration schaltet auf Englisch. Die optionale, nur gelesene Konfiguration `~/.config/kiros/config.toml` (Ort überschreibbar mit `KIROS_CONFIG_HOME` oder `XDG_CONFIG_HOME`) kennt `model`, `tools` und `language`; Kommandozeilenoptionen haben Vorrang, unbekannte Schlüssel oder ungültige Werte enden mit Status 2, und eine für Gruppe oder Andere lesbare Datei löst eine Warnung aus.
 
 Das [UI-Schema](docs/UI-SCHEMA.md) beschreibt die verfügbaren Befehle, das Terminalverhalten und die Prüfschritte.
 

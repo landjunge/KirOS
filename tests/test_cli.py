@@ -24,6 +24,17 @@ def done(text="answer", **evidence):
     return {"id": "kiros-1", "state": "completed", "result": {"text": text, "evidence": evidence}}
 
 
+ENGINE = coordinator.Engine(
+    agent="openrouter",
+    configured_model="particle-ai/particle-1:free",
+    models=(
+        coordinator.Model("particle-ai/particle-1:free", paid=False, tools=True),
+        coordinator.Model("nvidia/x:free", paid=False, tools=False),
+    ),
+    tool_operations=("file.read", "file.list", "file.write"),
+)
+
+
 @pytest.fixture
 def bridge(monkeypatch):
     calls = []
@@ -33,47 +44,59 @@ def bridge(monkeypatch):
         calls.append({"agent": agent, "prompt": prompt, **options})
         return replies.pop(0) if replies else done()
 
-    async def agents(**options):
-        return [
-            ("openrouter", "openrouter_api", True),
-            ("qwen", "qwen_acp", True),
-            ("grok", "grok_acp", False),
-        ]
+    async def engine(**options):
+        return ENGINE
 
     monkeypatch.setattr(coordinator, "ask", ask)
-    monkeypatch.setattr(coordinator, "agents", agents)
+    monkeypatch.setattr(coordinator, "engine", engine)
     return calls, replies
 
 
-def test_single_prompt_goes_to_the_default_agent(bridge, capsys):
+def test_single_prompt_runs_kiros_on_the_bridge_engine(bridge, capsys):
     calls, _ = bridge
     assert main(["Hallo"]) == 0
     (call,) = calls
     assert call["agent"] == "openrouter" and call["prompt"] == "Hallo"
+    assert call["model"] is None and call["tools"] == ()
     assert call["principal"] == "local" and call["config_path"] is None
     assert call["timeout"] == cli.TURN_TIMEOUT
     out = capsys.readouterr().out
     assert out.startswith("answer\n")
-    assert "openrouter · particle-ai/particle-1:free · Prompt 4 + Antwort 2 Tokens" in out
+    assert "KirOS · particle-ai/particle-1:free · Prompt 4 + Antwort 2 Tokens" in out
     assert "$0.000000 USD · TollGate: allow" in out
 
 
-def test_agent_flag_and_config(bridge, tmp_path):
+def test_model_and_tools_flags_and_config(bridge, tmp_path, capsys):
     calls, _ = bridge
-    assert main(["--agent", "qwen", "x"]) == 0
+    assert main(["--model", "nvidia/x:free", "x"]) == 0
+    assert calls[-1]["model"] == "nvidia/x:free"
+    assert main(["--tools", "x"]) == 0
+    assert calls[-1]["tools"] == ENGINE.tool_operations
+    # Tools with a model that cannot call them are refused before anything is sent.
+    assert main(["--tools", "--model", "nvidia/x:free", "x"]) == 2
+    assert "kann keine Werkzeuge" in capsys.readouterr().err
+    assert main(["--model", "openai/unknown", "x"]) == 2
+    assert "nicht auf der KiraBridge-Liste" in capsys.readouterr().err
+    assert len(calls) == 2
     path = tmp_path / "config" / "config.toml"
     path.parent.mkdir()
-    path.write_text('agent = "claude"\nlanguage = "en"\n')
+    path.write_text('model = "nvidia/x:free"\nlanguage = "en"\n')
     path.chmod(0o600)
-    assert load_config().agent == "claude"
+    assert load_config().model == "nvidia/x:free"
     assert main(["y"]) == 0
-    assert [c["agent"] for c in calls] == ["qwen", "claude"]
-    assert main(["--agent", "Bad Name", "z"]) == 2
+    assert calls[-1]["model"] == "nvidia/x:free"
 
 
 @pytest.mark.parametrize(
     "body",
-    ["bogus = 1", 'agent = ""', 'agent = "Bad"', 'language = "fr"', "max_cost = 1", "not toml ["],
+    [
+        "bogus = 1",
+        'agent = "qwen"',
+        'model = "Bad Name"',
+        "tools = 1",
+        'language = "fr"',
+        "not toml [",
+    ],
 )
 def test_bad_config_exits_2(tmp_path, body, capsys):
     path = tmp_path / "config" / "config.toml"
@@ -97,7 +120,7 @@ def test_failed_task_and_empty_text_exit_2(bridge, capsys):
     assert "keinen Text" in capsys.readouterr().err
 
 
-def test_bridge_error_is_one_line(monkeypatch, capsys):
+def test_bridge_error_is_one_line(bridge, monkeypatch, capsys):
     async def down(*_a, **_k):
         raise KirosError("coord.unreachable")
 
@@ -113,18 +136,24 @@ def test_answer_control_characters_are_escaped(bridge, capsys):
     assert "ok\\u001b[31m" in capsys.readouterr().out
 
 
-def test_repl_keeps_context_switches_agent_and_counts_usage(bridge, monkeypatch, capsys):
+def test_repl_keeps_context_switches_model_and_tools_and_counts_usage(bridge, monkeypatch, capsys):
     calls, replies = bridge
-    replies.extend([done("eins"), done("zwei", reported_cost_usd="0.000010"), done("drei")])
+    replies.extend(
+        [done("eins"), done("zwei", reported_cost_usd="0.000010", tool_call_count=2), done("drei")]
+    )
     lines = iter(
         [
             "erste",
+            "/tools on",
             "zweite",
             "/cost",
-            "/agent",
-            "/agent grok",
-            "/agent qwen",
+            "/model",
+            "/model openai/unknown",
+            "/model nvidia/x:free",
+            "/tools off",
+            "/model nvidia/x:free",
             "dritte",
+            "/tools maybe",
             "/new",
             "/help",
             "/bogus",
@@ -133,19 +162,25 @@ def test_repl_keeps_context_switches_agent_and_counts_usage(bridge, monkeypatch,
     )
     monkeypatch.setattr(builtins, "input", lambda _p: next(lines))
     assert main([]) == 0
-    assert calls[0]["prompt"] == "erste"
+    assert calls[0]["prompt"] == "erste" and calls[0]["tools"] == ()
     assert "user: erste" in calls[1]["prompt"] and "assistant: eins" in calls[1]["prompt"]
-    assert calls[2]["agent"] == "qwen" and calls[2]["prompt"] == "dritte"  # switch clears context
+    assert calls[1]["tools"] == ENGINE.tool_operations
+    assert calls[2]["model"] == "nvidia/x:free" and calls[2]["tools"] == ()
     cap = capsys.readouterr()
+    assert "Werkzeuge: 2" in cap.out
     assert "Prompt 8 + Antwort 4 Tokens, gemeldete Kosten $0.000010 USD" in cap.out
-    assert "Agent: openrouter" in cap.out and "Agent: qwen" in cap.out
-    assert "grok ist in KiraBridge nicht freigegeben" in cap.err
-    for command in ("/agent", "/cost", "/new", "/send", "/inbox", "/help", "/quit"):
+    assert "* particle-ai/particle-1:free (kostenlos, Werkzeuge)" in cap.out
+    assert "  nvidia/x:free (kostenlos)" in cap.out
+    assert "Modell: nvidia/x:free" in cap.out and "Werkzeuge an." in cap.out
+    assert "nicht auf der KiraBridge-Liste" in cap.err
+    assert "kann keine Werkzeuge" in cap.err  # /model nvidia while tools were on
+    assert "Verwendung: /tools" in cap.err
+    for command in ("/model", "/tools", "/cost", "/new", "/send", "/inbox", "/help", "/quit"):
         assert command in cap.out
-    assert "/help" in cap.err
+    assert "/agent" not in cap.out
 
 
-def test_ctrl_c_stops_waiting_without_resend(monkeypatch, capsys):
+def test_ctrl_c_stops_waiting_without_resend(bridge, monkeypatch, capsys):
     calls = []
 
     async def ask(*_a, **_k):
@@ -157,10 +192,12 @@ def test_ctrl_c_stops_waiting_without_resend(monkeypatch, capsys):
     assert calls == [1] and "Abgebrochen" in capsys.readouterr().err
 
 
-def test_agents_lists_permission(bridge, capsys):
-    assert main(["agents"]) == 0
-    out = capsys.readouterr().out
-    assert "openrouter (openrouter_api)\n" in out and "grok (grok_acp) (nicht freigegeben)" in out
+def test_kiros_forwards_to_no_other_agent(bridge, capsys):
+    with pytest.raises(SystemExit):
+        main(["--agent", "qwen", "x"])
+    assert main(["agents"]) == 0  # no subcommand: a one-word prompt for KirOS itself
+    calls, _ = bridge
+    assert calls[-1]["agent"] == "openrouter" and calls[-1]["prompt"] == "agents"
 
 
 def test_english_and_help(bridge, capsys):
@@ -169,8 +206,8 @@ def test_english_and_help(bridge, capsys):
     with pytest.raises(SystemExit):
         main(["--help"])
     out = capsys.readouterr().out
-    assert "--agent" in out and "agents, team, mcp" in out
-    for gone in ("--model", "--max-cost", "--allow-paid", "--tools"):
+    assert "--model" in out and "--tools" in out and "team, mcp" in out
+    for gone in ("--agent", "--max-cost", "--allow-paid"):
         assert gone not in out
 
 
