@@ -16,6 +16,7 @@ from kirabridge.session_identity import ENVIRONMENT, end, issue, write_file
 from kirabridge.team_manager.models import TeamCreate, TeamMessageSend
 
 from kiros import commands, coordinator
+from kiros.codex_host import AppServer
 from kiros.errors import KirosError
 
 TEAM = "synthetic-codex"
@@ -176,7 +177,8 @@ async def test_wrong_ended_and_held_requests_do_not_start_or_ack(route, monkeypa
     bridge, session, send, run, starts = route
     target, target_file = session("kiros")
     _, sibling_file = session("kiros")
-    mid = send(target)
+    sender, _ = session("local")
+    mid = send(target, sender)
     monkeypatch.setenv(ENVIRONMENT, str(sibling_file))
     with pytest.raises(KirosError):
         await run(mid)
@@ -198,7 +200,8 @@ async def test_unverified_codex_turn_is_not_replayed_or_reported(route, monkeypa
     bridge, session, send, run, starts = route
     target, file = session("kiros")
     monkeypatch.setenv(ENVIRONMENT, str(file))
-    mid = send(target)
+    sender, _ = session("local")
+    mid = send(target, sender)
     for _ in range(2):
         with pytest.raises(KirosError) as error:
             await run(mid, mode="no-final")
@@ -206,3 +209,50 @@ async def test_unverified_codex_turn_is_not_replayed_or_reported(route, monkeypa
     assert starts() == 1
     assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
+
+
+async def test_missing_origin_session_does_not_start_or_ack(route, monkeypatch):
+    bridge, session, send, run, starts = route
+    target, file = session("kiros")
+    monkeypatch.setenv(ENVIRONMENT, str(file))
+    mid = send(target)
+    with pytest.raises(KirosError) as error:
+        await run(mid)
+    assert error.value.key == "codex.team_request"
+    assert starts() == 0
+    assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
+    assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
+
+
+async def test_concurrent_calls_do_not_open_a_second_host_or_change_the_winner(route, monkeypatch):
+    bridge, session, send, run, starts = route
+    target, file = session("kiros")
+    sender, _ = session("local")
+    monkeypatch.setenv(ENVIRONMENT, str(file))
+    mid = send(target, sender)
+    reached_start, continue_start = asyncio.Event(), asyncio.Event()
+    start = AppServer.start
+    openings = 0
+
+    async def pause_start(*args, **kwargs):
+        nonlocal openings
+        openings += 1
+        reached_start.set()
+        await continue_start.wait()
+        return await start(*args, **kwargs)
+
+    monkeypatch.setattr(AppServer, "start", pause_start)
+    winner = asyncio.create_task(run(mid))
+    try:
+        await asyncio.wait_for(reached_start.wait(), 5)
+        with pytest.raises(KirosError) as error:
+            await asyncio.wait_for(run(mid), 5)
+        assert error.value.key == "codex.team_busy"
+        assert openings == 1 and starts() == 0
+        assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
+    finally:
+        continue_start.set()
+        assert await asyncio.wait_for(winner, 10) == 0
+    assert openings == starts() == 1
+    assert bridge.teams._message(TEAM, mid)["acknowledged"] is not None
+    assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 2

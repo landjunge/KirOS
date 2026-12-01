@@ -37,10 +37,13 @@ Noch offen ist die Abschlussabnahme: zehn gesprochene Aufträge an ChatGPT mit z
 ## Einzelner Teamauftrag
 
 `kiros team codex-once TEAM MESSAGE --codex PATH --workdir PATH` verarbeitet
-genau einen bereits an diese KirOS-Sitzung adressierten und aktiven Teamauftrag.
+genau einen aktiven Teamauftrag von einer authentifizierten Ursprungssitzung an
+diese KirOS-Sitzung. Eine Kira-Verbindung ohne Ursprungssitzung bleibt eine offene
+Voraussetzung für die Sprachabnahme.
 `KIRABRIDGE_SESSION_FILE` bezeichnet die vorhandene KiraBridge-Sitzungsdatei.
 KirOS prüft die Sitzung und liest den Auftrag ohne Quittierung. Die Teamnachrichten-ID
 bleibt die Auftragskennung im Auftragsbuch. Bei einer bestätigten Antwort sendet
 KirOS sie über den Teamkanal als Antwort auf diese ID und quittiert danach den
-Auftrag. Bei unklarem Ausgang bleiben nur derselbe Auftrag und dieselbe
+Auftrag. Ein weiterer Aufruf muss warten, solange derselbe lokale Host-Ledger
+für einen Codex-Lauf belegt ist. Bei unklarem Ausgang bleiben nur derselbe Auftrag und dieselbe
 Antwortkennung zur gezielten Prüfung. Der Befehl startet keinen Hintergrundempfänger.

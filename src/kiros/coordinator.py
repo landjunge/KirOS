@@ -16,9 +16,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
+import sqlite3
 import time
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -93,6 +96,27 @@ def default_principal(config_path: str | None = None) -> str:
     return RECEIVER if RECEIVER in (getattr(config, "principals", None) or {}) else "local"
 
 
+@contextmanager
+def _reserve_codex_ledger(path: Path):
+    # A separate SQLite writer lock serializes independent CLI invocations
+    # without holding a write transaction on the durable task ledger.
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock = path.with_suffix(".lock.sqlite3")
+    fd = os.open(lock, os.O_CREAT | os.O_WRONLY, 0o600)
+    os.close(fd)
+    connection = sqlite3.connect(lock, timeout=0)
+    try:
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                raise
+            raise KirosError("codex.team_busy") from None
+        yield
+    finally:
+        connection.close()
+
+
 async def codex_team_once(
     team_id: str,
     message_id: str,
@@ -136,6 +160,7 @@ async def codex_team_once(
                 raise KirosError("codex.team_request")
             message = matches[0]
             body, sender = message.get("body"), message.get("sender")
+            origin_session = message.get("sender_session")
             if (
                 message.get("team_id") != team_id
                 or message.get("recipient") != RECEIVER
@@ -147,6 +172,8 @@ async def codex_team_once(
                 or len(body.encode("utf-8")) > MAX_PROMPT_BYTES
                 or not isinstance(sender, str)
                 or not sender
+                or not isinstance(origin_session, str)
+                or not origin_session.strip()
             ):
                 raise KirosError("codex.team_request")
             if message.get("acknowledged") is not None:
@@ -167,27 +194,29 @@ async def codex_team_once(
             ):
                 raise KirosError("codex.team_request")
 
-            ledger = Ledger(state_path())
-            try:
-                record = ledger.get(message_id)
-                if record is None:
-                    server = await AppServer.start(str(executable), cwd)
-                    try:
-                        host = await CodexHost.open(server, ledger, cwd, session=session)
-                        await host.submit(message_id, body)
-                        record = await host.wait(message_id, timeout=300)
-                    finally:
-                        await server.close()
-                if (
-                    record["session"] != session
-                    or record["body_sha256"] != hashlib.sha256(body.encode("utf-8")).hexdigest()
-                    or record["state"] != "completed"
-                    or not isinstance(record["answer"], str)
-                    or not record["answer"].strip()
-                ):
-                    raise KirosError("codex.team_unconfirmed")
-            finally:
-                ledger.db.close()
+            ledger_path = state_path()
+            with _reserve_codex_ledger(ledger_path):
+                ledger = Ledger(ledger_path)
+                try:
+                    record = ledger.get(message_id)
+                    if record is None:
+                        server = await AppServer.start(str(executable), cwd)
+                        try:
+                            host = await CodexHost.open(server, ledger, cwd, session=session)
+                            await host.submit(message_id, body)
+                            record = await host.wait(message_id, timeout=300)
+                        finally:
+                            await server.close()
+                    if (
+                        record["session"] != session
+                        or record["body_sha256"] != hashlib.sha256(body.encode("utf-8")).hexdigest()
+                        or record["state"] != "completed"
+                        or not isinstance(record["answer"], str)
+                        or not record["answer"].strip()
+                    ):
+                        raise KirosError("codex.team_unconfirmed")
+                finally:
+                    ledger.db.close()
 
             # An ambiguous send must leave the original unacknowledged. Re-running the
             # same ID reuses the proved answer and the same session-scoped reply key.
@@ -197,6 +226,7 @@ async def codex_team_once(
                     "request": {
                         "team_id": team_id,
                         "recipient": sender,
+                        "recipient_session": origin_session,
                         "body": record["answer"],
                         "kind": "answer",
                         "reply_to": message_id,
@@ -214,7 +244,7 @@ async def codex_team_once(
                 or reply.get("sender") != RECEIVER
                 or reply.get("sender_session") != session
                 or reply.get("recipient") != sender
-                or reply.get("recipient_session") != message.get("sender_session")
+                or reply.get("recipient_session") != origin_session
                 or reply.get("reply_to") != message_id
                 or reply.get("kind") != "answer"
                 or reply.get("body") != record["answer"]
