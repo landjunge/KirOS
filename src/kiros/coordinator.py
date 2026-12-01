@@ -14,11 +14,13 @@ The principal token stays inside the peer.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 import time
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -89,6 +91,150 @@ def default_principal(config_path: str | None = None) -> str:
     except Exception:
         return "local"
     return RECEIVER if RECEIVER in (getattr(config, "principals", None) or {}) else "local"
+
+
+async def codex_team_once(
+    team_id: str,
+    message_id: str,
+    *,
+    executable: Path,
+    cwd: Path,
+    config_path: str | None,
+) -> dict:
+    """Process one explicitly addressed Team request in one owned Codex event loop."""
+    from kiros.codex_host import TASK_ID, AppServer, CodexHost, Ledger, state_path
+    from kiros.session import MAX_PROMPT_BYTES
+
+    if not TASK_ID.fullmatch(message_id) or not message_id.startswith("tm-"):
+        raise KirosError("codex.team_request")
+    try:
+        config = load_bridge_config(config_path)
+        peer = local_peer(config, RECEIVER)
+        async with MCPClientPool(call_timeout=CALL_TIMEOUT) as pool:
+            await pool.connect(peer)
+
+            async def tool(name, arguments):
+                return _structured(await pool.call("daemon", name, arguments))
+
+            identity = await tool("session_whoami", {})
+            session = identity.get("session")
+            if (
+                identity.get("principal") != RECEIVER
+                or not isinstance(session, str)
+                or not re.fullmatch(r"kiros#[1-9][0-9]{0,6}", session)
+            ):
+                raise KirosError("codex.session_invalid")
+
+            # team_context reads without the inbox's automatic acknowledgement hook.
+            context = await tool("team_context", {"team_id": team_id})
+            matches = [
+                row
+                for row in context.get("messages", [])
+                if isinstance(row, dict) and row.get("id") == message_id
+            ]
+            if len(matches) != 1:
+                raise KirosError("codex.team_request")
+            message = matches[0]
+            body, sender = message.get("body"), message.get("sender")
+            if (
+                message.get("team_id") != team_id
+                or message.get("recipient") != RECEIVER
+                or message.get("recipient_session") != session
+                or message.get("kind") not in REQUEST_KINDS
+                or message.get("body_truncated") is not False
+                or not isinstance(body, str)
+                or not body.strip()
+                or len(body.encode("utf-8")) > MAX_PROMPT_BYTES
+                or not isinstance(sender, str)
+                or not sender
+            ):
+                raise KirosError("codex.team_request")
+            if message.get("acknowledged") is not None:
+                return {"message_id": message_id, "state": "already_acknowledged"}
+
+            # Context also contains retained history. The queue's existing metadata
+            # distinguishes an active delivery from a held or withdrawn request.
+            queue_entry = await tool(
+                "queue_entry", {"queue_id": "team-messages", "item_id": message_id, "max_chars": 1}
+            )
+            if (
+                queue_entry.get("id") != message_id
+                or queue_entry.get("target") != RECEIVER
+                or queue_entry.get("state") != "queued"
+                or queue_entry.get("delivery_active") is not True
+                or queue_entry.get("hold") is not None
+                or queue_entry.get("withdrawal") is not None
+            ):
+                raise KirosError("codex.team_request")
+
+            ledger = Ledger(state_path())
+            try:
+                record = ledger.get(message_id)
+                if record is None:
+                    server = await AppServer.start(str(executable), cwd)
+                    try:
+                        host = await CodexHost.open(server, ledger, cwd, session=session)
+                        await host.submit(message_id, body)
+                        record = await host.wait(message_id, timeout=300)
+                    finally:
+                        await server.close()
+                if (
+                    record["session"] != session
+                    or record["body_sha256"] != hashlib.sha256(body.encode("utf-8")).hexdigest()
+                    or record["state"] != "completed"
+                    or not isinstance(record["answer"], str)
+                    or not record["answer"].strip()
+                ):
+                    raise KirosError("codex.team_unconfirmed")
+            finally:
+                ledger.db.close()
+
+            # An ambiguous send must leave the original unacknowledged. Re-running the
+            # same ID reuses the proved answer and the same session-scoped reply key.
+            reply = await tool(
+                "team_message_send",
+                {
+                    "request": {
+                        "team_id": team_id,
+                        "recipient": sender,
+                        "body": record["answer"],
+                        "kind": "answer",
+                        "reply_to": message_id,
+                        "idempotency_key": "kiros-codex-answer-"
+                        + hashlib.sha256(message_id.encode("utf-8")).hexdigest(),
+                    }
+                },
+            )
+            reply_id = reply.get("id")
+            if (
+                reply.get("error")
+                or not isinstance(reply_id, str)
+                or not reply_id.startswith("tm-")
+                or reply.get("team_id") != team_id
+                or reply.get("sender") != RECEIVER
+                or reply.get("sender_session") != session
+                or reply.get("recipient") != sender
+                or reply.get("recipient_session") != message.get("sender_session")
+                or reply.get("reply_to") != message_id
+                or reply.get("kind") != "answer"
+                or reply.get("body") != record["answer"]
+            ):
+                raise KirosError("codex.team_unconfirmed")
+            ack = await tool("team_message_ack", {"team_id": team_id, "message_id": message_id})
+            if (
+                ack.get("error")
+                or ack.get("team_id") != team_id
+                or ack.get("id") != message_id
+                or ack.get("recipient") != RECEIVER
+                or ack.get("recipient_session") != session
+                or ack.get("acknowledged") is None
+            ):
+                raise KirosError("codex.team_unconfirmed")
+            return {"message_id": message_id, "reply_id": reply_id, "state": "acknowledged"}
+    except KirosError:
+        raise
+    except Exception:
+        raise KirosError("codex.team_unconfirmed") from None
 
 
 async def addressed(prompt: str, **options) -> dict | None:

@@ -72,6 +72,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "codex.bridge_old": "Dieses KiraBridge kann das Turn-Ende noch nicht prüfen "
         "(codex_verified_answer).",
         "codex.thread_missing": "Codex hat keinen Gesprächsfaden geliefert.",
+        "team.help.codex_once": "Einen Auftrag an diese KirOS-Sitzung mit Codex bearbeiten",
+        "codex.team_paths": "Gib den Codex-Pfad und einen eigenen Arbeitsordner an.",
+        "codex.team_request": "Teamauftrag für diese Sitzung nicht vollständig bestätigt.",
+        "codex.team_unconfirmed": "Status unklar. Prüfe den ursprünglichen Teamauftrag.",
         "codex.session_invalid": "Ungültige KirOS-Sitzungskennung.",
         "codex.task_invalid": "Ungültige Auftragskennung oder leerer Auftrag.",
         "codex.task_conflict": "Auftrag {task} gibt es schon mit anderem Text; "
@@ -165,6 +169,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "codex.bridge_old": "This KiraBridge cannot prove a turn's end yet "
         "(codex_verified_answer).",
         "codex.thread_missing": "Codex returned no thread.",
+        "team.help.codex_once": "Run one request addressed to this KirOS session with Codex",
+        "codex.team_paths": "Specify a Codex executable and a dedicated working directory.",
+        "codex.team_request": "This Team request could not be verified in full for this session.",
+        "codex.team_unconfirmed": "Unconfirmed state. Check the original Team request.",
         "codex.session_invalid": "Invalid KirOS session ID.",
         "codex.task_invalid": "Invalid task id or empty task.",
         "codex.task_conflict": "Task {task} already exists with other text; nothing is sent.",

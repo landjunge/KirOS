@@ -9,7 +9,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
+from pathlib import Path
 
 from kiros import coordinator
 from kiros.errors import KirosError
@@ -38,6 +40,12 @@ def _parser(name: str) -> argparse.ArgumentParser:
         inbox.add_argument("team_id", nargs="?")
         inbox.add_argument("--json", action="store_true")
         _bridge_options(inbox)
+        codex = actions.add_parser("codex-once", help=t("team.help.codex_once"))
+        codex.add_argument("team_id")
+        codex.add_argument("message_id")
+        codex.add_argument("--codex", type=Path, required=True)
+        codex.add_argument("--workdir", type=Path, required=True)
+        codex.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
     else:  # mcp
         actions = parser.add_subparsers(dest="action", required=True)
         _bridge_options(actions.add_parser("tools", help=t("mcp.help.tools")))
@@ -61,6 +69,25 @@ def run(name: str, argv: list[str]) -> int:
 
 
 async def _coordinate(name: str, args: argparse.Namespace) -> int:
+    if name == "team" and args.action == "codex-once":
+        executable, cwd = args.codex, args.workdir.resolve()
+        if (
+            not executable.is_absolute()
+            or not executable.is_file()
+            or not os.access(executable, os.X_OK)
+            or not cwd.is_dir()
+            or cwd in {Path.home().resolve(), Path(cwd.anchor)}
+        ):
+            raise KirosError("codex.team_paths")
+        result = await coordinator.codex_team_once(
+            args.team_id,
+            args.message_id,
+            executable=executable,
+            cwd=cwd,
+            config_path=args.bridge_config,
+        )
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
     principal = args.principal or coordinator.default_principal(args.bridge_config)
     options = {"principal": principal, "config_path": args.bridge_config}
     if name == "mcp" and args.action == "tools":
