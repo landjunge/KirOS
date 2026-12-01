@@ -200,12 +200,19 @@ async def codex_team_once(
                 try:
                     if ledger.get(message_id) is None:
                         server = await AppServer.start(str(executable), cwd)
+                        drained = False
                         try:
                             host = await CodexHost.open(server, ledger, cwd, session=session)
                             await host.submit(message_id, body)
                             await host.wait(message_id, timeout=300)
                         finally:
-                            await server.close()
+                            drained = await server.close()
+                        if not drained:
+                            # Not every event was read: a late contradiction may be missing,
+                            # so no stored answer can be trusted. The id stays unknown.
+                            ledger.update(
+                                message_id, state="unknown", reason="reader_incomplete", answer=None
+                            )
                     # Closing the own process still processes its last events, and a late
                     # contradiction withdraws the answer: judge the stored state after
                     # the close, never the record read before it.

@@ -36,6 +36,8 @@ from kiros.errors import KirosError
 
 TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 RPC_TIMEOUT = 30.0
+PROCESS_END_TIMEOUT = 5.0
+READER_DRAIN_TIMEOUT = 5.0
 MAX_LINE = 8 * 1024 * 1024
 TERMINAL_TURN_STATES = frozenset({"completed", "failed", "interrupted"})
 UNCONFIRMED_START_REASONS = frozenset({"start_unconfirmed", "turn_id_missing"})
@@ -246,26 +248,38 @@ class AppServer:
             )
         return response["result"]
 
-    async def close(self):
+    async def close(self) -> bool:
+        """End the own child. True only if every event of it was read to the end.
+
+        Both waits are bounded: a pipe that stays open (a helper of the child holds it)
+        can block ``process.wait()`` and the reader. That case is reported as False.
+        """
+        drained = True
         if self.process.returncode is None:
             try:
                 self.process.terminate()
             except ProcessLookupError:
                 pass
             try:
-                async with asyncio.timeout(5):
+                async with asyncio.timeout(PROCESS_END_TIMEOUT):
                     await self.process.wait()
             except TimeoutError:
                 try:
                     self.process.kill()
                 except ProcessLookupError:
                     pass
-                await self.process.wait()
+                try:
+                    async with asyncio.timeout(PROCESS_END_TIMEOUT):
+                        await self.process.wait()
+                except TimeoutError:
+                    drained = False
         try:
-            async with asyncio.timeout(5):
+            async with asyncio.timeout(READER_DRAIN_TIMEOUT):
                 await self.reader
         except (TimeoutError, asyncio.CancelledError):
             self.reader.cancel()
+            drained = False
+        return drained
 
 
 def _answer_rule() -> Callable[[dict, str], str]:

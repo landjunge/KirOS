@@ -15,7 +15,7 @@ from kirabridge.mcp_gateway.http import create_http_app
 from kirabridge.session_identity import ENVIRONMENT, end, issue, write_file
 from kirabridge.team_manager.models import TeamCreate, TeamMessageSend
 
-from kiros import commands, coordinator
+from kiros import codex_host, commands, coordinator
 from kiros.codex_host import AppServer, Ledger, state_path
 from kiros.errors import KirosError
 
@@ -273,6 +273,28 @@ async def test_a_contradiction_while_closing_withdraws_the_read_answer_without_r
     record = Ledger(state_path()).get(mid)
     assert record["state"] == "unknown" and record["answer"] is None
     assert record["reason"] == "turn_evidence_conflict"
+    assert starts() == 1
+    assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
+    assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
+
+
+async def test_an_unfinished_reader_after_the_child_ended_keeps_the_task_unknown(
+    route, monkeypatch
+):
+    bridge, session, send, run, starts = route
+    target, file = session("kiros")
+    sender, _ = session("local")
+    monkeypatch.setenv(ENVIRONMENT, str(file))
+    monkeypatch.setattr(codex_host, "PROCESS_END_TIMEOUT", 0.3)
+    monkeypatch.setattr(codex_host, "READER_DRAIN_TIMEOUT", 0.3)
+    mid = send(target, sender)
+    for _ in range(2):  # a repeat neither answers nor starts a second turn
+        with pytest.raises(KirosError) as error:
+            await run(mid, mode="hold-stdout")
+        assert error.value.key == "codex.team_unconfirmed"
+    record = Ledger(state_path()).get(mid)
+    assert record["state"] == "unknown" and record["answer"] is None
+    assert record["reason"] == "reader_incomplete"
     assert starts() == 1
     assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1

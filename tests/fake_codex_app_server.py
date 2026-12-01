@@ -6,12 +6,14 @@ item/completed, turn/completed) and refuses thread/turns/list.
 Modes: normal, slow (finishes 0.6 s later), lost-response (never answers turn/start
 but runs the turn), crash-mid-turn (exits before the turn finishes), no-final, late-evidence
 (contradicting evidence after the reported end), conflict-on-close (the same
-contradiction, sent only when the process is asked to end).
+contradiction, sent only when the process is asked to end), hold-stdout (the child ends but its
+output pipe stays open, so the reader cannot finish).
 FILE counts turn/start requests across restarts.
 """
 
 import json
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -88,6 +90,9 @@ def on_terminate(*_):
     # conflict-on-close: the contradiction arrives while its owner closes the process.
     if mode == "conflict-on-close" and last_turn:
         contradict(*last_turn)
+    if mode == "hold-stdout":
+        # The child ends, but a helper keeps the pipe open: its reader cannot reach EOF.
+        subprocess.Popen(["sleep", "4"], stdin=subprocess.DEVNULL)
     sys.exit(0)
 
 
