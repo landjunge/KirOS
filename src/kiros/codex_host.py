@@ -208,8 +208,17 @@ class AppServer:
         self.process.stdin.write(json.dumps(payload).encode() + b"\n")
         await self.process.stdin.drain()
 
+    async def _write(self, payload: dict):
+        try:
+            await self._send(payload)
+        except OSError as error:
+            # A failed write or drain may have delivered part of the request, and the
+            # child is unusable: end the own child instead of leaving it behind.
+            await self.close()
+            raise KirosError("codex.host_ended") from error
+
     async def notify(self, method: str, params: dict):
-        await self._send({"method": method, "params": params})
+        await self._write({"method": method, "params": params})
 
     async def call(self, method: str, params: dict, timeout: float | None = None) -> dict:
         timeout = RPC_TIMEOUT if timeout is None else timeout
@@ -219,7 +228,7 @@ class AppServer:
         self.pending[identifier] = future
         try:
             async with asyncio.timeout(timeout):
-                await self._send({"id": identifier, "method": method, "params": params})
+                await self._write({"id": identifier, "method": method, "params": params})
                 response = await future
         finally:
             self.pending.pop(identifier, None)
@@ -382,6 +391,22 @@ class CodexHost:
                 record["task_id"],
                 state="unknown",
                 reason="merged_into_turn",
+                answer=None,
+                evidence=evidence,
+            )
+            return
+        if evidence.get("status") in TERMINAL_TURN_STATES and (
+            item is not None or status != evidence["status"]
+        ):
+            # Evidence after the reported end contradicts it: the proof no longer holds.
+            if item:
+                evidence["items"].append(item)
+            if status:
+                evidence["conflicting_status"] = status
+            self.ledger.update(
+                record["task_id"],
+                state="unknown",
+                reason="turn_evidence_conflict",
                 answer=None,
                 evidence=evidence,
             )
