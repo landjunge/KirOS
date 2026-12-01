@@ -32,3 +32,18 @@ Codex 0.172.0 beantwortet außerhalb des verwalteten Dienstes `thread/turns/list
 [`scripts/codex_host_probe.py`](../scripts/codex_host_probe.py) prüft gegen ein echtes `codex app-server` in einem eigenen Ordner mit harmlosen Aufträgen: Ende und Duplikat, Duplikat während des Laufs, zweiter Auftrag während des Laufs, verlorene Startantwort, Prozessabbruch und Ergebnis nach Prozessende. Gezählt wird jedes gesendete `turn/start`. Lauf vom 01.12.2026 mit codex 0.172.0: alle Fälle wie in der Tabelle, je Auftrag genau ein `turn/start`, der abgelehnte Auftrag ohne `turn/start`.
 
 Noch offen ist die Abschlussabnahme: zehn gesprochene Aufträge an ChatGPT mit zehn korrekt zugeordneten Antworten.
+
+
+## Einzelner Teamauftrag
+
+`kiros team codex-once TEAM MESSAGE --codex PATH --workdir PATH` verarbeitet
+genau einen aktiven Teamauftrag von einer authentifizierten Ursprungssitzung an
+diese KirOS-Sitzung. Eine Kira-Verbindung ohne Ursprungssitzung bleibt eine offene
+Voraussetzung für die Sprachabnahme.
+`KIRABRIDGE_SESSION_FILE` bezeichnet die vorhandene KiraBridge-Sitzungsdatei.
+KirOS prüft die Sitzung und liest den Auftrag ohne Quittierung. Die Teamnachrichten-ID
+bleibt die Auftragskennung im Auftragsbuch. Bei einer bestätigten Antwort sendet
+KirOS sie über den Teamkanal als Antwort auf diese ID und quittiert danach den
+Auftrag. Ein weiterer Aufruf muss warten, solange derselbe lokale Host-Ledger
+für einen Codex-Lauf belegt ist. Bei unklarem Ausgang bleiben nur derselbe Auftrag und dieselbe
+Antwortkennung zur gezielten Prüfung. Der Befehl startet keinen Hintergrundempfänger.
