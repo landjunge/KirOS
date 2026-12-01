@@ -334,3 +334,19 @@ def test_rate_limit_is_explained_in_plain_words(bridge, capsys):
     assert main(["x"]) == 2
     err = capsys.readouterr().err
     assert "provider_rejected" in err and "Rate-Limit" in err and "Arbeitsordner" in err
+
+
+def test_session_file_makes_kiros_speak_as_its_own_session(bridge, tmp_path, monkeypatch, capsys):
+    import json
+    import os
+
+    monkeypatch.delenv("KIRABRIDGE_SESSION_FILE", raising=False)
+    path = tmp_path / "kiros-2.json"
+    path.write_text(json.dumps({"session": "kiros#2", "key": "geheim" * 8}))
+    lines = iter(["/quit"])
+    monkeypatch.setattr(builtins, "input", lambda _p: next(lines))
+    assert main(["--session-file", str(path)]) == 0
+    assert os.environ["KIRABRIDGE_SESSION_FILE"] == str(path)
+    out = capsys.readouterr().out
+    assert "Sitzung kiros#2" in out and "geheim" not in out
+    assert main(["--session-file", str(tmp_path / "fehlt.json"), "x"]) == 2

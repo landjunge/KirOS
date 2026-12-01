@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
@@ -34,6 +35,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
     parser.add_argument("--lang", choices=LANGUAGES, default=None, help=t("help.lang"))
     parser.add_argument("--workdir", default=None, help=t("help.workdir"))
+    parser.add_argument("--session-file", default=None, help=t("help.session_file"))
     parser.add_argument("prompt", nargs="*", help=t("help.prompt"))
     return parser
 
@@ -332,7 +334,26 @@ def main(argv: list[str] | None = None) -> int:
     return _run(_parser().parse_args(args), config)
 
 
+SESSION_ENVIRONMENT = "KIRABRIDGE_SESSION_FILE"
+
+
+def _session_name(path: str) -> str | None:
+    """The session id from KiraBridge's credential file; the key is never read out."""
+    try:
+        value = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    name = value.get("session") if isinstance(value, dict) else None
+    return name if isinstance(name, str) and len(name) <= 64 else None
+
+
 def _run(parsed: argparse.Namespace, config: Config) -> int:
+    if parsed.session_file is not None:
+        if _session_name(parsed.session_file) is None:
+            print(t("err.session_file"), file=sys.stderr)
+            return 2
+        # KiraBridge's local client sends this session with every call (X-KiraBridge-Session).
+        os.environ[SESSION_ENVIRONMENT] = str(Path(parsed.session_file).absolute())
     if parsed.workdir is not None:
         folder = Path(parsed.workdir).expanduser()
         if not folder.is_dir():
@@ -350,6 +371,10 @@ def _run(parsed: argparse.Namespace, config: Config) -> int:
     if parsed.prompt:
         outcome = _run_request(session, " ".join(parsed.prompt), runtime)
         return 130 if outcome is None else (0 if outcome else 2)
+    current = os.environ.get(SESSION_ENVIRONMENT)
+    name = _session_name(current) if current else None
+    if name:
+        print(t("repl.session", session=visible(name)))
     return _repl(session, runtime)
 
 
