@@ -16,7 +16,7 @@ from kirabridge.session_identity import ENVIRONMENT, end, issue, write_file
 from kirabridge.team_manager.models import TeamCreate, TeamMessageSend
 
 from kiros import commands, coordinator
-from kiros.codex_host import AppServer
+from kiros.codex_host import AppServer, Ledger, state_path
 from kiros.errors import KirosError
 
 TEAM = "synthetic-codex"
@@ -256,3 +256,23 @@ async def test_concurrent_calls_do_not_open_a_second_host_or_change_the_winner(r
     assert openings == starts() == 1
     assert bridge.teams._message(TEAM, mid)["acknowledged"] is not None
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 2
+
+
+async def test_a_contradiction_while_closing_withdraws_the_read_answer_without_reply_or_ack(
+    route, monkeypatch
+):
+    bridge, session, send, run, starts = route
+    target, file = session("kiros")
+    sender, _ = session("local")
+    monkeypatch.setenv(ENVIRONMENT, str(file))
+    mid = send(target, sender)
+    for _ in range(2):  # a second call must neither answer nor start another turn
+        with pytest.raises(KirosError) as error:
+            await run(mid, mode="conflict-on-close")
+        assert error.value.key == "codex.team_unconfirmed"
+    record = Ledger(state_path()).get(mid)
+    assert record["state"] == "unknown" and record["answer"] is None
+    assert record["reason"] == "turn_evidence_conflict"
+    assert starts() == 1
+    assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
+    assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1

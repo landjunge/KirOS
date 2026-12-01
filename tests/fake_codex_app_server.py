@@ -5,11 +5,13 @@ Like Codex 0.172 stdio, it reports a turn only through events (turn/started,
 item/completed, turn/completed) and refuses thread/turns/list.
 Modes: normal, slow (finishes 0.6 s later), lost-response (never answers turn/start
 but runs the turn), crash-mid-turn (exits before the turn finishes), no-final, late-evidence
-(contradicting evidence after the reported end).
+(contradicting evidence after the reported end), conflict-on-close (the same
+contradiction, sent only when the process is asked to end).
 FILE counts turn/start requests across restarts.
 """
 
 import json
+import signal
 import sys
 import threading
 import time
@@ -57,21 +59,39 @@ def finish(thread_id, turn_id, text):
         "turn/completed",
         {"threadId": thread_id, "turn": {"id": turn_id, "status": "completed", "items": []}},
     )
+    last_turn[:] = [thread_id, turn_id]
     if mode == "late-evidence":
-        # Contradicting evidence for a turn whose end was already reported.
-        event(
-            "item/completed",
-            {
-                "threadId": thread_id,
-                "turnId": turn_id,
-                "completedAtMs": 2,
-                "item": {"type": "agentMessage", "phase": "final_answer", "text": "ANDERS"},
-            },
-        )
-        event(
-            "turn/completed",
-            {"threadId": thread_id, "turn": {"id": turn_id, "status": "failed", "items": []}},
-        )
+        contradict(thread_id, turn_id)
+
+
+def contradict(thread_id, turn_id):
+    """Contradicting evidence for a turn whose end was already reported."""
+    event(
+        "item/completed",
+        {
+            "threadId": thread_id,
+            "turnId": turn_id,
+            "completedAtMs": 2,
+            "item": {"type": "agentMessage", "phase": "final_answer", "text": "ANDERS"},
+        },
+    )
+    event(
+        "turn/completed",
+        {"threadId": thread_id, "turn": {"id": turn_id, "status": "failed", "items": []}},
+    )
+
+
+last_turn = []
+
+
+def on_terminate(*_):
+    # conflict-on-close: the contradiction arrives while its owner closes the process.
+    if mode == "conflict-on-close" and last_turn:
+        contradict(*last_turn)
+    sys.exit(0)
+
+
+signal.signal(signal.SIGTERM, on_terminate)
 
 
 threads = 0

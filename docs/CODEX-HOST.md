@@ -48,4 +48,7 @@ bleibt die Auftragskennung im Auftragsbuch. Bei einer bestätigten Antwort sende
 KirOS sie über den Teamkanal als Antwort auf diese ID und quittiert danach den
 Auftrag. Ein weiterer Aufruf muss warten, solange derselbe lokale Host-Ledger
 für einen Codex-Lauf belegt ist. Bei unklarem Ausgang bleiben nur derselbe Auftrag und dieselbe
-Antwortkennung zur gezielten Prüfung. Der Befehl startet keinen Hintergrundempfänger.
+Antwortkennung zur gezielten Prüfung. Das Schließen des eigenen Codex-Prozesses verarbeitet noch
+letzte Ereignisse. Deshalb entscheidet der gespeicherte Stand nach dem Schließen: Zieht ein spätes,
+widersprechendes Ereignis die Antwort zurück, sendet KirOS weder Antwort noch Quittung, der Auftrag
+bleibt `unknown` und ein erneuter Aufruf startet keinen zweiten Lauf. Der Befehl startet keinen Hintergrundempfänger.
