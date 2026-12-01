@@ -33,6 +33,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--principal", default=None, help=t("coord.help.principal"))
     parser.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
     parser.add_argument("--lang", choices=LANGUAGES, default=None, help=t("help.lang"))
+    parser.add_argument("--workdir", default=None, help=t("help.workdir"))
     parser.add_argument("prompt", nargs="*", help=t("help.prompt"))
     return parser
 
@@ -308,6 +309,12 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _run(parsed: argparse.Namespace, config: Config) -> int:
+    if parsed.workdir is not None:
+        folder = Path(parsed.workdir).expanduser()
+        if not folder.is_dir():
+            print(t("err.workdir", path=visible(str(folder))[:256]), file=sys.stderr)
+            return 2
+        os.chdir(folder)
     model = parsed.model or config.model
     if model is not None and not MODEL_ID.fullmatch(model):
         print(t("model.unknown", model=visible(model)[:128]), file=sys.stderr)
