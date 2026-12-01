@@ -1,31 +1,24 @@
-"""REPL session state and hard per-process spending limit."""
+"""Chat session state: the chosen KiraBridge agent, context and reported usage."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from kiros.provider import TurnResult
+DEFAULT_AGENT = "openrouter"
+MAX_PROMPT_BYTES = 262_144
+CONTEXT_TURNS = 8
 
 
 @dataclass
 class Session:
-    model: str
-    max_cost: Decimal = Decimal("0")
-    allow_paid: bool = False
-    reserved_cost_usd: Decimal = Decimal("0")
-    reported_cost_usd: Decimal = Decimal("0")
-    reported_cost_known: bool = True
+    agent: str = DEFAULT_AGENT
+    history: list[tuple[str, str]] = field(default_factory=list)
     prompt_tokens: int = 0
     completion_tokens: int = 0
-    history: list[tuple[str, str]] = field(default_factory=list)
-    # In-memory key holder (kiros.keys.Credential); excluded from repr.
-    credential: Callable[[], str] | None = field(default=None, repr=False)
-
-    @property
-    def remaining_budget(self) -> Decimal:
-        return max(Decimal("0"), self.max_cost - self.reserved_cost_usd)
+    tokens_known: bool = True
+    reported_cost_usd: Decimal = Decimal("0")
+    cost_known: bool = True
 
     def prompt_for(self, text: str) -> str:
         if not self.history:
@@ -36,25 +29,30 @@ class Session:
             f"\n{transcript}\nuser: {text}\nassistant:"
         )
 
-    def record(self, user_text: str, result: TurnResult) -> None:
-        self.history.extend((("user", user_text), ("assistant", result.text)))
-        if len(self.history) > 16:
-            del self.history[:-16]
-        if result.prompt_tokens is not None:
-            self.prompt_tokens += result.prompt_tokens
-        if result.completion_tokens is not None:
-            self.completion_tokens += result.completion_tokens
-        if result.reported_cost_usd is None:
-            self.reported_cost_known = False
+    def record(self, user_text: str, answer: str, evidence: dict) -> None:
+        self.history.extend((("user", user_text), ("assistant", answer)))
+        del self.history[: -2 * CONTEXT_TURNS]
+        prompt, completion = evidence.get("prompt_tokens"), evidence.get("completion_tokens")
+        if type(prompt) is int and type(completion) is int:
+            self.prompt_tokens += prompt
+            self.completion_tokens += completion
         else:
-            self.reported_cost_usd += result.reported_cost_usd
-        self.reserved_cost_usd += result.reserved_cost_usd
-
-    def reserve_unknown_paid_attempt(self) -> None:
-        """Treat an uncertain paid request as consuming all remaining budget."""
-        self.reserved_cost_usd = self.max_cost
-        self.reported_cost_known = False
+            self.tokens_known = False
+        cost = decimal_or_none(evidence.get("reported_cost_usd"))
+        if cost is None:
+            self.cost_known = False
+        else:
+            self.reported_cost_usd += cost
 
     def reset_conversation(self) -> None:
-        # /new clears context but never resets the process-level paid budget.
         self.history.clear()
+
+
+def decimal_or_none(value: object) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = Decimal(str(value))
+    except Exception:
+        return None
+    return parsed if parsed.is_finite() and parsed >= 0 else None

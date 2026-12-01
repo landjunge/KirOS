@@ -3,39 +3,25 @@
 from __future__ import annotations
 
 import os
+import re
 import stat
 import sys
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from kiros.errors import KirosError
 from kiros.i18n import LANGUAGES, t
-from kiros.provider import KirosError
 
-MAX_COST_LIMIT = Decimal("1000000")
+# Same pattern KiraBridge accepts for agent names.
+AGENT_NAME = re.compile(r"[a-z][a-z0-9_-]{0,40}")
 
 
 @dataclass(frozen=True)
 class Config:
-    default_model: str | None = None
-    max_cost: Decimal | None = None
-    allow_paid: bool | None = None
+    agent: str | None = None
     language: str | None = None
-
-
-def parse_cost(value: object) -> Decimal:
-    """Parse a USD ceiling; raise ValueError when malformed or out of range."""
-    if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
-        raise ValueError("cost")
-    try:
-        parsed = Decimal(str(value))
-    except InvalidOperation:
-        raise ValueError("cost") from None
-    if not parsed.is_finite() or parsed < 0 or parsed > MAX_COST_LIMIT:
-        raise ValueError("cost")
-    return parsed
 
 
 def config_path(env: Mapping[str, str] | None = None) -> Path:
@@ -71,19 +57,10 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         if key not in Config.__dataclass_fields__:
             raise KirosError("cfg.unknown_key", path=path, key=str(key)[:40])
     values: dict[str, object] = {}
-    if "default_model" in data:
-        if not isinstance(data["default_model"], str) or not data["default_model"]:
-            raise bad("default_model")
-        values["default_model"] = data["default_model"]
-    if "max_cost" in data:
-        try:
-            values["max_cost"] = parse_cost(data["max_cost"])
-        except ValueError:
-            raise bad("max_cost") from None
-    if "allow_paid" in data:
-        if not isinstance(data["allow_paid"], bool):
-            raise bad("allow_paid")
-        values["allow_paid"] = data["allow_paid"]
+    if "agent" in data:
+        if not isinstance(data["agent"], str) or not AGENT_NAME.fullmatch(data["agent"]):
+            raise bad("agent")
+        values["agent"] = data["agent"]
     if "language" in data:
         if data["language"] not in LANGUAGES:
             raise bad("language")

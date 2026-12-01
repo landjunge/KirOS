@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from kiros import commands, coordinator
-from kiros.provider import KirosError
+from kiros.errors import KirosError
 
 
 class FakePool:
@@ -158,3 +158,80 @@ def test_rejected_call_shows_the_bounded_error_text():
 def test_response_without_structured_content_stays_invalid():
     response = SimpleNamespace(structuredContent=None, isError=False, content=[])
     assert coordinator._structured(response) == {"error": {"code": "invalid_response"}}
+
+
+class TurnPool(FakePool):
+    replies: list = []
+
+    async def call(self, peer_id, tool, arguments):
+        FakePool.calls.append((tool, arguments))
+        return SimpleNamespace(structuredContent=TurnPool.replies.pop(0))
+
+
+async def test_ask_submits_one_agent_task_and_waits_for_its_end(daemon, monkeypatch):
+    monkeypatch.setattr(coordinator, "MCPClientPool", TurnPool)
+    TurnPool.replies = [
+        {"id": "x", "state": "created", "approval_required": True, "local_approval_url": "u"},
+        {"id": "x", "state": "running"},
+        {"id": "x", "state": "completed", "result": {"text": "ok"}},
+    ]
+    approvals, sleeps = [], []
+
+    async def sleep(seconds):
+        sleeps.append(seconds)
+
+    task = await coordinator.ask(
+        "openrouter", "hi", cwd="/w", timeout=30, on_approval=approvals.append, sleep=sleep
+    )
+    assert task["state"] == "completed" and approvals == ["u"] and len(sleeps) == 2
+    (tool, arguments), *polls = FakePool.calls
+    request = arguments["request"]
+    assert tool == "task_request" and request["operation"] == "agent.execute"
+    assert request["arguments"] == {
+        "agent": "openrouter",
+        "prompt": "hi",
+        "cwd": "/w",
+        "timeout": 30,
+    }
+    assert request["task_id"] == request["idempotency_key"]
+    assert polls == [("task_get", {"task_id": request["task_id"]})] * 2
+
+
+async def test_ask_gives_up_waiting_but_never_resends(daemon, monkeypatch):
+    monkeypatch.setattr(coordinator, "MCPClientPool", TurnPool)
+    TurnPool.replies = [{"id": "x", "state": "running"}] * 3
+    now = iter([0, 0, 1000])
+
+    async def sleep(_seconds):
+        return None
+
+    with pytest.raises(KirosError) as exc:
+        await coordinator.ask(
+            "qwen", "hi", cwd="/w", timeout=1, clock=lambda: next(now), sleep=sleep
+        )
+    assert exc.value.key == "send.unconfirmed"
+    assert [tool for tool, _ in FakePool.calls].count("task_request") == 1
+
+
+async def test_agents_reads_permission_from_the_inventory(daemon):
+    FakePool.reply = {
+        "agents": [
+            {
+                "id": "openrouter",
+                "kind": "openrouter_api",
+                "visible_handoff": {"permission": {"authorized": True}},
+            },
+            {
+                "id": "grok",
+                "kind": "grok_acp",
+                "visible_handoff": {"permission": {"authorized": False}},
+            },
+            {"id": "x\x1b", "kind": "k"},
+            "junk",
+        ]
+    }
+    assert await coordinator.agents() == [
+        ("openrouter", "openrouter_api", True),
+        ("grok", "grok_acp", False),
+        ("x\\u001b", "k", False),
+    ]

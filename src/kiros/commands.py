@@ -12,8 +12,8 @@ import json
 import sys
 
 from kiros import coordinator
+from kiros.errors import KirosError
 from kiros.i18n import t
-from kiros.provider import KirosError
 
 SUBCOMMANDS = ("team", "mcp")
 
