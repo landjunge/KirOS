@@ -267,3 +267,24 @@ def test_repl_working_row_matches_the_kirabridge_reader():
         rows.append(t("repl.working"))
     set_language("de")
     assert rows == ["⋯ KirOS arbeitet (Strg+C bricht ab)", "⋯ KirOS is working (Ctrl+C cancels)"]
+
+
+def test_a_team_delivery_gives_the_model_the_request_without_the_routing_note(
+    bridge, monkeypatch, capsys
+):
+    calls, _ = bridge
+    line = "Frage [Team t, Nachricht tm-1; Antwort mit: team send]"
+
+    async def addressed(text, **options):
+        return {"id": "tm-1", "sender": "codex", "team_id": "t", "source": "team", "body": "Frage"}
+
+    async def answer(found, text, **options):
+        return {"ok": True}
+
+    monkeypatch.setattr(coordinator, "addressed", addressed)
+    monkeypatch.setattr(coordinator, "answer", answer)
+    lines = iter([line, "/quit"])
+    monkeypatch.setattr(builtins, "input", lambda _p: next(lines))
+    assert main([]) == 0
+    assert calls[0]["prompt"] == "Frage"
+    assert "↳ Antwort an codex gesendet." in capsys.readouterr().out

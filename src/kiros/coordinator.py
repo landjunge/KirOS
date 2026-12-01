@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -120,10 +121,31 @@ async def addressed(prompt: str, **options) -> dict | None:
 
 
 INBOX_PAGES = 20
+# KiraBridge's routing note for a team message, on the same line for KirOS.
+TEAM_NOTE = re.compile(
+    r"(?P<body>.+) \[Team (?P<team>[^,\]]+), Nachricht (?P<id>tm-[0-9a-f]{32}); "
+    r"Antwort mit: team send\]"
+)
 
 
 async def _team_request(prompt: str, **options) -> dict | None:
-    """A team message to ``kiros`` with this body, from the one inbox, acknowledged."""
+    """A team message to ``kiros`` behind this line, acknowledged.
+
+    KiraBridge types the team body plus its routing note with the message id. Without
+    the note, the one inbox is searched for a team request with exactly this body.
+    """
+    note = TEAM_NOTE.fullmatch(prompt)
+    if note:
+        found = await call("message_get", {"message_id": note["id"]}, **options)
+        if (
+            found.get("recipient") != RECEIVER
+            or found.get("team_id") != note["team"]
+            or found.get("body") != note["body"]
+            or found.get("kind") not in REQUEST_KINDS
+            or found.get("acknowledged") is not None
+        ):
+            return None
+        return await _team_ack(note["team"], note["id"], found.get("sender"), note["body"], options)
     cursor = {"after": 0, "after_direct": 0}
     for _ in range(INBOX_PAGES):
         page = await call("team_messages", {**cursor, "limit": 50, "body_chars": 4000}, **options)
@@ -139,19 +161,9 @@ async def _team_request(prompt: str, **options) -> dict | None:
                 and isinstance(item.get("id"), str)
                 and isinstance(item.get("thread"), str)
             ):
-                acked = await call(
-                    "team_message_ack",
-                    {"team_id": item["thread"], "message_id": item["id"]},
-                    **options,
+                return await _team_ack(
+                    item["thread"], item["id"], item.get("from"), prompt, options
                 )
-                if acked.get("error"):
-                    return None
-                return {
-                    "id": item["id"],
-                    "sender": item.get("from"),
-                    "team_id": item["thread"],
-                    "source": "team",
-                }
         following = page.get("next") or {}
         moved = {
             "after": following.get("after_team", cursor["after"]),
@@ -161,6 +173,21 @@ async def _team_request(prompt: str, **options) -> dict | None:
             return None
         cursor = moved
     return None
+
+
+async def _team_ack(team_id: str, message_id: str, sender, body: str, options) -> dict | None:
+    acked = await call(
+        "team_message_ack", {"team_id": team_id, "message_id": message_id}, **options
+    )
+    if acked.get("error") or not isinstance(sender, str):
+        return None
+    return {
+        "id": message_id,
+        "sender": sender,
+        "team_id": team_id,
+        "source": "team",
+        "body": body,
+    }
 
 
 async def answer(message: dict, text: str, **options) -> dict:

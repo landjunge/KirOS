@@ -178,9 +178,11 @@ def _receive_turn(session: Session, text: str, runtime: Runtime) -> None:
         message = asyncio.run(coordinator.addressed(text, **runtime.options))
     except (KirosError, KeyboardInterrupt):
         message = None
+    # A team delivery carries KiraBridge's routing note; the model gets the request only.
+    request = message["body"] if message and isinstance(message.get("body"), str) else text
     outcome: dict = {}
     try:
-        asyncio.run(_send(session, text, runtime, outcome))
+        asyncio.run(_send(session, request, runtime, outcome))
     except (KeyboardInterrupt, asyncio.CancelledError):
         outcome = {"error": "cancelled"}
         print("\n" + t("send.cancelled", task="kirabridge tasks --state running"), file=sys.stderr)

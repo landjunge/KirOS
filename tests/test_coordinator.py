@@ -367,7 +367,13 @@ def test_addressed_finds_a_team_request_on_a_later_inbox_page(daemon):
         "team_message_ack": {"id": "tm-1"},
     }
     found = asyncio.run(coordinator.addressed("Teamfrage", principal="kiros"))
-    expected = {"id": "tm-1", "sender": "codex", "team_id": "kirabridge-team", "source": "team"}
+    expected = {
+        "id": "tm-1",
+        "sender": "codex",
+        "team_id": "kirabridge-team",
+        "source": "team",
+        "body": "Teamfrage",
+    }
     assert found == expected
     tools = [tool for tool, _ in FakePool.calls]
     assert tools == ["message_receive", "team_messages", "team_messages", "team_message_ack"]
@@ -396,3 +402,52 @@ def test_answer_to_a_team_request_goes_back_into_the_team(daemon):
     assert request["team_id"] == "kirabridge-team" and request["recipient"] == "codex"
     assert request["kind"] == "answer" and request["reply_to"] == "tm-1"
     assert request["idempotency_key"] == "kiros-answer-tm-1" and request["body"] == "7"
+
+
+TM = "tm-" + "a" * 32
+NOTE_LINE = f"Wie viele Tage? [Team kirabridge-team, Nachricht {TM}; Antwort mit: team send]"
+
+
+def test_addressed_reads_the_team_message_named_in_the_routing_note(daemon):
+    team_message = {
+        "id": TM,
+        "team_id": "kirabridge-team",
+        "sender": "codex",
+        "recipient": "kiros",
+        "kind": "question",
+        "body": "Wie viele Tage?",
+        "acknowledged": None,
+    }
+    FakePool.by_tool = {
+        "message_receive": {"messages": []},
+        "message_get": team_message,
+        "team_message_ack": {"id": TM},
+    }
+    found = asyncio.run(coordinator.addressed(NOTE_LINE, principal="kiros"))
+    assert found["body"] == "Wie viele Tage?" and found["sender"] == "codex"
+    assert found["source"] == "team" and found["id"] == TM
+    assert [tool for tool, _ in FakePool.calls] == [
+        "message_receive",
+        "message_get",
+        "team_message_ack",
+    ]
+    assert FakePool.calls[1][1] == {"message_id": TM}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"body": "anders"}, {"recipient": "claude"}, {"acknowledged": 1.0}, {"kind": "answer"}],
+)
+def test_addressed_refuses_a_note_that_does_not_match_its_message(daemon, change):
+    team_message = {
+        "team_id": "kirabridge-team",
+        "sender": "codex",
+        "recipient": "kiros",
+        "kind": "question",
+        "body": "Wie viele Tage?",
+        "acknowledged": None,
+        **change,
+    }
+    FakePool.by_tool = {"message_receive": {"messages": []}, "message_get": team_message}
+    assert asyncio.run(coordinator.addressed(NOTE_LINE, principal="kiros")) is None
+    assert "team_message_ack" not in [tool for tool, _ in FakePool.calls]
