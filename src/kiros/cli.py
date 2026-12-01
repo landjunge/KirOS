@@ -145,6 +145,9 @@ async def _send(session: Session, text: str, runtime: Runtime, outcome: dict | N
         code = code if isinstance(code, str) and code.replace("_", "").isalnum() else "unknown"
         outcome["error"] = code
         print(t("send.failed", code=code), file=sys.stderr)
+        hint = _provider_hint(task)
+        if hint:
+            print(hint, file=sys.stderr)
         return False
     answer = result.get("text")
     if not isinstance(answer, str) or not answer.strip():
@@ -157,6 +160,27 @@ async def _send(session: Session, text: str, runtime: Runtime, outcome: dict | N
     print(visible(answer))
     print(_footer(session, evidence))
     return result.get("success") is not False
+
+
+PROVIDER_HINTS = {
+    "rate_limit": "send.rate_limit",
+    "payment": "send.payment",
+    "authentication": "send.authentication",
+}
+
+
+def _provider_hint(task: dict) -> str | None:
+    """A plain sentence for a provider refusal KiraBridge classified (never its raw text)."""
+    evidence = task.get("evidence") if isinstance(task.get("evidence"), dict) else {}
+    detail = evidence.get("provider_error")
+    category = detail.get("category") if isinstance(detail, dict) else None
+    key = PROVIDER_HINTS.get(category) if isinstance(category, str) else None
+    if key is None:
+        return None
+    text = t(key)
+    if task.get("state") == "unknown":
+        text += " " + t("send.partial")
+    return text
 
 
 def _run_request(session: Session, text: str, runtime: Runtime) -> bool | None:

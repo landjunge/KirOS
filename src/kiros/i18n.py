@@ -73,6 +73,12 @@ _CATALOG: dict[str, dict[str, str]] = {
         "send.cancelled": "Abgebrochen. Ein schon angenommener Auftrag läuft in KiraBridge "
         "weiter: {task}",
         "send.failed": "KiraBridge meldet einen Fehler ({code}).",
+        "send.rate_limit": "OpenRouter drosselt gerade (Rate-Limit). Die kostenlosen Modelle "
+        "teilen sich ein Kontingent; versuche es später erneut.",
+        "send.payment": "OpenRouter verlangt Guthaben für diese Anfrage.",
+        "send.authentication": "OpenRouter hat den Schlüssel abgelehnt. Prüfe ihn in KiraBridge.",
+        "send.partial": "Schritte davor können schon ausgeführt sein; prüfe den Arbeitsordner, "
+        "bevor du neu fragst.",
         "send.no_text": "Der Agent hat keinen Text geliefert.",
         "send.unconfirmed": "Ergebnis unklar: Auftrag {task} ist noch nicht fertig. Nichts "
         "wird erneut gesendet.",
@@ -146,6 +152,12 @@ _CATALOG: dict[str, dict[str, str]] = {
         "send.cancelled": "Cancelled. A task KiraBridge already accepted keeps running there: "
         "{task}",
         "send.failed": "KiraBridge reports an error ({code}).",
+        "send.rate_limit": "OpenRouter is throttling right now (rate limit). The free models "
+        "share one quota; try again later.",
+        "send.payment": "OpenRouter requires credit for this request.",
+        "send.authentication": "OpenRouter rejected the key. Check it in KiraBridge.",
+        "send.partial": "Earlier steps may already have run; check the work folder before "
+        "asking again.",
         "send.no_text": "The agent returned no text.",
         "send.unconfirmed": "Outcome unknown: task {task} has not finished. Nothing is sent again.",
         "team.description": "Send and read messages on the KiraBridge team channel",
