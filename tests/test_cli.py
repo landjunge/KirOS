@@ -319,3 +319,18 @@ def test_workdir_sets_the_session_folder(bridge, tmp_path, monkeypatch, capsys):
     assert calls[0]["cwd"] == str(folder.resolve())
     assert main(["--workdir", str(tmp_path / "fehlt"), "Hallo"]) == 2
     assert "Arbeitsordner nicht gefunden" in capsys.readouterr().err
+
+
+def test_rate_limit_is_explained_in_plain_words(bridge, capsys):
+    _, replies = bridge
+    replies.append(
+        {
+            "id": "k",
+            "state": "unknown",
+            "error": {"code": "provider_rejected"},
+            "evidence": {"provider_error": {"category": "rate_limit", "http_status": 429}},
+        }
+    )
+    assert main(["x"]) == 2
+    err = capsys.readouterr().err
+    assert "provider_rejected" in err and "Rate-Limit" in err and "Arbeitsordner" in err
