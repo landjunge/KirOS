@@ -279,6 +279,14 @@ class AppServer:
         except (TimeoutError, asyncio.CancelledError):
             self.reader.cancel()
             drained = False
+        if not drained:
+            # Tear the own pipes down now: left open, the transport is only collected
+            # after the event loop has closed.
+            if self.process.stdin is not None:
+                self.process.stdin.close()
+            transport = getattr(self.process, "_transport", None)
+            if transport is not None:
+                transport.close()
         return drained
 
 

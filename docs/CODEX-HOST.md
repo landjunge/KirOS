@@ -52,4 +52,5 @@ Antwortkennung zur gezielten Prüfung. Das Schließen des eigenen Codex-Prozesse
 letzte Ereignisse. Deshalb entscheidet der gespeicherte Stand nach dem Schließen: Zieht ein spätes,
 widersprechendes Ereignis die Antwort zurück, sendet KirOS weder Antwort noch Quittung, der Auftrag
 bleibt `unknown` und ein erneuter Aufruf startet keinen zweiten Lauf. Läuft die Ausgabe des beendeten Kindprozesses nicht vollständig aus (Zeitgrenze beim Schließen), gilt das
-Lesen als unvollständig: Der Auftrag bleibt dauerhaft `unknown` (`reader_incomplete`), ohne Antwort und Quittung. Der Befehl startet keinen Hintergrundempfänger.
+Lesen als unvollständig: Der Auftrag bleibt dauerhaft `unknown` (`reader_incomplete`), ohne Antwort und Quittung, auch wenn vorher
+ein Fehler auftrat. Der Befehl startet keinen Hintergrundempfänger.
