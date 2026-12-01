@@ -61,6 +61,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "  /help          diese Hilfe\n"
         "  /quit          beenden",
         "repl.new": "Gesprächskontext gelöscht.",
+        "repl.working": "⋯ KirOS arbeitet (Strg+C bricht ab)",
+        "reply.failed": "KirOS konnte den Auftrag nicht ausführen ({code}).",
+        "reply.sent": "↳ Antwort an {sender} gesendet.",
+        "reply.unsent": "Antwort an {sender} nicht zugestellt ({code}).",
         "repl.send_usage": "Verwendung: /send TEAM EMPFÄNGER TEXT",
         "repl.unknown": "Unbekannter Befehl. /help zeigt alle Befehle.",
         "send.approval": "Der Auftrag braucht deine Freigabe: {url}",
@@ -128,6 +132,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "  /help          this help\n"
         "  /quit          exit",
         "repl.new": "Conversation context cleared.",
+        "repl.working": "⋯ KirOS is working (Ctrl+C cancels)",
+        "reply.failed": "KirOS could not carry out the request ({code}).",
+        "reply.sent": "↳ Answer sent to {sender}.",
+        "reply.unsent": "Answer to {sender} not delivered ({code}).",
         "repl.send_usage": "Usage: /send TEAM RECIPIENT TEXT",
         "repl.unknown": "Unknown command. /help lists all commands.",
         "send.approval": "The task needs your approval: {url}",

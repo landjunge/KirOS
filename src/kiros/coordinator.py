@@ -76,6 +76,62 @@ async def call(
         raise _bridge_error(exc, default="coord.unreachable") from None
 
 
+RECEIVER = "kiros"
+ANSWER_LIMIT = 60000
+REQUEST_KINDS = frozenset({"question", "work"})
+
+
+def default_principal(config_path: str | None = None) -> str:
+    """KirOS speaks as ``kiros`` once KiraBridge knows that identity, else as the owner."""
+    try:
+        config = load_bridge_config(config_path)
+    except Exception:
+        return "local"
+    return RECEIVER if RECEIVER in (getattr(config, "principals", None) or {}) else "local"
+
+
+async def addressed(prompt: str, **options) -> dict | None:
+    """The open request KiraBridge just typed into this session, acknowledged.
+
+    KiraBridge delivers only the message body into the visible KirOS prompt. The
+    matching unacknowledged request to ``kiros`` with exactly this body is that
+    delivery; its acknowledgement tells the sender KirOS took it.
+    """
+    if options.get("principal") != RECEIVER:
+        return None
+    result = await call("message_receive", {"after": 0, "limit": 50}, **options)
+    for message in result.get("messages") or []:
+        if (
+            isinstance(message, dict)
+            and message.get("recipient") == RECEIVER
+            and message.get("body") == prompt
+            and message.get("kind") in REQUEST_KINDS
+            and message.get("acknowledged") is None
+            and isinstance(message.get("receipt"), str)
+            and isinstance(message.get("id"), str)
+        ):
+            acked = await call(
+                "message_ack",
+                {"message_id": message["id"], "receipt": message["receipt"]},
+                **options,
+            )
+            return None if acked.get("error") else message
+    return None
+
+
+async def answer(message: dict, text: str, **options) -> dict:
+    """Reply to an acknowledged request; one idempotent answer per message."""
+    request = {
+        "recipient": message["sender"],
+        "conversation_id": message["conversation_id"],
+        "idempotency_key": "kiros-answer-" + message["id"],
+        "body": text[:ANSWER_LIMIT] or "-",
+        "kind": "answer",
+        "reply_to": message["id"],
+    }
+    return await call("message_send", {"message": request}, **options)
+
+
 TERMINAL_STATES = {"completed", "failed", "blocked", "unknown", "cancelled"}
 POLL_INTERVAL = 1.0
 

@@ -24,7 +24,7 @@ KirOS is the fourth CLI of the tool family, next to Qwen, Claude and Codex ([req
 | --- | --- |
 | Turn | `task_request` with `operation = "agent.execute"` and `{agent, prompt, cwd, timeout}` (300 s), plus `model` when chosen and `mcp_operations` / `local_tools` (true only with `file.write` or `file.mkdir`) when tools are on. The agent, its models and file operations come from `agent_inventory` (`selectable_models`, `tool_operations`), read once per process; task ID = idempotency key, then `task_get` every second until `completed`, `failed`, `blocked`, `unknown` or `cancelled`. After timeout + 60 s KirOS stops waiting with "outcome unknown"; nothing is sent again. |
 | Approval | If KiraBridge reports `approval_required`, KirOS prints the local approval link once and keeps waiting. |
-| Connection | `--principal` (default `local`) through the KiraBridge config (`--bridge-config`, else `KIRABRIDGE_CONFIG` or the installed config), like `kirabridge team`. Missing config or credentials and an unreachable service print one line and exit 2, without paths or tokens. [Coordinator](../src/kiros/coordinator.py) |
+| Connection | `--principal` (default `kiros` once KiraBridge knows it, else `local`) through the KiraBridge config (`--bridge-config`, else `KIRABRIDGE_CONFIG` or the installed config), like `kirabridge team`. Missing config or credentials and an unreachable service print one line and exit 2, without paths or tokens. [Coordinator](../src/kiros/coordinator.py) |
 | Untrusted text | Answers, model names, agent names and messages are printed with control characters escaped. |
 
 ## Configuration

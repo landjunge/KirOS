@@ -30,7 +30,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"kiros {__version__}")
     parser.add_argument("--model", default=None, help=t("help.model"))
     parser.add_argument("--tools", action="store_true", default=None, help=t("help.tools"))
-    parser.add_argument("--principal", default="local", help=t("coord.help.principal"))
+    parser.add_argument("--principal", default=None, help=t("coord.help.principal"))
     parser.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
     parser.add_argument("--lang", choices=LANGUAGES, default=None, help=t("help.lang"))
     parser.add_argument("prompt", nargs="*", help=t("help.prompt"))
@@ -106,7 +106,10 @@ def _check_workdir(cwd: Path) -> None:
         raise KirosError("tools.cwd", path=resolved)
 
 
-async def _send(session: Session, text: str, runtime: Runtime) -> bool:
+async def _send(session: Session, text: str, runtime: Runtime, outcome: dict | None = None) -> bool:
+    """One turn. ``outcome`` receives the answer text or the error code."""
+    outcome = {} if outcome is None else outcome
+    outcome["error"] = "failed"
     prompt = session.prompt_for(text)
     if not text.strip():
         print(t("err.prompt_empty"), file=sys.stderr)
@@ -130,6 +133,7 @@ async def _send(session: Session, text: str, runtime: Runtime) -> bool:
             **runtime.options,
         )
     except KirosError as exc:
+        outcome["error"] = exc.key
         print(str(exc), file=sys.stderr)
         return False
     result = task.get("result") if isinstance(task.get("result"), dict) else {}
@@ -138,12 +142,16 @@ async def _send(session: Session, text: str, runtime: Runtime) -> bool:
     if task.get("state") != "completed" or error:
         code = (error or {}).get("code") or task.get("state") or "unknown"
         code = code if isinstance(code, str) and code.replace("_", "").isalnum() else "unknown"
+        outcome["error"] = code
         print(t("send.failed", code=code), file=sys.stderr)
         return False
     answer = result.get("text")
     if not isinstance(answer, str) or not answer.strip():
+        outcome["error"] = "no_text"
         print(t("send.no_text"), file=sys.stderr)
         return False
+    outcome.pop("error")
+    outcome["text"] = answer
     session.record(text, answer, evidence)
     print(visible(answer))
     print(_footer(session, evidence))
@@ -157,6 +165,38 @@ def _run_request(session: Session, text: str, runtime: Runtime) -> bool | None:
     except (KeyboardInterrupt, asyncio.CancelledError):
         print("\n" + t("send.cancelled", task="kirabridge tasks --state running"), file=sys.stderr)
         return None
+
+
+def _receive_turn(session: Session, text: str, runtime: Runtime) -> None:
+    """A REPL turn. If KiraBridge typed this line for a sender, answer that sender.
+
+    The working row stays the last row until the turn ends: KiraBridge reads it as
+    proof that Return took the line.
+    """
+    print(t("repl.working"), flush=True)
+    try:
+        message = asyncio.run(coordinator.addressed(text, **runtime.options))
+    except (KirosError, KeyboardInterrupt):
+        message = None
+    outcome: dict = {}
+    try:
+        asyncio.run(_send(session, text, runtime, outcome))
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        outcome = {"error": "cancelled"}
+        print("\n" + t("send.cancelled", task="kirabridge tasks --state running"), file=sys.stderr)
+    if message is None:
+        return
+    reply = outcome.get("text") or t("reply.failed", code=outcome.get("error", "unknown"))
+    try:
+        sent = asyncio.run(coordinator.answer(message, reply, **runtime.options))
+    except (KirosError, KeyboardInterrupt):
+        sent = {"error": {"code": "unsent"}}
+    sender = visible(str(message.get("sender", "?")))[:80]
+    if sent.get("error"):
+        code = (sent.get("error") or {}).get("code", "unknown")
+        print(t("reply.unsent", sender=sender, code=visible(str(code))[:80]), file=sys.stderr)
+    else:
+        print(t("reply.sent", sender=sender))
 
 
 def _engine_or_none(runtime: Runtime) -> coordinator.Engine | None:
@@ -236,7 +276,7 @@ def _repl(session: Session, runtime: Runtime) -> int:
         elif command.startswith("/"):
             print(t("repl.unknown"), file=sys.stderr)
         else:
-            _run_request(session, line, runtime)
+            _receive_turn(session, line, runtime)
 
 
 def _pre_language(args: list[str]) -> str | None:
@@ -272,7 +312,8 @@ def _run(parsed: argparse.Namespace, config: Config) -> int:
         return 2
     tools = config.tools if parsed.tools is None else parsed.tools
     session = Session(model=model, tools=tools)
-    runtime = Runtime({"principal": parsed.principal, "config_path": parsed.bridge_config})
+    principal = parsed.principal or coordinator.default_principal(parsed.bridge_config)
+    runtime = Runtime({"principal": principal, "config_path": parsed.bridge_config})
     if parsed.prompt:
         outcome = _run_request(session, " ".join(parsed.prompt), runtime)
         return 130 if outcome is None else (0 if outcome else 2)

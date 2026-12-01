@@ -19,7 +19,7 @@ SUBCOMMANDS = ("team", "mcp")
 
 
 def _bridge_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--principal", default="local", help=t("coord.help.principal"))
+    parser.add_argument("--principal", default=None, help=t("coord.help.principal"))
     parser.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
 
 
@@ -61,7 +61,8 @@ def run(name: str, argv: list[str]) -> int:
 
 
 async def _coordinate(name: str, args: argparse.Namespace) -> int:
-    options = {"principal": args.principal, "config_path": args.bridge_config}
+    principal = args.principal or coordinator.default_principal(args.bridge_config)
+    options = {"principal": principal, "config_path": args.bridge_config}
     if name == "mcp" and args.action == "tools":
         print("\n".join(await coordinator.list_tools(**options)))
         return 0
