@@ -24,15 +24,29 @@
 
 <!-- AUTO-DOWNLOADS:START -->
 <p align="center">
-  <a href="https://github.com/landjunge/KirOS/archive/refs/heads/main.zip" title="KirOS-main.zip herunterladen / download"><img src="assets/readme/download-source.svg" alt="Download Quellcode / Source ZIP · 0.1.0" width="190" height="52"></a>
+  <a href="https://github.com/landjunge/KirOS/archive/refs/heads/main.zip" title="KirOS-main.zip herunterladen / download"><img src="assets/readme/download-source.svg" alt="Download Quellcode / Source ZIP · main" width="190" height="52"></a>
 </p>
 <!-- AUTO-DOWNLOADS:END -->
 
-KirOS ist eine Agenten-CLI fürs Terminal mit eigenem Quellcode-Repository. KiraBridge-Entwicklungspakete enthalten bereits die KirOS-CLI. Die gebündelte CLI wurde lokal auf macOS Intel geprüft. KirOS ist hier als Quellcode verfügbar. Ein eigener öffentlicher Installer steht noch aus. [KiraBridge-Paketierung im Quellcode](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
+## Nutzen
 
-> KirOS ist der Terminal-Chat der Werkzeugfamilie. Jeder Zug geht an einen KiraBridge-Agenten; KiraBridge bringt die Agenten, ihre Schlüssel, Modelle, Werkzeuge und Freigaben mit und fragt vor jedem Lauf TollGate. KirOS hat keinen eigenen Anbieterzugang, Schlüssel oder eigenes Budget.
+KirOS ist der Terminal-Chat der Werkzeugfamilie. Sende eine einzelne Frage oder starte ein Gespräch mit einem KiraBridge-Agenten. Über dieselbe Verbindung erreichst du deinen Teamkanal und freigegebene MCP-Werkzeuge.
 
-## Nutzung
+## Funktionen
+
+| Stand | Was du nutzen kannst |
+| --- | --- |
+| Im Quellcode verfügbar | Einzelne Fragen und interaktiver Chat, Agentenwahl, gemeldete Sitzungskosten und Ausgabe auf Deutsch oder Englisch. |
+| Setzt KiraBridge voraus | Jede Anfrage läuft über den lokalen KiraBridge-Dienst. Er stellt Agenten, Modelle, Werkzeuge und Freigaben bereit und fragt vor dem Start TollGate ab. |
+| Mit einem früheren Entwicklungspaket geprüft | Der gebündelte KirOS-Stand `3078399` lief auf macOS Intel. Die aktuelle Bündelung folgt dem in KiraBridge hinterlegten KirOS-Quellstand. |
+
+## Downloads
+
+Nutze das Quellcode-ZIP oben. Ein eigener öffentlicher KirOS-Installer steht noch aus. [KiraBridge-Paketierung im Quellcode](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
+
+## Installation
+
+Installiere Python ab 3.11 und uv. Öffne den entpackten Quellcode-Ordner und installiere die Abhängigkeiten aus der Lockdatei. Chat, Team-Befehle und MCP-Werkzeuge brauchen eine angemeldete Verbindung zum lokalen KiraBridge-Dienst.
 
 ```sh
 uv sync --locked
@@ -50,6 +64,8 @@ Jeder Prompt wird ein Auftrag `agent.execute` für den gewählten Agenten (Stand
 Die REPL unterstützt `/agent [NAME]`, `/cost`, `/new`, `/send`, `/inbox`, `/help` und `/quit`. Der Gesprächskontext (die letzten 8 Züge) geht mit jedem Prompt mit; ein Agentenwechsel löscht ihn. KirOS schreibt keine Dateien.
 
 `kiros team send/inbox`, `/send`, `/inbox`, `kiros agents` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `local`; `--bridge-config`).
+
+## Dokumentation
 
 Die Ausgabesprache ist standardmäßig Deutsch; `--lang en` oder `language = "en"` in der Konfiguration schaltet auf Englisch. Die optionale, nur gelesene Konfiguration `~/.config/kiros/config.toml` (Ort überschreibbar mit `KIROS_CONFIG_HOME` oder `XDG_CONFIG_HOME`) kennt `agent` und `language`; Kommandozeilenoptionen haben Vorrang, unbekannte Schlüssel oder ungültige Werte enden mit Status 2, und eine für Gruppe oder Andere lesbare Datei löst eine Warnung aus.
 
