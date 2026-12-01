@@ -14,13 +14,14 @@ from pathlib import Path
 from kiros.errors import KirosError
 from kiros.i18n import LANGUAGES, t
 
-# Same pattern KiraBridge accepts for agent names.
-AGENT_NAME = re.compile(r"[a-z][a-z0-9_-]{0,40}")
+# Same pattern KiraBridge accepts for a per-request model.
+MODEL_ID = re.compile(r"[a-z0-9][a-z0-9._/:-]{0,127}")
 
 
 @dataclass(frozen=True)
 class Config:
-    agent: str | None = None
+    model: str | None = None
+    tools: bool = False
     language: str | None = None
 
 
@@ -57,10 +58,14 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         if key not in Config.__dataclass_fields__:
             raise KirosError("cfg.unknown_key", path=path, key=str(key)[:40])
     values: dict[str, object] = {}
-    if "agent" in data:
-        if not isinstance(data["agent"], str) or not AGENT_NAME.fullmatch(data["agent"]):
-            raise bad("agent")
-        values["agent"] = data["agent"]
+    if "model" in data:
+        if not isinstance(data["model"], str) or not MODEL_ID.fullmatch(data["model"]):
+            raise bad("model")
+        values["model"] = data["model"]
+    if "tools" in data:
+        if not isinstance(data["tools"], bool):
+            raise bad("tools")
+        values["tools"] = data["tools"]
     if "language" in data:
         if data["language"] not in LANGUAGES:
             raise bad("language")

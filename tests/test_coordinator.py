@@ -213,25 +213,64 @@ async def test_ask_gives_up_waiting_but_never_resends(daemon, monkeypatch):
     assert [tool for tool, _ in FakePool.calls].count("task_request") == 1
 
 
-async def test_agents_reads_permission_from_the_inventory(daemon):
-    FakePool.reply = {
+def _inventory(**extra):
+    return {
         "agents": [
             {
-                "id": "openrouter",
-                "kind": "openrouter_api",
+                "id": "qwen",
+                "kind": "qwen_acp",
                 "visible_handoff": {"permission": {"authorized": True}},
             },
             {
-                "id": "grok",
-                "kind": "grok_acp",
-                "visible_handoff": {"permission": {"authorized": False}},
+                "id": "openrouter",
+                "kind": "openrouter_api",
+                "configured_model": "particle-ai/particle-1:free",
+                "selectable_models": [
+                    {"id": "particle-ai/particle-1:free", "paid": False, "tools": True},
+                    {"id": "nvidia/x:free", "paid": False, "tools": False},
+                ],
+                "tool_operations": ["file.read", "file.list"],
+                "visible_handoff": {"permission": {"authorized": True}},
+                **extra,
             },
-            {"id": "x\x1b", "kind": "k"},
             "junk",
         ]
     }
-    assert await coordinator.agents() == [
-        ("openrouter", "openrouter_api", True),
-        ("grok", "grok_acp", False),
-        ("x\\u001b", "k", False),
-    ]
+
+
+async def test_engine_is_the_permitted_openrouter_agent_with_its_choices(daemon):
+    FakePool.reply = _inventory()
+    engine = await coordinator.engine()
+    assert engine.agent == "openrouter"
+    assert engine.configured_model == "particle-ai/particle-1:free"
+    assert [m.id for m in engine.models] == ["particle-ai/particle-1:free", "nvidia/x:free"]
+    assert engine.model("nvidia/x:free").tools is False
+    assert engine.tool_operations == ("file.read", "file.list")
+
+
+async def test_engine_missing_denied_or_too_old(daemon):
+    FakePool.reply = _inventory(visible_handoff={"permission": {"authorized": False}})
+    with pytest.raises(KirosError) as exc:
+        await coordinator.engine()
+    assert exc.value.key == "engine.missing"
+    inventory = _inventory()
+    del inventory["agents"][1]["selectable_models"]
+    FakePool.reply = inventory
+    with pytest.raises(KirosError) as exc:
+        await coordinator.engine()
+    assert exc.value.key == "engine.old"
+
+
+def test_turn_request_carries_model_and_tool_scope():
+    plain = coordinator.turn_request("openrouter", "p", cwd="/w", timeout=5)["request"]
+    assert "model" not in plain["arguments"] and "mcp_operations" not in plain["arguments"]
+    reads = coordinator.turn_request(
+        "openrouter", "p", cwd="/w", timeout=5, model="m:free", tools=("file.read", "file.list")
+    )["request"]["arguments"]
+    assert reads["model"] == "m:free"
+    assert reads["mcp_operations"] == ["file.read", "file.list"]
+    assert reads["local_tools"] is False
+    writes = coordinator.turn_request(
+        "openrouter", "p", cwd="/w", timeout=5, tools=("file.read", "file.write")
+    )["request"]["arguments"]
+    assert writes["local_tools"] is True

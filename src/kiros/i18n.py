@@ -7,10 +7,24 @@ _language = "de"
 
 _CATALOG: dict[str, dict[str, str]] = {
     "de": {
-        "agents.denied": " (nicht freigegeben)",
-        "agents.none": "KiraBridge meldet keine Agenten.",
-        "agents.unknown": "Agent {agent} ist in KiraBridge nicht freigegeben; kiros agents "
-        "listet die verfügbaren.",
+        "engine.missing": "KiraBridge stellt KirOS keinen freigegebenen OpenRouter-Agenten bereit.",
+        "engine.old": "Diese KiraBridge-Version nennt noch keine wählbaren Modelle; "
+        "bitte aktualisieren.",
+        "footer.tool_calls": "Werkzeuge: {calls}",
+        "help.model": "Modell aus der geprüften KiraBridge-Liste (/model zeigt sie)",
+        "help.tools": "Dateiwerkzeuge von KiraBridge einschalten (Lesen, Schreiben nach Freigabe)",
+        "model.free": "kostenlos",
+        "model.paid": "kostenpflichtig",
+        "model.tools": "Werkzeuge",
+        "model.unknown": "Modell {model} steht nicht auf der KiraBridge-Liste; /model zeigt sie.",
+        "repl.model": "Modell: {model}",
+        "repl.tools_off": "Werkzeuge aus.",
+        "repl.tools_on": "Werkzeuge an.",
+        "repl.tools_usage": "Verwendung: /tools [on|off]",
+        "tools.model": "Modell {model} kann keine Werkzeuge nutzen; wähle mit /model eines "
+        "mit Werkzeugen.",
+        "tools.cwd": "Werkzeuge nicht in {path}: wechsle in einen Projektordner.",
+        "tools.unavailable": "Der KiraBridge-Agent {agent} hat keine Dateiwerkzeuge freigegeben.",
         "cfg.bad_value": "Konfiguration {path}: ungültiger Wert für '{key}'.",
         "cfg.parse": "Konfiguration {path} ist kein gültiges TOML.",
         "cfg.perms": "Warnung: {path} ist für Gruppe/Andere lesbar; empfohlen ist chmod 600.",
@@ -29,19 +43,17 @@ _CATALOG: dict[str, dict[str, str]] = {
         "footer.tokens": "Prompt {prompt} + Antwort {completion} Tokens",
         "footer.tokens_unknown": "Tokens unbekannt",
         "footer.tollgate": "TollGate: {decision}",
-        "help.agent": "KiraBridge-Agent für diese Sitzung (Standard: openrouter)",
-        "help.description": "Terminal-Chat mit den Agenten von KiraBridge",
+        "help.description": "KirOS, die vierte CLI der KiraBridge-Familie",
         "help.lang": "Sprache der Ausgaben (de oder en)",
         "help.prompt": "Einzelner Prompt; ohne Prompt startet die Sitzung",
-        "help.subcommands": "Weitere Befehle: agents, team, mcp (jeweils --help).",
+        "help.subcommands": "Weitere Befehle: team, mcp (jeweils --help).",
         "mcp.arguments": "Die Argumente müssen ein JSON-Objekt sein.",
         "mcp.description": "MCP-Werkzeuge des lokalen KiraBridge-Dienstes nutzen",
         "mcp.help.call": "Ein Werkzeug mit JSON-Argumenten aufrufen",
         "mcp.help.tools": "Freigegebene Werkzeuge auflisten",
-        "repl.agent": "Agent: {agent}",
         "repl.help": "Befehle:\n"
-        "  /agent [NAME]  Agent anzeigen oder wechseln (kiros agents listet "
-        "sie)\n"
+        "  /model [ID]    Modelle anzeigen oder wechseln\n"
+        "  /tools [on|off]  Dateiwerkzeuge von KiraBridge\n"
         "  /cost          Tokens und gemeldete Kosten dieser Sitzung\n"
         "  /new           Gesprächskontext löschen\n"
         "  /send TEAM EMPFÄNGER TEXT  Nachricht im KiraBridge-Teamkanal\n"
@@ -64,10 +76,22 @@ _CATALOG: dict[str, dict[str, str]] = {
         "team.help.send": "Nachricht an ein Teammitglied oder 'coordinator' senden",
     },
     "en": {
-        "agents.denied": " (not permitted)",
-        "agents.none": "KiraBridge reports no agents.",
-        "agents.unknown": "Agent {agent} is not permitted in KiraBridge; kiros agents lists "
-        "the available ones.",
+        "engine.missing": "KiraBridge provides no permitted OpenRouter agent for KirOS.",
+        "engine.old": "This KiraBridge version lists no selectable models yet; please update.",
+        "footer.tool_calls": "tools: {calls}",
+        "help.model": "Model from KiraBridge's reviewed list (/model shows it)",
+        "help.tools": "Switch on KiraBridge's file tools (read; writes after approval)",
+        "model.free": "free",
+        "model.paid": "paid",
+        "model.tools": "tools",
+        "model.unknown": "Model {model} is not on the KiraBridge list; /model shows it.",
+        "repl.model": "Model: {model}",
+        "repl.tools_off": "Tools off.",
+        "repl.tools_on": "Tools on.",
+        "repl.tools_usage": "Usage: /tools [on|off]",
+        "tools.model": "Model {model} cannot use tools; pick one with tools via /model.",
+        "tools.cwd": "No tools in {path}: change to a project directory.",
+        "tools.unavailable": "The KiraBridge agent {agent} has no file tools enabled.",
         "cfg.bad_value": "Config {path}: invalid value for '{key}'.",
         "cfg.parse": "Config {path} is not valid TOML.",
         "cfg.perms": "Warning: {path} is readable by group/others; chmod 600 is recommended.",
@@ -86,18 +110,17 @@ _CATALOG: dict[str, dict[str, str]] = {
         "footer.tokens": "prompt {prompt} + answer {completion} tokens",
         "footer.tokens_unknown": "tokens unknown",
         "footer.tollgate": "TollGate: {decision}",
-        "help.agent": "KiraBridge agent for this session (default: openrouter)",
-        "help.description": "Terminal chat with the KiraBridge agents",
+        "help.description": "KirOS, the fourth CLI of the KiraBridge family",
         "help.lang": "Output language (de or en)",
         "help.prompt": "Single prompt; without one the session starts",
-        "help.subcommands": "More commands: agents, team, mcp (each with --help).",
+        "help.subcommands": "More commands: team, mcp (each with --help).",
         "mcp.arguments": "The arguments must be a JSON object.",
         "mcp.description": "Use the MCP tools of the local KiraBridge service",
         "mcp.help.call": "Call one tool with JSON arguments",
         "mcp.help.tools": "List the granted tools",
-        "repl.agent": "Agent: {agent}",
         "repl.help": "Commands:\n"
-        "  /agent [NAME]  show or switch the agent (kiros agents lists them)\n"
+        "  /model [ID]    list or switch the model\n"
+        "  /tools [on|off]  KiraBridge's file tools\n"
         "  /cost          tokens and reported cost of this session\n"
         "  /new           clear the conversation context\n"
         "  /send TEAM RECIPIENT TEXT  message in the KiraBridge team channel\n"
