@@ -198,17 +198,32 @@ async def codex_team_once(
             with _reserve_codex_ledger(ledger_path):
                 ledger = Ledger(ledger_path)
                 try:
-                    record = ledger.get(message_id)
-                    if record is None:
+                    if ledger.get(message_id) is None:
                         server = await AppServer.start(str(executable), cwd)
                         try:
                             host = await CodexHost.open(server, ledger, cwd, session=session)
                             await host.submit(message_id, body)
-                            record = await host.wait(message_id, timeout=300)
+                            await host.wait(message_id, timeout=300)
                         finally:
-                            await server.close()
+                            # Also on an error: an unread end never leaves a sendable answer.
+                            drained = False
+                            try:
+                                drained = await server.close()
+                            finally:
+                                if not drained and ledger.get(message_id) is not None:
+                                    ledger.update(
+                                        message_id,
+                                        state="unknown",
+                                        reason="reader_incomplete",
+                                        answer=None,
+                                    )
+                    # Closing the own process still processes its last events, and a late
+                    # contradiction withdraws the answer: judge the stored state after
+                    # the close, never the record read before it.
+                    record = ledger.get(message_id)
                     if (
-                        record["session"] != session
+                        record is None
+                        or record["session"] != session
                         or record["body_sha256"] != hashlib.sha256(body.encode("utf-8")).hexdigest()
                         or record["state"] != "completed"
                         or not isinstance(record["answer"], str)

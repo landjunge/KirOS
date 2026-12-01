@@ -15,11 +15,21 @@ from kirabridge.mcp_gateway.http import create_http_app
 from kirabridge.session_identity import ENVIRONMENT, end, issue, write_file
 from kirabridge.team_manager.models import TeamCreate, TeamMessageSend
 
-from kiros import commands, coordinator
-from kiros.codex_host import AppServer
+from kiros import codex_host, commands, coordinator
+from kiros.codex_host import AppServer, Ledger, state_path
 from kiros.errors import KirosError
 
 TEAM = "synthetic-codex"
+
+
+def stored(task_id):
+    ledger = Ledger(state_path())
+    try:
+        return ledger.get(task_id)
+    finally:
+        ledger.db.close()
+
+
 FAKE = Path(__file__).with_name("fake_codex_app_server.py")
 
 
@@ -256,3 +266,70 @@ async def test_concurrent_calls_do_not_open_a_second_host_or_change_the_winner(r
     assert openings == starts() == 1
     assert bridge.teams._message(TEAM, mid)["acknowledged"] is not None
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 2
+
+
+async def test_a_contradiction_while_closing_withdraws_the_read_answer_without_reply_or_ack(
+    route, monkeypatch
+):
+    bridge, session, send, run, starts = route
+    target, file = session("kiros")
+    sender, _ = session("local")
+    monkeypatch.setenv(ENVIRONMENT, str(file))
+    mid = send(target, sender)
+    for _ in range(2):  # a second call must neither answer nor start another turn
+        with pytest.raises(KirosError) as error:
+            await run(mid, mode="conflict-on-close")
+        assert error.value.key == "codex.team_unconfirmed"
+    record = stored(mid)
+    assert record["state"] == "unknown" and record["answer"] is None
+    assert record["reason"] == "turn_evidence_conflict"
+    assert starts() == 1
+    assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
+    assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
+
+
+async def test_an_unfinished_reader_after_the_child_ended_keeps_the_task_unknown(
+    route, monkeypatch
+):
+    bridge, session, send, run, starts = route
+    target, file = session("kiros")
+    sender, _ = session("local")
+    monkeypatch.setenv(ENVIRONMENT, str(file))
+    monkeypatch.setattr(codex_host, "PROCESS_END_TIMEOUT", 0.3)
+    monkeypatch.setattr(codex_host, "READER_DRAIN_TIMEOUT", 0.3)
+    mid = send(target, sender)
+    for _ in range(2):  # a repeat neither answers nor starts a second turn
+        with pytest.raises(KirosError) as error:
+            await run(mid, mode="hold-stdout")
+        assert error.value.key == "codex.team_unconfirmed"
+    record = stored(mid)
+    assert record["state"] == "unknown" and record["answer"] is None
+    assert record["reason"] == "reader_incomplete"
+    assert starts() == 1
+    assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
+    assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
+
+
+async def test_an_error_before_the_close_still_keeps_an_unread_end_unknown(route, monkeypatch):
+    bridge, session, send, run, starts = route
+    target, file = session("kiros")
+    sender, _ = session("local")
+    monkeypatch.setenv(ENVIRONMENT, str(file))
+    monkeypatch.setattr(codex_host, "PROCESS_END_TIMEOUT", 0.3)
+    monkeypatch.setattr(codex_host, "READER_DRAIN_TIMEOUT", 0.3)
+
+    async def broken_wait(self, task_id, timeout):
+        raise RuntimeError("synthetic failure after the turn was started")
+
+    monkeypatch.setattr(codex_host.CodexHost, "wait", broken_wait)
+    mid = send(target, sender)
+    for _ in range(2):
+        with pytest.raises(KirosError) as error:
+            await run(mid, mode="hold-stdout")
+        assert error.value.key == "codex.team_unconfirmed"
+    record = stored(mid)
+    assert record["state"] == "unknown" and record["answer"] is None
+    assert record["reason"] == "reader_incomplete"
+    assert starts() == 1
+    assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
+    assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1

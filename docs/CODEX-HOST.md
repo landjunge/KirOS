@@ -20,6 +20,8 @@ Grundlage: Big Plan #65, #69 und #70, KirOS Arbeiten #9 sowie der Auftrag des Ko
 | Belege fehlen, sind mehrdeutig oder unvollständig | `unknown`. Bei unklarem Turn-Ende bleibt der Faden für neue Aufträge gesperrt |
 | Ein anderer Auftrag läuft im Faden | Ablehnung `codex.busy`, nichts gesendet, kein Eintrag |
 | Codex hängt fremde Eingaben in einen laufenden Lauf | beide Aufträge `unknown` (`merged_into_turn`/`turn_shared`) |
+| Nach dem gemeldeten Ende kommen widersprechende Belege | `unknown` (`turn_evidence_conflict`), die Antwort wird zurückgezogen, der Faden bleibt gesperrt |
+| Schreiben oder `drain` von `turn/start` schlägt fehl | KirOS beendet den eigenen Kindprozess. Der Auftrag bleibt `unknown`, dieselbe Kennung wird nicht erneut gesendet |
 
 Codex hängt ein `turn/start`, das während eines laufenden Laufs kommt, an diesen Lauf an. Deshalb läuft je Faden immer nur ein Lauf.
 
@@ -46,4 +48,9 @@ bleibt die Auftragskennung im Auftragsbuch. Bei einer bestätigten Antwort sende
 KirOS sie über den Teamkanal als Antwort auf diese ID und quittiert danach den
 Auftrag. Ein weiterer Aufruf muss warten, solange derselbe lokale Host-Ledger
 für einen Codex-Lauf belegt ist. Bei unklarem Ausgang bleiben nur derselbe Auftrag und dieselbe
-Antwortkennung zur gezielten Prüfung. Der Befehl startet keinen Hintergrundempfänger.
+Antwortkennung zur gezielten Prüfung. Das Schließen des eigenen Codex-Prozesses verarbeitet noch
+letzte Ereignisse. Deshalb entscheidet der gespeicherte Stand nach dem Schließen: Zieht ein spätes,
+widersprechendes Ereignis die Antwort zurück, sendet KirOS weder Antwort noch Quittung, der Auftrag
+bleibt `unknown` und ein erneuter Aufruf startet keinen zweiten Lauf. Läuft die Ausgabe des beendeten Kindprozesses nicht vollständig aus (Zeitgrenze beim Schließen), gilt das
+Lesen als unvollständig: Der Auftrag bleibt dauerhaft `unknown` (`reader_incomplete`), ohne Antwort und Quittung, auch wenn vorher
+ein Fehler auftrat. Der Befehl startet keinen Hintergrundempfänger.
