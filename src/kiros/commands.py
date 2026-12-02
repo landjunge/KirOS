@@ -35,6 +35,7 @@ def _parser(name: str) -> argparse.ArgumentParser:
         send.add_argument("text", nargs="+")
         send.add_argument("--kind", default="note", choices=coordinator.MESSAGE_KINDS)
         send.add_argument("--reply-to", default=None)
+        send.add_argument("--to-session", metavar="SESSION", help=t("team.help.to_session"))
         _bridge_options(send)
         inbox = actions.add_parser("inbox", help=t("team.help.inbox"))
         inbox.add_argument("team_id", nargs="?")
@@ -108,6 +109,7 @@ async def _coordinate(name: str, args: argparse.Namespace) -> int:
             " ".join(args.text),
             kind=args.kind,
             reply_to=args.reply_to,
+            recipient_session=args.to_session,
             **options,
         )
     else:

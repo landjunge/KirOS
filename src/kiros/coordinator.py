@@ -566,7 +566,13 @@ async def list_tools(
 
 
 def send_arguments(
-    team_id: str, recipient: str, body: str, *, kind: str = "note", reply_to: str | None = None
+    team_id: str,
+    recipient: str,
+    body: str,
+    *,
+    kind: str = "note",
+    reply_to: str | None = None,
+    recipient_session: str | None = None,
 ) -> dict:
     if kind not in MESSAGE_KINDS:
         raise KirosError("coord.kind", kinds=", ".join(MESSAGE_KINDS))
@@ -580,6 +586,7 @@ def send_arguments(
             "kind": kind,
             "reply_to": reply_to,
             "idempotency_key": "kiros-" + uuid.uuid4().hex,
+            **({"recipient_session": recipient_session} if recipient_session is not None else {}),
         }
     }
 
@@ -587,7 +594,15 @@ def send_arguments(
 async def send(team_id: str, recipient: str, body: str, **options) -> dict:
     kind = options.pop("kind", "note")
     reply_to = options.pop("reply_to", None)
-    arguments = send_arguments(team_id, recipient, body, kind=kind, reply_to=reply_to)
+    recipient_session = options.pop("recipient_session", None)
+    arguments = send_arguments(
+        team_id,
+        recipient,
+        body,
+        kind=kind,
+        reply_to=reply_to,
+        recipient_session=recipient_session,
+    )
     return await call("team_message_send", arguments, **options)
 
 
@@ -606,9 +621,14 @@ def format_messages(result: dict) -> list[str]:
         if not isinstance(item, dict):
             continue
         body = " ".join(str(item.get("body") or "").split())
-        sender = item.get("sender", item.get("from", "?"))
-        recipient = item.get("recipient", item.get("to", "?"))
-        lines.append(f"[{item.get('kind', '?')}] {sender} -> {recipient}: {visible(body)}")
+        sender = item.get("sender_session") or item.get("from_session")
+        recipient = item.get("recipient_session") or item.get("to_session")
+        sender = sender or item.get("sender", item.get("from", "?"))
+        recipient = recipient or item.get("recipient", item.get("to", "?"))
+        lines.append(
+            f"[{item.get('kind', '?')}] {visible(str(sender))} -> {visible(str(recipient))}: "
+            f"{visible(body)}"
+        )
     return lines
 
 

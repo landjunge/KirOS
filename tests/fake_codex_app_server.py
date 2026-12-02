@@ -7,8 +7,10 @@ Modes: normal, slow (finishes 0.6 s later), lost-response (never answers turn/st
 but runs the turn), crash-mid-turn (exits before the turn finishes), no-final, late-evidence
 (contradicting evidence after the reported end), conflict-on-close (the same
 contradiction, sent only when the process is asked to end), hold-stdout (the child ends but its
-output pipe stays open, so the reader cannot finish).
-FILE counts turn/start requests across restarts.
+output pipe stays open, so the reader cannot finish), probe (what scripts/codex_host_probe.py
+needs: turns end after 0.6 s, a task text with DREI loses its turn/start answer, a task text
+with "Schreibe die Zahlen" keeps running), probe-no-final (probe without final answers).
+FILE counts turn/start requests across restarts, in total and per clientUserMessageId (by_client).
 """
 
 import json
@@ -23,6 +25,7 @@ args = sys.argv[1:]
 state_file = Path(args[args.index("--state") + 1])
 mode = args[args.index("--mode") + 1] if "--mode" in args else "normal"
 lock = threading.Lock()
+PROBE_MODES = {"probe", "probe-no-final"}
 
 
 def write(payload):
@@ -35,15 +38,17 @@ def event(method, params):
     write({"method": method, "params": params})
 
 
-def count_turn_start():
+def count_turn_start(client_id=None):
     state = json.loads(state_file.read_text()) if state_file.exists() else {"turn_starts": 0}
     state["turn_starts"] += 1
+    by_client = state.setdefault("by_client", {})
+    by_client[client_id] = by_client.get(client_id, 0) + 1
     state_file.write_text(json.dumps(state))
     return state["turn_starts"]
 
 
 def finish(thread_id, turn_id, text):
-    if mode != "no-final":
+    if mode not in {"no-final", "probe-no-final"}:
         event(
             "item/completed",
             {
@@ -115,7 +120,7 @@ for line in sys.stdin:
         threads += 1
         write({"id": identifier, "result": {"thread": {"id": f"thread-{threads}"}}})
     elif method == "turn/start":
-        number = count_turn_start()
+        number = count_turn_start(params.get("clientUserMessageId"))
         thread_id = params["threadId"]
         text = params["input"][0]["text"]
         if mode == "steer-when-busy" and active.get(thread_id):
@@ -158,16 +163,21 @@ for line in sys.stdin:
                 },
             },
         )
-        if mode != "lost-response":
+        lost = mode == "lost-response" or (mode in PROBE_MODES and "DREI" in text)
+        if not lost:
             write({"id": identifier, "result": {"turn": {"id": turn_id, "status": "inProgress"}}})
         if mode == "crash-mid-turn":
             time.sleep(0.2)
             sys.exit(3)
         if mode == "steer-when-busy":
             continue  # stays running: the busy case
-        delay = 0.6 if mode in {"slow", "lost-response"} else 0
+        delay = 0.6 if mode in {"slow", "lost-response"} | PROBE_MODES else 0
+        if mode in PROBE_MODES and "Schreibe die Zahlen" in text:
+            delay = 60  # still running when the probe kills the process
         if delay:
-            threading.Timer(delay, finish, (thread_id, turn_id, text)).start()
+            timer = threading.Timer(delay, finish, (thread_id, turn_id, text))
+            timer.daemon = True
+            timer.start()
         else:
             finish(thread_id, turn_id, text)
     elif method in {"thread/turns/list", "thread/read"}:
