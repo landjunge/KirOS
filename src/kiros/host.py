@@ -30,7 +30,9 @@ from kiros.errors import KirosError
 
 VERSION = 1
 CLIS = ("codex", "claude", "qwen", "grok", "kiros")
+# The v1 workspace is shared with the native Family surface.
 ROLES = ("coordinator", "worker")
+ROLE_PROFILE_FIELDS = ("tasks", "permissions", "tools", "communication")
 MODES = ("single", "grid", "horizontal", "vertical", "free")
 BRIDGE_TEAM_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 NAME_LIMIT = 120
@@ -266,11 +268,50 @@ def delete_team(workspace: dict, team_id: str) -> None:
         workspace["selectedTeamID"] = workspace["teams"][0]["id"] if workspace["teams"] else None
 
 
+def team_role_profiles(config_path: str | None = None) -> list[dict] | None:
+    """Read selectable profiles. Only an older facade without the export returns None."""
+    from kirabridge import kiros_api
+
+    if not hasattr(kiros_api, "team_role_profiles"):
+        return None
+    try:
+        config = kiros_api.load_bridge_config(config_path) if config_path else None
+        profiles = kiros_api.team_role_profiles(config, product="kiros")
+    except Exception:
+        raise KirosError("host.roles_unreadable") from None
+    if not isinstance(profiles, list):
+        raise KirosError("host.roles_unreadable")
+
+    selectable = []
+    seen = set()
+    for profile in profiles:
+        if (
+            not isinstance(profile, dict)
+            or not isinstance(profile.get("id"), str)
+            or profile.get("scope") not in ("team", "global")
+            or type(profile.get("team_selectable")) is not bool
+            or any(field not in profile for field in ROLE_PROFILE_FIELDS)
+        ):
+            raise KirosError("host.roles_unreadable")
+        role = profile["id"]
+        if profile["scope"] != "team" or not profile["team_selectable"] or role not in ROLES:
+            continue
+        if role in seen:
+            raise KirosError("host.roles_unreadable")
+        seen.add(role)
+        keys = ("id", "scope", "team_selectable", *ROLE_PROFILE_FIELDS, "product")
+        selectable.append({key: profile[key] for key in keys if key in profile})
+    return selectable
+
+
 def add_member(team: dict, cli: str, *, model=None, role="worker", name="") -> dict:
     if cli not in CLIS:
         raise KirosError("host.cli")
     if role not in ROLES:
         raise KirosError("host.role")
+    profiles = team_role_profiles()
+    if profiles is not None and not any(profile["id"] == role for profile in profiles):
+        raise KirosError("host.role_unselectable")
     if role == "coordinator" and any(m["role"] == "coordinator" for m in team["members"]):
         raise KirosError("host.coordinators")
     member = {"id": new_id(), "name": name, "cli": cli, "model": model, "role": role}
