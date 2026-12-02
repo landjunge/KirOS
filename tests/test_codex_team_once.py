@@ -170,6 +170,7 @@ async def test_exact_team_reply_precedes_ack_and_recovers_without_second_turn(
     assert error.value.key == "codex.team_unconfirmed"
     assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
     assert starts() == 1
+    assert stored(mid)["evidence"]["reader_drained"] is True
     assert await run(mid) == 0
     assert json.loads(capsys.readouterr().out) == {
         "message_id": mid,
@@ -331,5 +332,32 @@ async def test_an_error_before_the_close_still_keeps_an_unread_end_unknown(route
     assert record["state"] == "unknown" and record["answer"] is None
     assert record["reason"] == "reader_incomplete"
     assert starts() == 1
+    assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
+    assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
+
+
+async def test_restart_refuses_completed_record_without_durable_reader_proof(route, monkeypatch):
+    bridge, session, send, run, starts = route
+    target, file = session("kiros")
+    sender, _ = session("local")
+    monkeypatch.setenv(ENVIRONMENT, str(file))
+    mid = send(target, sender)
+    ledger = Ledger(state_path())
+    try:
+        assert ledger.claim(
+            mid, target, "synthetic-thread", "ended-process", "Synthetic isolated question"
+        )
+        ledger.update(mid, state="completed", answer="An unsealed answer")
+    finally:
+        ledger.db.close()
+
+    for _ in range(2):
+        with pytest.raises(KirosError) as error:
+            await run(mid)
+        assert error.value.key == "codex.team_unconfirmed"
+    record = stored(mid)
+    assert record["state"] == "unknown" and record["answer"] is None
+    assert record["reason"] == "reader_incomplete"
+    assert starts() == 0
     assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1

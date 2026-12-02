@@ -54,3 +54,7 @@ widersprechendes Ereignis die Antwort zurück, sendet KirOS weder Antwort noch Q
 bleibt `unknown` und ein erneuter Aufruf startet keinen zweiten Lauf. Läuft die Ausgabe des beendeten Kindprozesses nicht vollständig aus (Zeitgrenze beim Schließen), gilt das
 Lesen als unvollständig: Der Auftrag bleibt dauerhaft `unknown` (`reader_incomplete`), ohne Antwort und Quittung, auch wenn vorher
 ein Fehler auftrat. Der Befehl startet keinen Hintergrundempfänger.
+
+Der Team-Pilot speichert den Lesebeleg nach erfolgreichem Schließen und erneuter
+Prüfung des Auftrags. Fehlt dieser Beleg nach einem Neustart, bleibt der Auftrag
+`unknown`, auch wenn schon eine vorläufige Antwort gespeichert war.

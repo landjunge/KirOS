@@ -198,6 +198,7 @@ async def codex_team_once(
             with _reserve_codex_ledger(ledger_path):
                 ledger = Ledger(ledger_path)
                 try:
+                    drained = False
                     if ledger.get(message_id) is None:
                         server = await AppServer.start(str(executable), cwd)
                         try:
@@ -206,7 +207,6 @@ async def codex_team_once(
                             await host.wait(message_id, timeout=300)
                         finally:
                             # Also on an error: an unread end never leaves a sendable answer.
-                            drained = False
                             try:
                                 drained = await server.close()
                             finally:
@@ -229,6 +229,16 @@ async def codex_team_once(
                         or not isinstance(record["answer"], str)
                         or not record["answer"].strip()
                     ):
+                        raise KirosError("codex.team_unconfirmed")
+                    if drained:
+                        # Commit the positive close only after checking the final row.
+                        record = ledger.update(
+                            message_id, evidence={**record["evidence"], "reader_drained": True}
+                        )
+                    elif record["evidence"].get("reader_drained") is not True:
+                        ledger.update(
+                            message_id, state="unknown", reason="reader_incomplete", answer=None
+                        )
                         raise KirosError("codex.team_unconfirmed")
                 finally:
                     ledger.db.close()
