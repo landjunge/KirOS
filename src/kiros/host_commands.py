@@ -106,6 +106,17 @@ def _parser() -> argparse.ArgumentParser:
         if action == "resize":
             sub.add_argument("--rows", type=int, required=True)
             sub.add_argument("--cols", type=int, required=True)
+    register = session.add_parser("register", help=t("host.session.register"))
+    register.add_argument("--id", required=True)
+    register.add_argument("--cli", required=True, choices=host.CLIS)
+    register.add_argument("--team", required=True)
+    register.add_argument("--member", required=True)
+    register.add_argument("--owner", default="swift", choices=host_session.OWNERS)
+    register.add_argument("--pid", type=int, default=None)
+    register.add_argument("--generation", default=None)
+    register.add_argument("--bridge-session", default=None)
+    unregister = session.add_parser("unregister", help=t("host.session.unregister"))
+    unregister.add_argument("session")
     return parser
 
 
@@ -143,7 +154,11 @@ def _print(payload: dict | list, as_json: bool) -> None:
 def _prepare(
     team: dict, member: dict, workdir: str | None
 ) -> tuple[list[str], str, dict, str | None]:
-    """Resolve the launch command. Overridden in tests; real use goes via KiraBridge."""
+    """Resolve the launch command. Overridden in tests; real use goes via KiraBridge.
+
+    The gateway issues the canonical session identity and records it in the shared
+    host registry (owner ``python`` here); the supervisor then reports its pid.
+    """
     import asyncio
     from uuid import UUID
 
@@ -160,6 +175,8 @@ def _prepare(
             bundled,
             config,
             team_id=team.get("bridgeTeamID"),
+            member_id=member["id"],
+            owner="python",
         )
     )
     command = [prepared["executable"], *prepared["arguments"]]
@@ -189,34 +206,57 @@ def _start_session(args) -> dict:
     with host.edit() as workspace:
         team = _team(workspace, args.team)
         member = _member(team, args.member)
+    # One session per team member: adopt a live session whichever holder owns it,
+    # instead of starting a second process under a second identity.
+    existing = host_session.find_active(host_session.read_registry(), team["id"], member["id"])
+    if existing is not None:
+        return existing
     if args.command:
         command = shlex.split(args.command)
         cwd = args.workdir or str(Path.cwd())
         env = dict(os.environ)
-        bridge_session = None
+        with host_session._registry_lock():
+            records = host_session.read_registry()
+            session_id = host_session.next_session_id(records, team["id"], member["cli"])
+            record = {
+                "id": session_id,
+                "cli": member["cli"],
+                "team_id": team["id"],
+                "member_id": member["id"],
+                "owner": "python",
+                "bridge_session": None,
+                "state": "starting",
+                "pid": None,
+                "generation": None,
+                "detached": False,
+                "started": time.time(),
+                "ended": None,
+                "command": command,
+            }
+            records.append(record)
+            host_session.write_registry(records)
     else:
         command, cwd, env, bridge_session = _prepare(team, member, args.workdir)
+        if not bridge_session:
+            raise KirosError("host.identity")
+        session_id = bridge_session
+        record = next((r for r in host_session.read_registry() if r.get("id") == session_id), None)
+        if record is None:
+            record = {
+                "id": session_id,
+                "cli": member["cli"],
+                "team_id": team["id"],
+                "member_id": member["id"],
+                "owner": "python",
+                "bridge_session": bridge_session,
+                "state": "starting",
+                "pid": None,
+                "generation": None,
+            }
+            host_session.register_external(record)
+        record = {**record, "command": command}
     if not Path(cwd).is_dir():
         raise KirosError("host.workdir", path=cwd)
-    with host_session._registry_lock():
-        records = host_session.read_registry()
-        session_id = host_session.next_session_id(records, team["id"], member["cli"])
-        record = {
-            "id": session_id,
-            "cli": member["cli"],
-            "team_id": team["id"],
-            "member_id": member["id"],
-            "bridge_session": bridge_session,
-            "state": "starting",
-            "pid": None,
-            "generation": None,
-            "detached": False,
-            "started": time.time(),
-            "ended": None,
-            "command": command,
-        }
-        records.append(record)
-        host_session.write_registry(records)
     _spawn_supervisor(record, command, cwd, env)
     deadline = time.monotonic() + SUPERVISOR_START_TIMEOUT
     while time.monotonic() < deadline:
@@ -360,11 +400,33 @@ def _session(args) -> int:
         else:
             for record in records:
                 print(
-                    f"{record['id']}  {record['state']}  pid={record.get('pid')}  "
-                    f"detached={record.get('detached')}"
+                    f"{record['id']}  {record['state']}  owner={record.get('owner', 'python')}  "
+                    f"pid={record.get('pid')}  detached={record.get('detached')}"
                 )
             if not records:
                 print(t("host.session.empty"))
+        return 0
+    if action == "register":
+        with host.edit() as workspace:
+            team = _team(workspace, args.team)
+            member = _member(team, args.member)
+        record = host_session.register_external(
+            {
+                "id": args.id,
+                "cli": args.cli,
+                "team_id": team["id"],
+                "member_id": member["id"],
+                "owner": args.owner,
+                "pid": args.pid,
+                "generation": args.generation,
+                "bridge_session": args.bridge_session or args.id,
+            }
+        )
+        _print(record, True)
+        return 0
+    if action == "unregister":
+        removed = host_session.unregister(args.session)
+        _print({"id": args.session, "unregistered": removed}, True)
         return 0
     request = {"action": action}
     if action == "read":

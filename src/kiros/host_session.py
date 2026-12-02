@@ -129,10 +129,88 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+OWNERS = ("python", "swift")
+
+
+def register_external(record: dict, env=None) -> dict:
+    """Record a session owned by another holder (the native surface) under its
+    canonical identity. One record per id; a repeat call refreshes it in place.
+    The owner keeps the PTY; this registry only shares the identity."""
+    if record.get("owner") not in OWNERS:
+        raise KirosError("host.owner")
+    if not isinstance(record.get("id"), str) or not record["id"]:
+        raise KirosError("host.session_invalid")
+    entry = {
+        "id": record["id"],
+        "cli": record.get("cli"),
+        "team_id": record.get("team_id"),
+        "member_id": record.get("member_id"),
+        "owner": record["owner"],
+        "bridge_session": record.get("bridge_session") or record["id"],
+        "pid": record.get("pid"),
+        "generation": record.get("generation"),
+        "state": record.get("state", "running"),
+        "detached": record.get("detached", False),
+        "started": record.get("started") or time.time(),
+        "ended": record.get("ended"),
+        "returncode": record.get("returncode"),
+        "command": record.get("command", []),
+    }
+    with _registry_lock(env):
+        records = read_registry(env)
+        for index, existing in enumerate(records):
+            if existing.get("id") == entry["id"]:
+                records[index] = entry
+                break
+        else:
+            records.append(entry)
+        write_registry(records, env)
+    return entry
+
+
+def unregister(session_id: str, env=None) -> bool:
+    """Drop a session record (the owner released it). True if a record was removed."""
+    with _registry_lock(env):
+        records = read_registry(env)
+        remaining = [record for record in records if record.get("id") != session_id]
+        if len(remaining) == len(records):
+            return False
+        write_registry(remaining, env)
+    return True
+
+
+def find_active(records: list[dict], team_id: str, member_id: str) -> dict | None:
+    """The live session for one team member, whichever holder owns it."""
+    for record in records:
+        if record.get("team_id") != team_id or record.get("member_id") != member_id:
+            continue
+        if record.get("state") != "running":
+            continue
+        pid = record.get("pid")
+        if record.get("owner") == "python" and isinstance(pid, int) and pid > 0:
+            if not pid_alive(pid):
+                continue
+        return record
+    return None
+
+
 class HostSession:
     """One owned child in one owned PTY. Identity and process stay together."""
 
-    def __init__(self, *, session_id, cli, team_id, member_id, pid, master_fd, generation, command):
+    def __init__(
+        self,
+        *,
+        session_id,
+        cli,
+        team_id,
+        member_id,
+        pid,
+        master_fd,
+        generation,
+        command,
+        owner="python",
+        bridge_session=None,
+    ):
         self.id = session_id
         self.cli = cli
         self.team_id = team_id
@@ -141,6 +219,8 @@ class HostSession:
         self.master_fd = master_fd
         self.generation = generation
         self.command = command
+        self.owner = owner
+        self.bridge_session = bridge_session
         self.started = time.time()
         self.ended: float | None = None
         self.returncode: int | None = None
@@ -148,7 +228,19 @@ class HostSession:
         self._buffer = bytearray()
 
     @classmethod
-    def start(cls, command, *, session_id, cli, team_id, member_id, cwd, env=None) -> HostSession:
+    def start(
+        cls,
+        command,
+        *,
+        session_id,
+        cli,
+        team_id,
+        member_id,
+        cwd,
+        env=None,
+        owner="python",
+        bridge_session=None,
+    ) -> HostSession:
         if not command:
             raise KirosError("host.command")
         environment = dict(os.environ if env is None else env)
@@ -170,6 +262,8 @@ class HostSession:
             master_fd=master_fd,
             generation=generation,
             command=list(command),
+            owner=owner,
+            bridge_session=bridge_session,
         )
 
     @property
@@ -269,6 +363,8 @@ class HostSession:
             "cli": self.cli,
             "team_id": self.team_id,
             "member_id": self.member_id,
+            "owner": self.owner,
+            "bridge_session": self.bridge_session,
             "pid": self.pid,
             "generation": self.generation,
             "state": "running" if self.running else "ended",
@@ -287,7 +383,18 @@ class SessionHost:
         self.env = env
         self.sessions: dict[str, HostSession] = {}
 
-    def start(self, command, *, cli, team_id, member_id, cwd, env=None) -> HostSession:
+    def start(
+        self,
+        command,
+        *,
+        cli,
+        team_id,
+        member_id,
+        cwd,
+        env=None,
+        owner="python",
+        bridge_session=None,
+    ) -> HostSession:
         with _registry_lock(self.env):
             records = read_registry(self.env)
             session_id = next_session_id(records, team_id, cli)
@@ -299,6 +406,8 @@ class SessionHost:
                 member_id=member_id,
                 cwd=cwd,
                 env=env,
+                owner=owner,
+                bridge_session=bridge_session,
             )
             records.append(session.record())
             write_registry(records, self.env)
@@ -349,12 +458,20 @@ class SessionHost:
 
 
 def reconcile(env=None) -> list[dict]:
-    """Mark records whose process is gone as ended; return the current registry."""
+    """Mark owned processes that are gone as ended; return the current registry.
+
+    A record without a positive pid (a native-surface session, or one whose
+    supervisor has not reported its pid yet) is left alone: its lifecycle is
+    managed by its owner, not by this probe.
+    """
     with _registry_lock(env):
         records = read_registry(env)
         changed = False
         for record in records:
-            if record.get("state") == "running" and not pid_alive(int(record.get("pid", 0))):
+            pid = record.get("pid")
+            if record.get("state") != "running" or not isinstance(pid, int) or pid <= 0:
+                continue
+            if not pid_alive(pid):
                 record["state"] = "ended"
                 record["ended"] = record.get("ended") or time.time()
                 changed = True
@@ -498,6 +615,8 @@ def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> in
         member_id=record["member_id"],
         cwd=cwd,
         env=env,
+        owner=record.get("owner", "python"),
+        bridge_session=record.get("bridge_session"),
     )
     with _registry_lock():
         records = read_registry()
