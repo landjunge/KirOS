@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 
@@ -185,3 +186,125 @@ def test_write_to_ended_session_raises(fake_cli, tmp_path):
         session.write(b"x")
     assert exc.value.key == "host.session_ended"
     workspace_host.close()
+
+
+def test_register_external_and_unregister_share_one_identity():
+    record = host_session.register_external(
+        {"id": "codex#9", "cli": "codex", "team_id": "t", "member_id": "m", "owner": "swift"}
+    )
+    assert record["owner"] == "swift" and record["bridge_session"] == "codex#9"
+    assert record["pid"] is None
+    # A repeat call refreshes in place, never a second record.
+    host_session.register_external(
+        {
+            "id": "codex#9",
+            "cli": "codex",
+            "team_id": "t",
+            "member_id": "m",
+            "owner": "swift",
+            "pid": 4242,
+        }
+    )
+    rows = [r for r in host_session.read_registry() if r["id"] == "codex#9"]
+    assert len(rows) == 1 and rows[0]["pid"] == 4242
+    assert host_session.unregister("codex#9") is True
+    assert host_session.unregister("codex#9") is False
+
+
+def test_register_rejects_unknown_owner():
+    with pytest.raises(KirosError) as exc:
+        host_session.register_external({"id": "codex#1", "owner": "other"})
+    assert exc.value.key == "host.owner"
+
+
+def test_find_active_adopts_swift_session_and_skips_dead_python():
+    host_session.register_external(
+        {"id": "codex#1", "cli": "codex", "team_id": "t", "member_id": "m", "owner": "swift"}
+    )
+    found = host_session.find_active(host_session.read_registry(), "t", "m")
+    assert found["id"] == "codex#1" and found["owner"] == "swift"
+    # A python session whose process is gone is not active.
+    host_session.register_external(
+        {
+            "id": "claude#1",
+            "cli": "claude",
+            "team_id": "t2",
+            "member_id": "m2",
+            "owner": "python",
+            "pid": 999999,
+        }
+    )
+    assert host_session.find_active(host_session.read_registry(), "t2", "m2") is None
+
+
+def test_reconcile_leaves_ownerless_pid_sessions_alone():
+    host_session.register_external(
+        {"id": "codex#1", "cli": "codex", "team_id": "t", "member_id": "m", "owner": "swift"}
+    )
+    rows = host_session.reconcile()
+    assert next(r for r in rows if r["id"] == "codex#1")["state"] == "running"
+
+
+def test_cli_start_adopts_registered_swift_session_without_spawning(capsys):
+    assert host_commands.run(["team", "create", "Alpha"]) == 0
+    team_id = capsys.readouterr().out.strip()
+    assert host_commands.run(["member", "add", team_id, "--cli", "codex"]) == 0
+    member_id = capsys.readouterr().out.strip()
+    assert (
+        host_commands.run(
+            [
+                "session",
+                "register",
+                "--id",
+                "codex#5",
+                "--cli",
+                "codex",
+                "--team",
+                team_id,
+                "--member",
+                member_id,
+                "--owner",
+                "swift",
+            ]
+        )
+        == 0
+    )
+    capsys.readouterr()
+    assert host_commands.run(["session", "start", team_id, "codex"]) == 0
+    adopted = json_loads(capsys.readouterr().out)
+    assert adopted["id"] == "codex#5" and adopted["owner"] == "swift"
+    # No supervisor socket was created: the native holder keeps the PTY.
+    assert not host_session.socket_path("codex#5").exists()
+    assert host_commands.run(["session", "unregister", "codex#5"]) == 0
+    assert json_loads(capsys.readouterr().out)["unregistered"] is True
+
+
+def test_cli_start_uses_gateway_identity_as_canonical_id(fake_cli, tmp_path, capsys, monkeypatch):
+    assert host_commands.run(["team", "create", "Alpha"]) == 0
+    team_id = capsys.readouterr().out.strip()
+    assert host_commands.run(["member", "add", team_id, "--cli", "codex"]) == 0
+    capsys.readouterr()
+
+    def fake_prepare(team, member, workdir):
+        host_session.register_external(
+            {
+                "id": "codex#7",
+                "cli": "codex",
+                "team_id": team["id"],
+                "member_id": member["id"],
+                "owner": "python",
+                "bridge_session": "codex#7",
+            }
+        )
+        return fake_cli.split(), str(tmp_path), dict(os.environ), "codex#7"
+
+    monkeypatch.setattr(host_commands, "_prepare", fake_prepare)
+    try:
+        assert host_commands.run(["session", "start", team_id, "codex"]) == 0
+        status = json_loads(capsys.readouterr().out)
+        assert status["id"] == "codex#7"
+        assert status["owner"] == "python" and status["bridge_session"] == "codex#7"
+        assert status["pid"]
+    finally:
+        host_commands.run(["session", "stop", "codex#7"])
+        capsys.readouterr()
