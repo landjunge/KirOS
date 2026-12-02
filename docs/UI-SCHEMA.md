@@ -30,7 +30,8 @@ The portable host core manages saved teams, launch profiles, terminal layouts an
 | `kiros host team create NAME [--thread ID] [--bridge-team ID]` | Creates a team and selects it; prints its id. `--thread` links a ThreadDesk thread, `--bridge-team` a KiraBridge team. |
 | `kiros host team edit TEAM [--name N] [--thread ID\|none] [--bridge-team ID\|none]` | Renames a team or changes its links; `none` clears a link. `TEAM` is an id or name. |
 | `kiros host team delete TEAM` / `team select TEAM` | Deletes a team (selection moves to the first remaining) or selects one. |
-| `kiros host member add TEAM --cli CLI [--model M] [--role coordinator\|worker] [--name N]` | Adds a launch profile and a layout slot for it; prints the member id. `CLI` is `codex`, `claude`, `qwen`, `grok` or `kiros`. A team has at most one coordinator. |
+| `kiros host member roles [--bridge-config FILE] [--json]` | Shows tasks, permissions, tools and communication for each selectable KiraBridge role. `--bridge-config` includes the operator's product references from `roles.products.kiros`. With an older KiraBridge facade, only the existing `coordinator` and `worker` IDs are known and `--json` returns `profiles: null`. |
+| `kiros host member add TEAM --cli CLI [--model M] [--role ROLE] [--name N]` | Adds a launch profile and a layout slot, then prints the member id. `CLI` is `codex`, `claude`, `qwen`, `grok` or `kiros`. `ROLE` defaults to `worker` and must be selectable in the catalog when the facade provides it. A team has at most one coordinator. |
 | `kiros host member list TEAM [--json]` / `member remove TEAM MEMBER` | Lists profiles, or removes a profile and its layout slots. |
 | `kiros host layout show TEAM [--json]` | Shows the mode and the computed canvas fraction per slot (`x,y,width,height` in 0..1, `*` marks visible). |
 | `kiros host layout mode TEAM MODE` | Sets `single`, `grid`, `horizontal`, `vertical` or `free`. |
@@ -43,6 +44,8 @@ The portable host core manages saved teams, launch profiles, terminal layouts an
 | `kiros host session resize SESSION --rows R --cols C` | Sets the PTY window size. |
 | `kiros host session detach SESSION` / `attach SESSION` | Marks the terminal detached to its own window or re-attached. The same pid and generation keep running; nothing restarts. |
 | `kiros host session stop SESSION` | Ends the session (SIGTERM, then SIGKILL after a bounded wait). |
+
+The role catalog reads the local KiraBridge facade without starting the service or a session. KirOS offers team-scoped `coordinator` and `worker` roles marked selectable by KiraBridge. Global roles such as the housekeeper are excluded. Existing saved role IDs remain readable. The profile text describes roles and leaves execution permissions with the existing KiraBridge authorization.
 
 Layout, team and selection changes never restart a running session. A detached supervisor keeps one session alive across CLI invocations and serves a local socket; closing a detached window re-attaches the same session. Only an explicit stop or the child exiting ends it. External Mac terminals stay with KiraBridge; the host launches only its own CLI processes.
 

@@ -62,6 +62,7 @@ uv run kiros team send TEAM kiros --kind question --to-session 'kiros#2' -- "Sta
 uv run kiros team inbox [TEAM]
 uv run kiros mcp tools
 uv run kiros host team create "My Team"
+uv run kiros host member roles
 uv run kiros host member add TEAM --cli codex --role coordinator
 uv run kiros host layout mode TEAM grid
 uv run kiros host session start TEAM codex
@@ -77,6 +78,8 @@ The REPL supports `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/
 `kiros team send/inbox`, `/send`, `/inbox` and `kiros mcp tools/call` use the same authenticated connection to the local KiraBridge service as `kirabridge team` (`--principal`, default `kiros` once KiraBridge knows that identity, else `local`; `--bridge-config`).
 
 `kiros host` is the portable, headless core of the session host and shares the saved workspace document with the Family surface. `team` and `member` manage saved teams and launch profiles (CLI, model, role); `layout` manages the arrangement (single, grid, horizontal/vertical splits, free, sizes, maximizing). `session start` starts an own CLI session in an owned PTY with a stable identity `<cli>#<n>`; without `--command` the launch is prepared through KiraBridge, with `--command` KirOS hosts an explicit command. `session read/write/resize/detach/attach/stop` controls the session over a local socket. Layout, team, maximize and detach changes never restart the process; the same pid and generation keep running. External Mac terminals stay with KiraBridge.
+
+`kiros host member roles` shows the selectable team profiles from KiraBridge. Use `--bridge-config FILE` to include product-specific references from the operator configuration. Older adapters keep `coordinator` and `worker` available by ID and report that profile details are unavailable.
 
 ## Documentation
 

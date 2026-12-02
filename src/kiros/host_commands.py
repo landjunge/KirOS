@@ -55,8 +55,11 @@ def _parser() -> argparse.ArgumentParser:
     add.add_argument("team")
     add.add_argument("--cli", required=True, choices=host.CLIS)
     add.add_argument("--model", default=None)
-    add.add_argument("--role", default="worker", choices=host.ROLES)
+    add.add_argument("--role", default="worker", help=t("host.member.role_help"))
     add.add_argument("--name", default="")
+    roles = member.add_parser("roles", help=t("host.member.roles"))
+    roles.add_argument("--json", action="store_true")
+    roles.add_argument("--bridge-config", help=t("coord.help.config"))
     mlist = member.add_parser("list", help=t("host.member.list"))
     mlist.add_argument("team")
     mlist.add_argument("--json", action="store_true")
@@ -275,6 +278,21 @@ def _dispatch(args) -> int:
     if group == "team" and action == "select":
         with host.edit() as workspace:
             workspace["selectedTeamID"] = _team(workspace, args.team)["id"]
+        return 0
+    if group == "member" and action == "roles":
+        profiles = host.team_role_profiles(args.bridge_config)
+        if args.json:
+            ids = list(host.ROLES) if profiles is None else [p["id"] for p in profiles]
+            _print({"selectable_role_ids": ids, "profiles": profiles}, True)
+        elif profiles is None:
+            print(t("host.roles_unknown", ids=", ".join(host.ROLES)))
+        elif not profiles:
+            print(t("host.roles_empty"))
+        else:
+            for profile in profiles:
+                print(profile["id"])
+                for field in host.ROLE_PROFILE_FIELDS:
+                    print(f"  {field}  {json.dumps(profile[field], ensure_ascii=False)}")
         return 0
     if group == "member" and action == "add":
         with host.edit() as workspace:
