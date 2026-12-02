@@ -368,7 +368,6 @@ def reconcile(env=None) -> list[dict]:
 
 async def _supervise(session: HostSession, sock_path: Path, log_handle) -> None:
     loop = asyncio.get_running_loop()
-    clients: set[asyncio.StreamWriter] = set()
     finished = asyncio.Event()
 
     def pump() -> None:
@@ -383,11 +382,6 @@ async def _supervise(session: HostSession, sock_path: Path, log_handle) -> None:
                 raise
         if chunk:
             log_handle.write(chunk)
-            for writer in tuple(clients):
-                try:
-                    writer.write(chunk)
-                except Exception:
-                    clients.discard(writer)
         if not chunk:
             session.poll()
             if not session.running:
@@ -395,7 +389,8 @@ async def _supervise(session: HostSession, sock_path: Path, log_handle) -> None:
                 finished.set()
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        clients.add(writer)
+        # A command connection receives only its own JSON reply. Terminal output
+        # goes to the log (read action), never interleaved into a reply stream.
         try:
             while True:
                 line = await reader.readline()
@@ -405,7 +400,10 @@ async def _supervise(session: HostSession, sock_path: Path, log_handle) -> None:
                     request = json.loads(line)
                 except ValueError:
                     request = {}
-                response = _serve_request(session, request, Path(log_handle.name))
+                try:
+                    response = _serve_request(session, request, Path(log_handle.name))
+                except Exception:
+                    response = {"error": "serve_exception"}
                 writer.write(json.dumps(response, ensure_ascii=False).encode() + b"\n")
                 await writer.drain()
                 if request.get("action") == "stop":
@@ -413,7 +411,6 @@ async def _supervise(session: HostSession, sock_path: Path, log_handle) -> None:
         except (ConnectionError, asyncio.CancelledError):
             pass
         finally:
-            clients.discard(writer)
             writer.close()
 
     loop.add_reader(session.master_fd, pump)
@@ -439,8 +436,6 @@ async def _supervise(session: HostSession, sock_path: Path, log_handle) -> None:
             pass
         server.close()
         await server.wait_closed()
-        for writer in tuple(clients):
-            writer.close()
         log_handle.close()
         session._close()
         sock_path.unlink(missing_ok=True)
