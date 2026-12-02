@@ -16,6 +16,7 @@ KirOS is the fourth CLI of the tool family, next to Qwen, Claude and Codex ([req
 | `/cost`, `/new`, `/help` | Show the session's summed tokens and reported cost, clear the context, or list the commands. |
 | `/send TEAM RECIPIENT TEXT`, `/inbox [TEAM]` | Send a team message or read the inbox or a team log, as the subcommands below. Usage errors print a usage line on stderr and keep the session open. |
 | `kiros team send TEAM RECIPIENT TEXT`, `kiros team inbox [TEAM]` | Team channel of the local KiraBridge service. `send` prints the service's JSON reply; `inbox` prints one line per message (`[kind] sender -> recipient: body`, control characters escaped) or `Keine Nachrichten.` / `No messages.`; `--json` prints the raw reply. |
+| `kiros team codex-once TEAM MESSAGE --codex PATH --workdir PATH` | Opt-in pilot for one active Team question or work message from a recorded sender session, explicitly addressed to the authenticated `kiros#…` session. Uses the existing `KIRABRIDGE_SESSION_FILE` for authentication. It runs one owned read-only Codex thread, or reuses the result already verified for that message. It acknowledges the original only after verifying the correlated Team reply. Output contains status and message IDs. |
 | `kiros mcp tools`, `kiros mcp call TOOL [JSON]` | Lists the service's granted MCP tools, or calls one with a JSON object and prints the JSON reply. A reply with `error` exits 2. |
 
 ## KiraBridge connection
