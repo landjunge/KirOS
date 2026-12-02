@@ -7,7 +7,9 @@ Modes: normal, slow (finishes 0.6 s later), lost-response (never answers turn/st
 but runs the turn), crash-mid-turn (exits before the turn finishes), no-final, late-evidence
 (contradicting evidence after the reported end), conflict-on-close (the same
 contradiction, sent only when the process is asked to end), hold-stdout (the child ends but its
-output pipe stays open, so the reader cannot finish).
+output pipe stays open, so the reader cannot finish), probe (what scripts/codex_host_probe.py
+needs: turns end after 0.6 s, a task text with DREI loses its turn/start answer, a task text
+with "Schreibe die Zahlen" keeps running), probe-no-final (probe without final answers).
 FILE counts turn/start requests across restarts.
 """
 
@@ -23,6 +25,7 @@ args = sys.argv[1:]
 state_file = Path(args[args.index("--state") + 1])
 mode = args[args.index("--mode") + 1] if "--mode" in args else "normal"
 lock = threading.Lock()
+PROBE_MODES = {"probe", "probe-no-final"}
 
 
 def write(payload):
@@ -43,7 +46,7 @@ def count_turn_start():
 
 
 def finish(thread_id, turn_id, text):
-    if mode != "no-final":
+    if mode not in {"no-final", "probe-no-final"}:
         event(
             "item/completed",
             {
@@ -158,16 +161,21 @@ for line in sys.stdin:
                 },
             },
         )
-        if mode != "lost-response":
+        lost = mode == "lost-response" or (mode in PROBE_MODES and "DREI" in text)
+        if not lost:
             write({"id": identifier, "result": {"turn": {"id": turn_id, "status": "inProgress"}}})
         if mode == "crash-mid-turn":
             time.sleep(0.2)
             sys.exit(3)
         if mode == "steer-when-busy":
             continue  # stays running: the busy case
-        delay = 0.6 if mode in {"slow", "lost-response"} else 0
+        delay = 0.6 if mode in {"slow", "lost-response"} | PROBE_MODES else 0
+        if mode in PROBE_MODES and "Schreibe die Zahlen" in text:
+            delay = 60  # still running when the probe kills the process
         if delay:
-            threading.Timer(delay, finish, (thread_id, turn_id, text)).start()
+            timer = threading.Timer(delay, finish, (thread_id, turn_id, text))
+            timer.daemon = True
+            timer.start()
         else:
             finish(thread_id, turn_id, text)
     elif method in {"thread/turns/list", "thread/read"}:

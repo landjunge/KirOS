@@ -33,6 +33,8 @@ Codex 0.172.0 beantwortet außerhalb des verwalteten Dienstes `thread/turns/list
 
 [`scripts/codex_host_probe.py`](../scripts/codex_host_probe.py) prüft gegen ein echtes `codex app-server` in einem eigenen Ordner mit harmlosen Aufträgen: Ende und Duplikat, Duplikat während des Laufs, zweiter Auftrag während des Laufs, verlorene Startantwort, Prozessabbruch und Ergebnis nach Prozessende. Gezählt wird jedes gesendete `turn/start`. Lauf vom 01.12.2026 mit codex 0.172.0: alle Fälle wie in der Tabelle, je Auftrag genau ein `turn/start`, der abgelehnte Auftrag ohne `turn/start`.
 
+Das Skript meldet nur Erfolg (Exit-Status 0), wenn jeder Fall sein erwartetes Ergebnis zeigt, die Ausgabe jedes Kindprozesses vollständig gelesen wurde und der endgültige Stand, nach dem Schließen aller Prozesse frisch aus dem Auftragsbuch gelesen, mit den Fällen übereinstimmt (a, b, c `completed`, d `unknown`, e ohne Eintrag) und die Zahl der `turn/start` stimmt (je ein Aufruf für a bis d, keiner für e). Fehlender Beleg, abgebrochener Lauf oder falsche Turn-Zahl ergeben Exit-Status 1 mit der Liste unter `problems`. Die Prüfung ist mit dem Fake-App-Server getestet (`tests/test_codex_host_probe.py`).
+
 Noch offen ist die Abschlussabnahme: zehn gesprochene Aufträge an ChatGPT mit zehn korrekt zugeordneten Antworten.
 
 
