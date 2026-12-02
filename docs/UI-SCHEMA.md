@@ -38,8 +38,8 @@ The portable host core manages saved teams, launch profiles, terminal layouts an
 | `kiros host layout select TEAM PANE` | Puts the single view on one slot. |
 | `kiros host layout resize TEAM PANE [--weight F] [--frame x,y,w,h]` | Sets a split weight (horizontal/vertical) or a free frame. Weights are finite and > 0; frames must fit the canvas. |
 | `kiros host layout maximize TEAM PANE\|none` | Maximizes one slot or clears it. Other slots keep their sessions; only the presentation collapses. |
-| `kiros host session start TEAM MEMBER [--workdir DIR] [--command CMD]` | Starts one owned CLI process in an owned PTY and prints its status JSON (`id`, `pid`, `generation`, `owner`, `state`). If a live session for this team member already exists (any owner), it is **adopted** — no second process, no second identity. Without `--command` the launch is prepared through KiraBridge's `kiros_workspace` gateway, whose issued `cli#N` becomes the canonical id; `--command` hosts an explicit command under a host-allocated `<cli>#<n>` (per team, never reused). |
-| `kiros host session list [TEAM] [--json]` | Lists session records with owner; owned processes that are gone are reconciled to `ended`. |
+| `kiros host session start TEAM MEMBER [--workdir DIR] [--command CMD]` | Starts one owned CLI process and prints its status JSON (`id`, `pid`, `generation`, `owner`, `state`). If a session is already running or starting for that member, the command returns its record. The KiraBridge gateway issues the session ID for normal starts. `--command` hosts an explicit command under a host-allocated `<cli>#<n>` (per team, never reused). |
+| `kiros host session list [TEAM] [--json]` | Lists session records with their owners. Filtering by team finds native and CLI records across UUID letter case. Owned processes that are gone are reconciled to `ended`. |
 | `kiros host session status SESSION` / `read SESSION [--tail N]` / `write SESSION TEXT` | Shows state/process/identity, reads recent terminal output, or sends input. |
 | `kiros host session resize SESSION --rows R --cols C` | Sets the PTY window size. |
 | `kiros host session detach SESSION` / `attach SESSION` | Marks the terminal detached to its own window or re-attached. The same pid and generation keep running; nothing restarts. |
@@ -51,7 +51,7 @@ The role catalog reads the local KiraBridge facade without starting the service 
 
 Layout, team and selection changes never restart a running session. A detached supervisor keeps one session alive across CLI invocations and serves a local socket; closing a detached window re-attaches the same session. Only an explicit stop or the child exiting ends it. External Mac terminals stay with KiraBridge; the host launches only its own CLI processes.
 
-**Shared session identity.** The native surface and the Python host share one registry (`sessions.json`) and one canonical identity per team member. The KiraBridge `kiros_workspace` gateway issues the `cli#N` identity and records it with an `owner` (`swift` for the native surface, `python` for the supervisor) on `prepare`, and drops it on `end`. The native surface keeps its own tested PTY; the Python host adopts an existing live session instead of starting a second one. A record without a positive pid (native-owned, or not yet reported) is left to its owner's lifecycle, not reconciled by the host probe.
+**Shared session identity.** The native surface and the Python host share one registry (`sessions.json`) and one canonical identity per team member. The KiraBridge `kiros_workspace` gateway issues the `cli#N` identity and records the owner (`swift` or `python`). Both a starting and a running record reserve the member. When the gateway reports a parallel start, KirOS rereads the registry and returns the winning record or reports an unconfirmed conflict. PTY control stays with the owner. Records without a positive PID are left to their owners to reconcile.
 
 | Item | Behavior |
 | --- | --- |
