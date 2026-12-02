@@ -184,6 +184,51 @@ async def test_exact_team_reply_precedes_ack_and_recovers_without_second_turn(
     assert len(attempts) == 2 and starts() == 1
 
 
+async def test_cli_addresses_one_session_and_the_origin_reads_the_reply(route, monkeypatch, capsys):
+    bridge, session, _, run, starts = route
+    origin, origin_file = session("local")
+    target, target_file = session("kiros")
+    _, sibling_file = session("kiros")
+
+    async def team_cli(argv, credential):
+        monkeypatch.setenv(ENVIRONMENT, str(credential))
+        assert await commands._coordinate("team", commands._parser("team").parse_args(argv)) == 0
+        return json.loads(capsys.readouterr().out)
+
+    message = await team_cli(
+        [
+            "send",
+            TEAM,
+            "kiros",
+            "--principal",
+            "local",
+            "--kind",
+            "question",
+            "--to-session",
+            target,
+            "--",
+            "Synthetic exact request",
+        ],
+        origin_file,
+    )
+    assert message["sender_session"] == origin and message["recipient_session"] == target
+    mid = message["id"]
+    sibling = await team_cli(["inbox", TEAM, "--json", "--principal", "kiros"], sibling_file)
+    assert mid not in {row["id"] for row in sibling["messages"]}
+    assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
+
+    monkeypatch.setenv(ENVIRONMENT, str(target_file))
+    assert await run(mid) == 0
+    outcome = json.loads(capsys.readouterr().out)
+    assert outcome["state"] == "acknowledged" and starts() == 1
+
+    inbox = await team_cli(["inbox", TEAM, "--json", "--principal", "local"], origin_file)
+    (reply,) = [row for row in inbox["messages"] if row["id"] == outcome["reply_id"]]
+    assert reply["sender_session"] == target and reply["recipient_session"] == origin
+    assert reply["reply_to"] == mid and reply["body"] == "ANTWORT: Synthetic exact request"
+    assert bridge.teams._message(TEAM, mid)["acknowledged"] is not None
+
+
 async def test_wrong_ended_and_held_requests_do_not_start_or_ack(route, monkeypatch):
     bridge, session, send, run, starts = route
     target, target_file = session("kiros")

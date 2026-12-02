@@ -30,15 +30,16 @@
 
 ## Nutzen
 
-KirOS ist die vierte CLI der Werkzeugfamilie, neben Qwen, Claude und Codex. Du stellst Fragen, wählst das Modell und lässt KirOS auf Wunsch Dateien im Arbeitsordner lesen und ändern. Über den Teamkanal arbeitet KirOS mit den anderen Agenten zusammen.
+KirOS hostet sichtbare CLI-Sitzungen in der KiraBridge Family. Du kannst Sitzungen zu Teams zusammenfassen und als Tabs, Raster, Splits oder eigene Fenster anordnen. Der gebündelte Befehl `kiros` bietet außerdem OpenRouter-Chat, Teamnachrichten und Zugriff auf KiraBridges MCP-Werkzeuge.
 
 ## Funktionen
 
 | Stand | Was du nutzen kannst |
 | --- | --- |
-| Im Quellcode verfügbar | Einzelne Fragen und interaktive Sitzung, Modellwahl aus der geprüften Liste, Dateiwerkzeuge, gemeldete Sitzungskosten, Teamkanal und Ausgabe auf Deutsch oder Englisch. |
-| Setzt KiraBridge voraus | Jeder Zug läuft über den OpenRouter-Agenten des lokalen KiraBridge-Dienstes. KiraBridge stellt Schlüssel, Modellliste, Dateiwerkzeuge und Freigaben bereit und fragt vor dem Start TollGate ab. |
-| Geplant | KirOS als sichtbarer Empfänger für KiraBridge-Aufträge, eigene CLI-Karte und Tab mit Ergebnisvorschau in der Family-App ([Anforderungen](docs/SPEC.md)). |
+| CLI-Quellcode | OpenRouter-Chat, Modellwahl, Dateiwerkzeuge, gemeldete Sitzungskosten, Teamnachrichten mit optionaler Sitzungsadresse und Ausgabe auf Deutsch oder Englisch. |
+| Family-Arbeitsbereich im Quellcode | Gespeicherte Teams und Layouts, verstellbare Terminalanordnungen und auskoppelbare Fenster mit derselben laufenden Sitzung. Die macOS-Integration liegt in KiraBridge. [Anforderungen](docs/SPEC.md) |
+| Codex-Pilot | Ein adressierter Teamauftrag über einen eigenen Codex app-server mit belegter Antwort und Quittung. [Codex-Pilot und Nachweise](docs/CODEX-HOST.md) |
+| Setzt KiraBridge voraus | Der OpenRouter-Chat verwendet den lokalen KiraBridge-Dienst. Dieser stellt Schlüssel, Modellliste, Dateiwerkzeuge und Freigaben bereit und fragt vor dem Start TollGate ab. |
 | Mit einem früheren Entwicklungspaket geprüft | Der gebündelte KirOS-Stand `3078399` lief auf macOS Intel. Die aktuelle Bündelung folgt dem in KiraBridge hinterlegten KirOS-Quellstand. |
 
 ## Downloads
@@ -56,6 +57,7 @@ uv run kiros "Erkläre diesen Fehler"
 uv run kiros --model baidu/ernie-5.5-flash-preview:free "Fasse das zusammen"
 uv run kiros --tools "Lege eine README für diesen Ordner an"
 uv run kiros team send TEAM codex "Status: erledigt" --kind result
+uv run kiros team send TEAM kiros --kind question --to-session 'kiros#2' -- "Status?"
 uv run kiros team inbox [TEAM]
 uv run kiros mcp tools
 ```
@@ -64,7 +66,7 @@ Jeder Zug wird ein Auftrag `agent.execute` an den OpenRouter-Agenten von KiraBri
 
 KirOS nimmt auch Aufträge in seiner sichtbaren Sitzung an. Stellt KiraBridge einen Auftrag an den Agenten `kiros` zu, erscheint der Text am Prompt `kiros>`, und KirOS bearbeitet ihn wie eine getippte Zeile. Nach Return zeigt KirOS eine Arbeitszeile; KiraBridge liest sie als Nachweis, dass die Zeile angekommen ist. Danach bestätigt KirOS den passenden Auftrag und schickt die Antwort an den Absender zurück: als Antwortnachricht, bei einer Teamnachricht als Antwort im Team. KiraBridge tippt nur in einen leeren Prompt, nie in eine laufende KirOS-Sitzung. Zugestellte Aufträge sind eine einfache Zeile mit höchstens 2000 Zeichen und ohne führenden Schrägstrich.
 
-Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/help` und `/quit`. Der Gesprächskontext (die letzten 8 Züge) geht mit jedem Prompt mit. KirOS selbst speichert nichts; Dateien ändert nur KiraBridge über die freigegebenen Werkzeuge.
+Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/help` und `/quit`. Sie hält die letzten acht Züge im Arbeitsspeicher und sendet sie mit jedem Prompt. KiraBridge führt Dateioperationen über die freigegebenen Werkzeuge aus.
 
 `kiros team send/inbox`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `kiros`, sobald KiraBridge diese Identität kennt, sonst `local`; `--bridge-config`).
 

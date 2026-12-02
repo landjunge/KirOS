@@ -69,6 +69,7 @@ def test_team_send_uses_the_daemon_team_message_tool(daemon, capsys):
     assert request["team_id"] == "core" and request["recipient"] == "coordinator"
     assert request["body"] == "--done now" and request["kind"] == "result"
     assert request["reply_to"] is None and request["idempotency_key"].startswith("kiros-")
+    assert "recipient_session" not in request
     assert daemon == {"config_path": None, "principal": "local"}
     assert json.loads(capsys.readouterr().out) == {"ok": True}
 
@@ -96,6 +97,23 @@ def test_inbox_reads_the_one_inbox_or_a_team_log(daemon, capsys):
     FakePool.reply = {"items": []}
     assert commands.run("team", ["inbox"]) == 0
     assert FakePool.calls[-1] == ("team_messages", {})
+
+
+def test_inbox_prefers_exact_session_addresses(daemon, capsys):
+    FakePool.reply = {
+        "items": [
+            {
+                "kind": "answer",
+                "from": "codex",
+                "from_session": "codex#2",
+                "to": "kiros",
+                "to_session": "kiros#7",
+                "body": "one answer",
+            }
+        ]
+    }
+    assert commands.run("team", ["inbox"]) == 0
+    assert capsys.readouterr().out == "[answer] codex#2 -> kiros#7: one answer\n"
 
 
 def test_mcp_tools_and_call_reach_every_granted_daemon_tool(daemon, capsys):

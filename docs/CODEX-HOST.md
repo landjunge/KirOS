@@ -31,32 +31,33 @@ Codex 0.172.0 beantwortet außerhalb des verwalteten Dienstes `thread/turns/list
 
 ## Isolierter Nachweis
 
-[`scripts/codex_host_probe.py`](../scripts/codex_host_probe.py) prüft gegen ein echtes `codex app-server` in einem eigenen Ordner mit harmlosen Aufträgen: Ende und Duplikat, Duplikat während des Laufs, zweiter Auftrag während des Laufs, verlorene Startantwort, Prozessabbruch und Ergebnis nach Prozessende. Gezählt wird jedes gesendete `turn/start`. Lauf vom 01.12.2026 mit codex 0.172.0: alle Fälle wie in der Tabelle, je Auftrag genau ein `turn/start`, der abgelehnte Auftrag ohne `turn/start`.
+Die Probe prüft Ende und Duplikat, Duplikat während des Laufs, zweiten Auftrag während des Laufs, verlorene Startantwort, Prozessabbruch und Ergebnis nach Prozessende. Der Lauf vom 01.12.2026 mit Codex 0.172.0 zählte über die Probe je einen `turn/start` für die vier gestarteten Aufträge. Der abgelehnte Auftrag löste keinen `turn/start` aus. [Prüfskript](../scripts/codex_host_probe.py)
 
-Das Skript meldet nur Erfolg (Exit-Status 0), wenn jeder Fall sein erwartetes Ergebnis zeigt, die Ausgabe jedes Kindprozesses vollständig gelesen wurde und der endgültige Stand, nach dem Schließen aller Prozesse frisch aus dem Auftragsbuch gelesen, mit den Fällen übereinstimmt (a, b, c `completed`, d `unknown`, e ohne Eintrag) und die Zahl der `turn/start` stimmt (je ein Aufruf für a bis d, keiner für e). Fehlender Beleg, abgebrochener Lauf oder falsche Turn-Zahl ergeben Exit-Status 1 mit der Liste unter `problems`. Die Prüfung ist mit dem Fake-App-Server getestet (`tests/test_codex_host_probe.py`).
+Das Skript meldet Erfolg (Exit-Status 0), wenn jeder Fall sein erwartetes Ergebnis zeigt, die Ausgabe jedes Kindprozesses vollständig gelesen wurde und der frisch aus dem Auftragsbuch gelesene Endstand zu den Fällen passt (a, b, c `completed`, d `unknown`, e ohne Eintrag). Der Beleg bindet jeden gespeicherten Auftrag an seine ursprüngliche Sitzung, seinen Thread und seine Prozessgeneration. Erwartet sind genau vier `turn/start` insgesamt, je einer für a bis d und keiner für e. Fehlender Beleg, abgebrochener Lauf oder falsche Turn-Zahl ergeben Exit-Status 1 mit der Liste unter `problems`.
 
-Noch offen ist die Abschlussabnahme: zehn gesprochene Aufträge an ChatGPT mit zehn korrekt zugeordneten Antworten.
+Optional kann der Server eine eigene JSON-Zähldatei mit `turn_starts` als Ganzzahl und `by_client` als Zuordnung von Auftragskennungen zu Ganzzahlen schreiben (im Fake-App-Server über `--state`). Das vierte Argument des Skripts ist der Pfad zur Datei. Die Prüfung vergleicht Gesamtzahl und alle Kennungen mit dem eigenen Zähler. Eine zusätzliche Kennung, ein doppelter JSON-Schlüssel oder ein falscher Zahlentyp führt zum Fehlschlag. Fehlt das Argument, kennzeichnet `evidence_scope` den Zähler als interne Beobachtung. [Probe-Tests mit Fake-App-Server](../tests/test_codex_host_probe.py)
 
 
 ## Einzelner Teamauftrag
 
 `kiros team codex-once TEAM MESSAGE --codex PATH --workdir PATH` verarbeitet
 genau einen aktiven Teamauftrag von einer authentifizierten Ursprungssitzung an
-diese KirOS-Sitzung. Eine Kira-Verbindung ohne Ursprungssitzung bleibt eine offene
-Voraussetzung für die Sprachabnahme.
+diese KirOS-Sitzung. Der Aufrufer kann den Auftrag mit `kiros team send TEAM kiros --kind question --to-session SESSION -- TEXT` adressieren. Er liest die korrelierte Antwort mit `kiros team inbox TEAM` aus dem Postfach der authentifizierten Ursprungssitzung.
 `KIRABRIDGE_SESSION_FILE` bezeichnet die vorhandene KiraBridge-Sitzungsdatei.
 KirOS prüft die Sitzung und liest den Auftrag ohne Quittierung. Die Teamnachrichten-ID
 bleibt die Auftragskennung im Auftragsbuch. Bei einer bestätigten Antwort sendet
 KirOS sie über den Teamkanal als Antwort auf diese ID und quittiert danach den
-Auftrag. Ein weiterer Aufruf muss warten, solange derselbe lokale Host-Ledger
+Auftrag. Ein paralleler Aufruf meldet `codex.team_busy`, solange derselbe lokale Host-Ledger
 für einen Codex-Lauf belegt ist. Bei unklarem Ausgang bleiben nur derselbe Auftrag und dieselbe
 Antwortkennung zur gezielten Prüfung. Das Schließen des eigenen Codex-Prozesses verarbeitet noch
 letzte Ereignisse. Deshalb entscheidet der gespeicherte Stand nach dem Schließen: Zieht ein spätes,
 widersprechendes Ereignis die Antwort zurück, sendet KirOS weder Antwort noch Quittung, der Auftrag
 bleibt `unknown` und ein erneuter Aufruf startet keinen zweiten Lauf. Läuft die Ausgabe des beendeten Kindprozesses nicht vollständig aus (Zeitgrenze beim Schließen), gilt das
 Lesen als unvollständig: Der Auftrag bleibt dauerhaft `unknown` (`reader_incomplete`), ohne Antwort und Quittung, auch wenn vorher
-ein Fehler auftrat. Der Befehl startet keinen Hintergrundempfänger.
+ein Fehler auftrat. Der Befehl verarbeitet einen explizit gewählten Auftrag in einem eigenen app-server. Ein interaktives Codex-Terminal in der Family-Oberfläche hat einen eigenen PTY-Prozess.
 
 Der Team-Pilot speichert den Lesebeleg nach erfolgreichem Schließen und erneuter
 Prüfung des Auftrags. Fehlt dieser Beleg nach einem Neustart, bleibt der Auftrag
 `unknown`, auch wenn schon eine vorläufige Antwort gespeichert war.
+
+Die aktuelle Abnahme umfasst gezielten Textversand, CLI-Sitzungszuordnung, Antwort, Quittung und manuellen Abruf. Der isolierte Team-Test belegt diesen Weg mit echtem KiraBridge-Teamdienst und synthetischem Codex. Die Live-Abnahme mit realem Codex sowie der spätere Sprachtest bleiben offen. [Isolierter Team-Test](../tests/test_codex_team_once.py)

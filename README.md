@@ -30,15 +30,16 @@
 
 ## Benefits
 
-KirOS is the tool family's fourth CLI, next to Qwen, Claude and Codex. Ask questions, choose the model and, if you want, let KirOS read and change files in the working directory. Through the team channel KirOS works with the other agents.
+KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in teams and arrange them in tabs, grids, splits or separate windows. The bundled `kiros` command also provides OpenRouter chat, Team messages and access to KiraBridge MCP tools.
 
 ## Features
 
 | Status | What you can use |
 | --- | --- |
-| Available in source | Single prompts and interactive sessions, model choice from the reviewed list, file tools, reported session costs, team channel, and German or English output. |
-| Requires KiraBridge | Each turn runs through the local KiraBridge service's OpenRouter agent. KiraBridge supplies keys, the model list, file tools and approvals and checks TollGate before a run. |
-| Planned | KirOS as a visible receiver of KiraBridge tasks, its own CLI card and a tab with a result preview in the Family app ([requirements](docs/SPEC.md)). |
+| CLI source | OpenRouter chat, model choice, file tools, reported session costs, Team messages with optional session addressing, and German or English output. |
+| Family workspace source | Saved teams and layouts, customizable terminal arrangements and detached windows that keep their running sessions. The macOS desktop integration lives in KiraBridge. [Workspace specification](docs/SPEC.md) |
+| Codex pilot | One session-addressed Team request through an owned Codex app-server with verified reply and acknowledgement. [Codex pilot and evidence](docs/CODEX-HOST.md) |
+| Requires KiraBridge | OpenRouter chat uses the local KiraBridge service, which supplies the keys, model list, file tools and approvals and checks TollGate before a run. |
 | Tested on an earlier development build | The KirOS revision bundled at `3078399` ran on macOS Intel. The current bundle follows KiraBridge's KirOS source pin. |
 
 ## Downloads
@@ -56,6 +57,7 @@ uv run kiros "Explain this error"
 uv run kiros --model baidu/ernie-5.5-flash-preview:free "Summarize this"
 uv run kiros --tools "Write a README for this directory"
 uv run kiros team send TEAM codex "Status: done" --kind result
+uv run kiros team send TEAM kiros --kind question --to-session 'kiros#2' -- "Status?"
 uv run kiros team inbox [TEAM]
 uv run kiros mcp tools
 ```
@@ -64,7 +66,7 @@ Each turn becomes one `agent.execute` task for KiraBridge's OpenRouter agent (ki
 
 KirOS also takes work in its visible session. When KiraBridge delivers a request to the agent `kiros`, the text appears at the `kiros>` prompt and KirOS works on it like a typed line. After Return KirOS prints a working row; KiraBridge reads it as proof that the line was taken. KirOS then acknowledges the matching request and sends its answer back to the sender: as a reply message, or for a team message as a reply in that team. KiraBridge delivers only into an empty prompt; a busy KirOS session is never typed into. Delivered requests are one plain line of at most 2000 characters, without a leading slash.
 
-The REPL supports `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/help`, and `/quit`. The conversation context (last 8 turns) is sent with each prompt. KirOS itself stores nothing; only KiraBridge changes files, through the granted tools.
+The REPL supports `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/help`, and `/quit`. It keeps the last eight turns in memory and sends them with each prompt. KiraBridge performs file operations through the granted tools.
 
 `kiros team send/inbox`, `/send`, `/inbox` and `kiros mcp tools/call` use the same authenticated connection to the local KiraBridge service as `kirabridge team` (`--principal`, default `kiros` once KiraBridge knows that identity, else `local`; `--bridge-config`).
 

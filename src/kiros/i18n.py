@@ -105,6 +105,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "team.empty": "Keine Nachrichten.",
         "team.help.inbox": "Eigenen Posteingang (ohne Team) oder ein Teamprotokoll lesen",
         "team.help.send": "Nachricht an ein Teammitglied oder 'coordinator' senden",
+        "team.help.to_session": "Gezielt an eine aktive Sitzung senden (z. B. kiros#2)",
     },
     "en": {
         "engine.missing": "KiraBridge provides no permitted OpenRouter agent for KirOS.",
@@ -201,6 +202,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "team.empty": "No messages.",
         "team.help.inbox": "Read your own inbox (no team) or a team log",
         "team.help.send": "Send a message to a team member or 'coordinator'",
+        "team.help.to_session": "Address one active session (for example, kiros#2)",
     },
 }
 
