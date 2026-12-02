@@ -1,0 +1,547 @@
+"""The KirOS session host: owned CLI processes in owned PTYs, with a stable identity.
+
+A hosted session is one child process in one pseudo-terminal that KirOS owns. Its
+identity (``<cli>#<n>``), process id and generation live here, not in the saved
+layout. Switching a team, changing the layout, maximizing, detaching a terminal to
+its own window or re-attaching it never restarts the child: the same pid and
+generation keep running. Only an explicit stop (or the child exiting) ends it.
+
+Two layers share :class:`HostSession`:
+
+- :class:`SessionHost` keeps sessions in one process (the native surface, tests).
+- a detached supervisor (``kiros host session start``) keeps one session alive
+  across CLI invocations and serves read/write/resize/status/stop over a local
+  socket, so a terminal can be detached and re-attached without a second start.
+
+External Mac terminals are not touched; KirOS hosts only its own CLI processes.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import errno
+import fcntl
+import json
+import os
+import pty
+import select
+import signal
+import struct
+import termios
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+from kiros.errors import KirosError
+
+READ_CHUNK = 65536
+END_TIMEOUT = 5.0
+SESSION_SOCKET_TIMEOUT = 10.0
+
+
+def state_dir(env=None) -> Path:
+    env = os.environ if env is None else env
+    base = env.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
+    return Path(base) / "kiros"
+
+
+def registry_path(env=None) -> Path:
+    return state_dir(env) / "sessions.json"
+
+
+def runtime_dir(env=None) -> Path:
+    """Short-lived IPC sockets live apart from durable state.
+
+    macOS caps AF_UNIX paths at 104 bytes, so the socket directory must stay
+    short even when the state directory is a long temporary path.
+    """
+    env = os.environ if env is None else env
+    if env.get("KIROS_RUNTIME_DIR"):
+        return Path(env["KIROS_RUNTIME_DIR"])
+    if env.get("XDG_RUNTIME_DIR"):
+        return Path(env["XDG_RUNTIME_DIR"]) / "kiros"
+    return state_dir(env) / "sessions"
+
+
+def socket_path(session_id: str, env=None) -> Path:
+    return runtime_dir(env) / f"{session_id.replace('#', '-')}.sock"
+
+
+def log_path(session_id: str, env=None) -> Path:
+    return state_dir(env) / "sessions" / f"{session_id.replace('#', '-')}.log"
+
+
+def err_log_path(session_id: str, env=None) -> Path:
+    return state_dir(env) / "sessions" / f"{session_id.replace('#', '-')}.err.log"
+
+
+@contextmanager
+def _registry_lock(env=None):
+    directory = state_dir(env)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock = directory / ".sessions.lock"
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def read_registry(env=None) -> list[dict]:
+    path = registry_path(env)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):
+        raise KirosError("host.registry_unreadable") from None
+    return data if isinstance(data, list) else []
+
+
+def write_registry(records: list[dict], env=None) -> None:
+    path = registry_path(env)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+def next_session_id(records: list[dict], team_id: str, cli: str) -> str:
+    highest = 0
+    prefix = f"{cli}#"
+    for record in records:
+        if record.get("team_id") == team_id and str(record.get("id", "")).startswith(prefix):
+            suffix = record["id"][len(prefix) :]
+            if suffix.isdigit():
+                highest = max(highest, int(suffix))
+    return f"{cli}#{highest + 1}"
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+class HostSession:
+    """One owned child in one owned PTY. Identity and process stay together."""
+
+    def __init__(self, *, session_id, cli, team_id, member_id, pid, master_fd, generation, command):
+        self.id = session_id
+        self.cli = cli
+        self.team_id = team_id
+        self.member_id = member_id
+        self.pid = pid
+        self.master_fd = master_fd
+        self.generation = generation
+        self.command = command
+        self.started = time.time()
+        self.ended: float | None = None
+        self.returncode: int | None = None
+        self.detached = False
+        self._buffer = bytearray()
+
+    @classmethod
+    def start(cls, command, *, session_id, cli, team_id, member_id, cwd, env=None) -> HostSession:
+        if not command:
+            raise KirosError("host.command")
+        environment = dict(os.environ if env is None else env)
+        pid, master_fd = pty.fork()
+        if pid == 0:  # child: own session, controlling tty, then exec the CLI
+            try:
+                os.chdir(cwd)
+                os.execvpe(command[0], command, environment)
+            except BaseException:
+                os._exit(127)
+        generation = f"{pid}-{time.time_ns()}"
+        os.set_blocking(master_fd, False)
+        return cls(
+            session_id=session_id,
+            cli=cli,
+            team_id=team_id,
+            member_id=member_id,
+            pid=pid,
+            master_fd=master_fd,
+            generation=generation,
+            command=list(command),
+        )
+
+    @property
+    def running(self) -> bool:
+        return self.ended is None
+
+    def poll(self) -> bool:
+        """Reap the child if it exited; True while it still runs."""
+        if self.ended is not None:
+            return False
+        try:
+            done, status = os.waitpid(self.pid, os.WNOHANG)
+        except ChildProcessError:
+            done, status = self.pid, 0
+        if done == self.pid:
+            self.returncode = os.waitstatus_to_exitcode(status)
+            self.ended = time.time()
+            return False
+        return True
+
+    def write(self, data: bytes) -> None:
+        if not self.running:
+            raise KirosError("host.session_ended", session=self.id)
+        try:
+            os.write(self.master_fd, data)
+        except OSError as error:
+            if error.errno == errno.EIO:
+                self.poll()
+                raise KirosError("host.session_ended", session=self.id) from None
+            raise
+
+    def read(self, timeout: float = 0.2) -> bytes:
+        """Available output (non-blocking); an ended pipe yields what is left."""
+        if self.master_fd is None:
+            return bytes(self._buffer)
+        ready, _, _ = select.select([self.master_fd], [], [], timeout)
+        if not ready:
+            return b""
+        try:
+            chunk = os.read(self.master_fd, READ_CHUNK)
+        except OSError as error:
+            if error.errno == errno.EIO:
+                self.poll()
+                return b""
+            raise
+        if not chunk:
+            self.poll()
+        return chunk
+
+    def resize(self, rows: int, cols: int) -> None:
+        if rows <= 0 or cols <= 0:
+            raise KirosError("host.size")
+        packed = struct.pack("HHHH", rows, cols, 0, 0)
+        fcntl.ioctl(self.master_fd, termios.TIOCSWINSZ, packed)
+
+    def detach(self) -> None:
+        self.detached = True
+
+    def attach(self) -> None:
+        self.detached = False
+
+    def terminate(self) -> None:
+        if self.ended is not None:
+            self._close()
+            return
+        try:
+            os.killpg(os.getpgid(self.pid), signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            try:
+                os.kill(self.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + END_TIMEOUT
+        while time.monotonic() < deadline and self.poll():
+            time.sleep(0.05)
+        if self.ended is None:
+            try:
+                os.killpg(os.getpgid(self.pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            self.poll()
+        self._close()
+
+    def _close(self) -> None:
+        if self.master_fd is not None:
+            try:
+                os.close(self.master_fd)
+            except OSError:
+                pass
+            self.master_fd = None
+        if self.ended is None:
+            self.ended = time.time()
+
+    def record(self) -> dict:
+        return {
+            "id": self.id,
+            "cli": self.cli,
+            "team_id": self.team_id,
+            "member_id": self.member_id,
+            "pid": self.pid,
+            "generation": self.generation,
+            "state": "running" if self.running else "ended",
+            "detached": self.detached,
+            "started": self.started,
+            "ended": self.ended,
+            "returncode": self.returncode,
+            "command": self.command,
+        }
+
+
+class SessionHost:
+    """In-process registry. Layout and team changes never touch these sessions."""
+
+    def __init__(self, env=None):
+        self.env = env
+        self.sessions: dict[str, HostSession] = {}
+
+    def start(self, command, *, cli, team_id, member_id, cwd, env=None) -> HostSession:
+        with _registry_lock(self.env):
+            records = read_registry(self.env)
+            session_id = next_session_id(records, team_id, cli)
+            session = HostSession.start(
+                command,
+                session_id=session_id,
+                cli=cli,
+                team_id=team_id,
+                member_id=member_id,
+                cwd=cwd,
+                env=env,
+            )
+            records.append(session.record())
+            write_registry(records, self.env)
+        self.sessions[session_id] = session
+        return session
+
+    def get(self, session_id: str) -> HostSession:
+        session = self.sessions.get(session_id)
+        if session is None:
+            raise KirosError("host.session_unknown", session=session_id)
+        return session
+
+    def detach(self, session_id: str) -> HostSession:
+        session = self.get(session_id)
+        session.detach()
+        self._persist(session)
+        return session
+
+    def attach(self, session_id: str) -> HostSession:
+        session = self.get(session_id)
+        session.attach()
+        self._persist(session)
+        return session
+
+    def stop(self, session_id: str) -> HostSession:
+        session = self.get(session_id)
+        session.terminate()
+        self._persist(session)
+        return session
+
+    def _persist(self, session: HostSession) -> None:
+        with _registry_lock(self.env):
+            records = read_registry(self.env)
+            for index, record in enumerate(records):
+                if (
+                    record.get("id") == session.id
+                    and record.get("generation") == session.generation
+                ):
+                    records[index] = session.record()
+                    break
+            write_registry(records, self.env)
+
+    def close(self) -> None:
+        for session in list(self.sessions.values()):
+            session.terminate()
+            self._persist(session)
+        self.sessions.clear()
+
+
+def reconcile(env=None) -> list[dict]:
+    """Mark records whose process is gone as ended; return the current registry."""
+    with _registry_lock(env):
+        records = read_registry(env)
+        changed = False
+        for record in records:
+            if record.get("state") == "running" and not pid_alive(int(record.get("pid", 0))):
+                record["state"] = "ended"
+                record["ended"] = record.get("ended") or time.time()
+                changed = True
+        if changed:
+            write_registry(records, env)
+    return records
+
+
+# --- Detached supervisor: one session alive across CLI invocations -------------
+
+
+async def _supervise(session: HostSession, sock_path: Path, log_handle) -> None:
+    loop = asyncio.get_running_loop()
+    clients: set[asyncio.StreamWriter] = set()
+    finished = asyncio.Event()
+
+    def pump() -> None:
+        try:
+            chunk = os.read(session.master_fd, READ_CHUNK)
+        except BlockingIOError:
+            return
+        except OSError as error:
+            if error.errno == errno.EIO:
+                chunk = b""
+            else:
+                raise
+        if chunk:
+            log_handle.write(chunk)
+            for writer in tuple(clients):
+                try:
+                    writer.write(chunk)
+                except Exception:
+                    clients.discard(writer)
+        if not chunk:
+            session.poll()
+            if not session.running:
+                loop.remove_reader(session.master_fd)
+                finished.set()
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        clients.add(writer)
+        try:
+            while True:
+                line = await reader.readline()
+                if not line:
+                    break
+                try:
+                    request = json.loads(line)
+                except ValueError:
+                    request = {}
+                response = _serve_request(session, request, Path(log_handle.name))
+                writer.write(json.dumps(response, ensure_ascii=False).encode() + b"\n")
+                await writer.drain()
+                if request.get("action") == "stop":
+                    break
+        except (ConnectionError, asyncio.CancelledError):
+            pass
+        finally:
+            clients.discard(writer)
+            writer.close()
+
+    loop.add_reader(session.master_fd, pump)
+    sock_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    sock_path.unlink(missing_ok=True)
+    server = await asyncio.start_unix_server(handle, path=str(sock_path))
+    os.chmod(sock_path, 0o600)
+
+    async def watch() -> None:
+        while session.running:
+            await asyncio.sleep(0.2)
+            session.poll()
+        finished.set()
+
+    watcher = asyncio.create_task(watch())
+    try:
+        await finished.wait()
+    finally:
+        watcher.cancel()
+        try:
+            loop.remove_reader(session.master_fd)
+        except (KeyError, ValueError):
+            pass
+        server.close()
+        await server.wait_closed()
+        for writer in tuple(clients):
+            writer.close()
+        log_handle.close()
+        session._close()
+        sock_path.unlink(missing_ok=True)
+        _mark_ended(session)
+
+
+def _serve_request(session: HostSession, request: dict, log: Path) -> dict:
+    action = request.get("action")
+    if action == "status":
+        session.poll()
+        return session.record()
+    if action == "read":
+        tail = int(request.get("tail", 4096))
+        try:
+            data = log.read_bytes()[-tail:] if tail > 0 else b""
+        except OSError:
+            data = b""
+        return {"id": session.id, "output": data.decode("utf-8", "replace")}
+    if action == "write":
+        text = request.get("text", "")
+        session.write(text.encode("utf-8"))
+        return {"id": session.id, "written": len(text)}
+    if action == "resize":
+        session.resize(int(request.get("rows", 24)), int(request.get("cols", 80)))
+        return {"id": session.id, "rows": request.get("rows"), "cols": request.get("cols")}
+    if action == "detach":
+        session.detach()
+        _mark_detached(session)
+        return session.record()
+    if action == "attach":
+        session.attach()
+        _mark_detached(session)
+        return session.record()
+    if action == "stop":
+        session.terminate()
+        return session.record()
+    return {"error": "unknown_action"}
+
+
+def _mark_ended(session: HostSession) -> None:
+    with _registry_lock():
+        records = read_registry()
+        for index, record in enumerate(records):
+            if record.get("id") == session.id and record.get("generation") == session.generation:
+                records[index] = session.record()
+        write_registry(records)
+
+
+def _mark_detached(session: HostSession) -> None:
+    _mark_ended(session)
+
+
+def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> int:
+    """Entry point of the detached supervisor process (not the calling CLI)."""
+    session = HostSession.start(
+        command,
+        session_id=record["id"],
+        cli=record["cli"],
+        team_id=record["team_id"],
+        member_id=record["member_id"],
+        cwd=cwd,
+        env=env,
+    )
+    with _registry_lock():
+        records = read_registry()
+        for index, item in enumerate(records):
+            if item.get("id") == session.id:
+                records[index] = session.record()
+        write_registry(records)
+    sock = socket_path(session.id)
+    log = log_path(session.id)
+    log.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(log, "ab", buffering=0) as log_handle:
+        try:
+            asyncio.run(_supervise(session, sock, log_handle))
+        except KeyboardInterrupt:
+            session.terminate()
+    return 0
+
+
+def client_request(session_id: str, request: dict, env=None) -> dict:
+    """Send one JSON request to a running session's supervisor socket."""
+    import socket
+
+    path = socket_path(session_id, env)
+    if not path.exists():
+        raise KirosError("host.session_offline", session=session_id)
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(SESSION_SOCKET_TIMEOUT)
+        try:
+            connection.connect(str(path))
+        except OSError:
+            raise KirosError("host.session_offline", session=session_id) from None
+        connection.sendall(json.dumps(request).encode() + b"\n")
+        buffer = b""
+        while not buffer.endswith(b"\n"):
+            chunk = connection.recv(READ_CHUNK)
+            if not chunk:
+                break
+            buffer += chunk
+    try:
+        return json.loads(buffer)
+    except ValueError:
+        raise KirosError("host.session_offline", session=session_id) from None

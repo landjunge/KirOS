@@ -20,6 +20,38 @@ Each OpenRouter chat turn is one `agent.execute` task for KiraBridge's OpenRoute
 | `kiros team codex-once TEAM MESSAGE --codex PATH --workdir PATH` | Opt-in pilot for one active Team question or work message from a recorded sender session, explicitly addressed to the authenticated `kiros#…` session. Uses the existing `KIRABRIDGE_SESSION_FILE` for authentication. It runs one owned read-only Codex thread, or reuses the result already verified for that message. It acknowledges the original only after verifying the correlated Team reply. Output contains status and message IDs. |
 | `kiros mcp tools`, `kiros mcp call TOOL [JSON]` | Lists the service's granted MCP tools, or calls one with a JSON object and prints the JSON reply. A reply with `error` exits 2. |
 
+## Session host (`kiros host`)
+
+The portable host core manages saved teams, launch profiles, terminal layouts and owned CLI sessions. It reads and writes the same workspace document as the native Family surface, so the terminal and the app share one saved configuration. [Host core](../src/kiros/host.py) · [Session host](../src/kiros/host_session.py) · [Host commands](../src/kiros/host_commands.py)
+
+| Entry | Behavior |
+| --- | --- |
+| `kiros host team list [--json]` | Lists saved teams (`id  name  (N profiles)`), or the raw team objects with `--json`. |
+| `kiros host team create NAME [--thread ID] [--bridge-team ID]` | Creates a team and selects it; prints its id. `--thread` links a ThreadDesk thread, `--bridge-team` a KiraBridge team. |
+| `kiros host team edit TEAM [--name N] [--thread ID\|none] [--bridge-team ID\|none]` | Renames a team or changes its links; `none` clears a link. `TEAM` is an id or name. |
+| `kiros host team delete TEAM` / `team select TEAM` | Deletes a team (selection moves to the first remaining) or selects one. |
+| `kiros host member add TEAM --cli CLI [--model M] [--role coordinator\|worker] [--name N]` | Adds a launch profile and a layout slot for it; prints the member id. `CLI` is `codex`, `claude`, `qwen`, `grok` or `kiros`. A team has at most one coordinator. |
+| `kiros host member list TEAM [--json]` / `member remove TEAM MEMBER` | Lists profiles, or removes a profile and its layout slots. |
+| `kiros host layout show TEAM [--json]` | Shows the mode and the computed canvas fraction per slot (`x,y,width,height` in 0..1, `*` marks visible). |
+| `kiros host layout mode TEAM MODE` | Sets `single`, `grid`, `horizontal`, `vertical` or `free`. |
+| `kiros host layout select TEAM PANE` | Puts the single view on one slot. |
+| `kiros host layout resize TEAM PANE [--weight F] [--frame x,y,w,h]` | Sets a split weight (horizontal/vertical) or a free frame. Weights are finite and > 0; frames must fit the canvas. |
+| `kiros host layout maximize TEAM PANE\|none` | Maximizes one slot or clears it. Other slots keep their sessions; only the presentation collapses. |
+| `kiros host session start TEAM MEMBER [--workdir DIR] [--command CMD]` | Starts one owned CLI process in an owned PTY and prints its status JSON (`id`, `pid`, `generation`, `state`). Without `--command` the launch is prepared through KiraBridge's `kiros_workspace` gateway (CLI profile, model, work folder, issued session identity). `--command` hosts an explicit command (headless use). The id is `<cli>#<n>`, allocated per team and never reused. |
+| `kiros host session list [TEAM] [--json]` | Lists session records; dead processes are reconciled to `ended`. |
+| `kiros host session status SESSION` / `read SESSION [--tail N]` / `write SESSION TEXT` | Shows state/process/identity, reads recent terminal output, or sends input. |
+| `kiros host session resize SESSION --rows R --cols C` | Sets the PTY window size. |
+| `kiros host session detach SESSION` / `attach SESSION` | Marks the terminal detached to its own window or re-attached. The same pid and generation keep running; nothing restarts. |
+| `kiros host session stop SESSION` | Ends the session (SIGTERM, then SIGKILL after a bounded wait). |
+
+Layout, team and selection changes never restart a running session. A detached supervisor keeps one session alive across CLI invocations and serves a local socket; closing a detached window re-attaches the same session. Only an explicit stop or the child exiting ends it. External Mac terminals stay with KiraBridge; the host launches only its own CLI processes.
+
+| Item | Behavior |
+| --- | --- |
+| Workspace document | `~/.config/kirabridge/kiros-workspace.json`, `{version: 1, workspace: {teams, selectedTeamID}}`; `KIROS_WORKSPACE_FILE` or `XDG_CONFIG_HOME` relocate it. Private (0600, owner-only), atomic replace, lock sidecar and optimistic concurrency: a concurrent change aborts the save. Same schema and rules as the native store. |
+| Session state | Registry and terminal logs under `XDG_STATE_HOME/kiros` (`sessions.json`, `sessions/<id>.log`, `<id>.err.log`). IPC sockets live in a short runtime dir (`KIROS_RUNTIME_DIR`, else `XDG_RUNTIME_DIR/kiros`, else the state sessions dir) because macOS caps AF_UNIX paths at 104 bytes. |
+| Errors | Invalid names, frames, weights, unknown teams/profiles/slots/sessions and an unreachable supervisor print one line and exit 2. |
+
 ## KiraBridge connection
 
 | Item | Behavior |
@@ -39,8 +71,8 @@ Each OpenRouter chat turn is one `agent.execute` task for KiraBridge's OpenRoute
 
 The macOS Family surface has a KirOS workspace for embedded CLI sessions. A team tab selects a saved configuration and layout. Its CLI tabs select individual sessions. The workspace offers a team editor, single, grid, horizontal, vertical and free arrangements, resizing, maximizing and detaching. A detached window uses the same terminal view and owned PTY. Closing that window returns the terminal to the workspace. Switching a team or the Family product leaves the running sessions available. Opening a saved configuration after an application restart restores its configuration and layout. Starting a CLI then creates a new process and session identity.
 
-The left sidebar uses the selected team as context. The right sidebar shows work results. The Family controls handle sidebar visibility and sizing. Existing external Mac terminals are managed by KiraBridge. Interactive terminals accept the user's typed input. A native CLI completion or Team reply requires evidence from that CLI's supported interface. The `codex-once` command uses its own app-server process and does not attach it to an interactive PTY. [KirOS specification](SPEC.md) · [Family UI schema](https://github.com/landjunge/KiraBridge/blob/main/docs/UI-SCHEMA.md)
+The left sidebar uses the selected team as context. The right sidebar shows work results. The Family controls handle sidebar visibility and sizing. Existing external Mac terminals are managed by KiraBridge. Interactive terminals accept the user's typed input. A native CLI completion or Team reply requires evidence from that CLI's supported interface. The `codex-once` command uses its own app-server process and does not attach it to an interactive PTY. The native surface and the portable `kiros host` core share one workspace document; the host core provides the same team, layout and session-identity model headlessly and for other platforms. [KirOS specification](SPEC.md) · [Family UI schema](https://github.com/landjunge/KiraBridge/blob/main/docs/UI-SCHEMA.md)
 
 ## Verification
 
-Run `uv run --locked pytest -q` for the CLI, host probe and isolated KiraBridge Team tests. The Team test sends to one session, verifies the sibling session cannot read the request and reads the correlated response after acknowledgement. `uv run --locked kiros --version` and `uv run --locked kiros --help` need no KiraBridge service. [CLI tests](../tests/test_cli.py) · [Team pilot test](../tests/test_codex_team_once.py) · [CI workflow](../.github/workflows/ci.yml)
+Run `uv run --locked pytest -q` for the CLI, host probe, isolated KiraBridge Team, workspace host and owned-session tests. The Team test sends to one session, verifies the sibling session cannot read the request and reads the correlated response after acknowledgement. The host tests cover the saved workspace (validation, optimistic concurrency, layout frames for every mode) and owned PTY sessions: one process and identity survive layout, team, maximize, detach and re-attach changes, and a detached supervisor serves start/read/write/resize/detach/stop across CLI invocations. `uv run --locked kiros --version` and `uv run --locked kiros --help` need no KiraBridge service. [CLI tests](../tests/test_cli.py) · [Team pilot test](../tests/test_codex_team_once.py) · [Host tests](../tests/test_host.py) · [Session tests](../tests/test_host_session.py) · [CI workflow](../.github/workflows/ci.yml)

@@ -23,8 +23,20 @@ Die interaktive PTY meldet Prozessbeobachtungen. Ein belegter Arbeitszustand ode
 
 Bei erneuter Zustellung behält ein Auftrag seine Kennung. Ein laufender Auftrag behält seinen Lauf. Die zugehörige Sitzung bekommt für einen abgeschlossenen Auftrag sein gespeichertes Ergebnis. Ein ungeklärter Auftrag bleibt `unknown`, bis sich der ursprüngliche Ausgang belegen lässt. [Codex-Host und Auftragsbelege](CODEX-HOST.md)
 
+## Portabler Host-Kern
+
+`kiros host` stellt den portablen, headless nutzbaren Kern des Sitzungshosts bereit und teilt das gespeicherte Arbeitsflächen-Dokument mit der nativen Family-Oberfläche (`~/.config/kirabridge/kiros-workspace.json`, `{version, workspace}`). Teams halten Startprofile (CLI, Modell, Rolle) und ein Layout wiederverwendbarer Platz-Slots; der laufende Prozess und seine Sitzungskennung liegen im Sitzungs-Host, nicht im Dokument.
+
+- Team-Editor-Daten: `team create/edit/delete/select`, `member add/list/remove` (höchstens ein Koordinator je Team).
+- Layout: `layout show/mode/select/resize/maximize` für Einzelansicht, Raster, horizontale/vertikale Splits und freie Anordnung mit Gewichten und Fensteranteilen. Maximieren und Auswahl ändern nur die Darstellung; Plätze und ihre Sitzungen bleiben.
+- Eigene Sitzungen: `session start` startet einen CLI-Prozess in einer eigenen PTY mit fester Kennung `<cli>#<n>` je Team (nie wiederverwendet). Ohne `--command` wird der Start über das KiraBridge-`kiros_workspace`-Gateway vorbereitet (Profil, Modell, Arbeitsordner, ausgestellte Sitzungskennung); `--command` hostet einen expliziten Befehl. Ein abgesetzter Supervisor hält die Sitzung über CLI-Aufrufe hinweg und bedient einen lokalen Socket für `status/read/write/resize/detach/attach/stop`.
+- Erhalt der Sitzung: Layout-, Team-, Maximieren-, Auskoppel- und Einhäng-Wechsel starten den Prozess nie neu; dieselbe PID und Generation laufen weiter. Nur ein explizites Stop oder das Ende des Kindes beendet die Sitzung. Externe Mac-Terminals bleiben KiraBridge.
+
+Die gespeicherte Arbeitsfläche wird privat (0600), atomar und mit optimistischer Nebenläufigkeit geschrieben; eine gleichzeitige Änderung bricht den Speichervorgang ab. IPC-Sockets liegen in einem kurzen Runtime-Verzeichnis, da macOS AF_UNIX-Pfade auf 104 Bytes begrenzt. [Host-Kern](../src/kiros/host.py) · [Sitzungs-Host](../src/kiros/host_session.py) · [UI-Schema](UI-SCHEMA.md)
+
 ## Abnahme
 
 - Native Tests verwenden eigene Test-PTYs. Start, Auswahl, Teamwechsel, Layoutwechsel, Maximieren, Auskoppeln und Wiedereinhängen sind anhand derselben Prozess- und Sitzungsidentität vergleichbar. Die gespeicherten Einstellungen werden nach einem Neustart zurückgelesen.
+- Der portable Host-Kern ist headless getestet: Arbeitsfläche (Validierung, optimistische Nebenläufigkeit, Fensteranteile je Modus) und eigene PTY-Sitzungen (eine Prozess- und Sitzungsidentität über Layout-, Team-, Maximieren-, Auskoppel- und Einhäng-Wechsel; abgesetzter Supervisor für Start/Lesen/Schreiben/Größe/Auskoppeln/Stopp über CLI-Aufrufe hinweg). [Host-Tests](../tests/test_host.py) · [Sitzungs-Tests](../tests/test_host_session.py)
 - Die aktuelle Codex-Abnahme nach KirOS Arbeiten #20 umfasst gezielten Textversand, Zuordnung zur vorgesehenen CLI-Sitzung, Antwort, Quittung und manuellen Abruf durch Kira. Der Team-Test verwendet einen isolierten KiraBridge-Dienst und einen synthetischen Codex-Prozess. Die Probe erfasst außerdem Wiederzustellung und `unknown`.
 - Reale Providerläufe, die native Abschlussmeldung je interaktiver CLI und die spätere Sprachabnahme sind eigene Nachweise. Die exklusive Work-Chat-Ursprungsroute und automatische Weckung sind zurückgestellt. [UI-Schema und Prüfbefehle](UI-SCHEMA.md)
