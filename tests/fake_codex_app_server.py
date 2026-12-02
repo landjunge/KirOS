@@ -10,7 +10,7 @@ contradiction, sent only when the process is asked to end), hold-stdout (the chi
 output pipe stays open, so the reader cannot finish), probe (what scripts/codex_host_probe.py
 needs: turns end after 0.6 s, a task text with DREI loses its turn/start answer, a task text
 with "Schreibe die Zahlen" keeps running), probe-no-final (probe without final answers).
-FILE counts turn/start requests across restarts.
+FILE counts turn/start requests across restarts, in total and per clientUserMessageId (by_client).
 """
 
 import json
@@ -38,9 +38,11 @@ def event(method, params):
     write({"method": method, "params": params})
 
 
-def count_turn_start():
+def count_turn_start(client_id=None):
     state = json.loads(state_file.read_text()) if state_file.exists() else {"turn_starts": 0}
     state["turn_starts"] += 1
+    by_client = state.setdefault("by_client", {})
+    by_client[client_id] = by_client.get(client_id, 0) + 1
     state_file.write_text(json.dumps(state))
     return state["turn_starts"]
 
@@ -118,7 +120,7 @@ for line in sys.stdin:
         threads += 1
         write({"id": identifier, "result": {"thread": {"id": f"thread-{threads}"}}})
     elif method == "turn/start":
-        number = count_turn_start()
+        number = count_turn_start(params.get("clientUserMessageId"))
         thread_id = params["threadId"]
         text = params["input"][0]["text"]
         if mode == "steer-when-busy" and active.get(thread_id):

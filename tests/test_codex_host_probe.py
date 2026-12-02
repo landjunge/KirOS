@@ -76,6 +76,9 @@ def good(tmp_path_factory):
     [
         (lambda r: r["turn_start_sent"].update({"probe-a": 2}), "turn/start count"),
         (lambda r: r["turn_start_sent"].update({"probe-e": 1}), "turn/start count"),
+        (lambda r: r["turn_start_sent"].update({"probe-extra": 1}), "turn/start count"),
+        (lambda r: r["turn_start_sent"].update({"probe-a": True}), "turn/start count"),
+        (lambda r: r.update({"turn_start_sent_total": 4.0}), "turn/start count total"),
         (lambda r: r.update({"closed_cleanly": False}), "read to its end"),
         (lambda r: r["cases"].pop("D_abort_before_end"), "D_abort_before_end: no evidence"),
         (
@@ -108,6 +111,119 @@ def good(tmp_path_factory):
 )
 def test_check_names_every_missing_or_wrong_proof(good, change, expected):
     assert probe.check(good) == [], good
+    broken = copy.deepcopy(good)
+    change(broken)
+    assert any(expected in text for text in probe.check(broken)), probe.check(broken)
+
+
+@pytest.fixture(scope="module")
+def good_independent(tmp_path_factory):
+    import asyncio
+
+    base = tmp_path_factory.mktemp("probe-independent")
+    counts = base / "turns.json"
+    report = asyncio.run(probe.run(launcher(base, "probe"), base / "run", "kiros#7", counts))
+    return report, counts
+
+
+def test_independent_count_is_reconciled_with_the_probe(good_independent):
+    report, path = good_independent
+    assert probe.check(report) == [], report
+    assert report["independent_turn_starts"] == probe.EXPECTED_TURN_STARTS
+    assert report["independent_turn_starts_total"] == 4
+    assert json.loads(path.read_text())["turn_starts"] == 4
+    assert "server's own count" in report["evidence_scope"]
+
+
+def test_without_a_count_file_the_scope_is_explicit(good):
+    assert "independent_turn_starts" not in good
+    assert "no independent count" in good["evidence_scope"]
+
+
+async def test_an_absent_count_file_fails(tmp_path):
+    report = await probe.run(
+        launcher(tmp_path, "probe"), tmp_path / "run", "kiros#7", tmp_path / "missing.json"
+    )
+    assert report["independent_turn_starts"] is None
+    assert any("absent or unreadable" in t for t in probe.check(report))
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (lambda r: r["independent_turn_starts"].update({"probe-a": 2}), "independent turn/start"),
+        (lambda r: r["independent_turn_starts"].update({"probe-e": 1}), "independent turn/start"),
+        (lambda r: r.update({"independent_turn_starts": None}), "absent or unreadable"),
+        (
+            lambda r: r["turn_start_sent"].update({"probe-b": 2}),
+            "differs from the probe's own count",
+        ),
+    ],
+)
+def test_mismatched_independent_counts_fail(good_independent, change, expected):
+    report = copy.deepcopy(good_independent[0])
+    assert probe.check(report) == []
+    change(report)
+    assert any(expected in t for t in probe.check(report)), probe.check(report)
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (lambda data: data["by_client"].update({"probe-extra": 1}), "probe-extra"),
+        (lambda data: data["by_client"].update({"probe-extra": 0}), "probe-extra"),
+        (lambda data: data["by_client"].update({"null": 1}), "'null'"),
+        (lambda data: data["by_client"].update({"probe-a": True}), "integer counts"),
+        (lambda data: data["by_client"].update({"probe-a": 1.0}), "integer counts"),
+        (lambda data: data["by_client"].update({"probe-e": False}), "integer counts"),
+        (lambda data: data["by_client"].pop("probe-b"), "integer counts"),
+        (lambda data: data.update({"turn_starts": 5}), "count total 5"),
+        (lambda data: data.update({"turn_starts": 4.0}), "count total 4.0"),
+        (lambda data: data.pop("turn_starts"), "count total None"),
+    ],
+)
+def test_server_count_file_cannot_hide_extra_ids_or_wrong_number_types(
+    tmp_path, good_independent, change, expected
+):
+    original, source = good_independent
+    data = json.loads(source.read_text())
+    change(data)
+    path = tmp_path / "turns.json"
+    path.write_text(json.dumps(data))
+    independent = probe.read_independent(path)
+    report = dict(
+        original,
+        independent_turn_starts=independent["by_client"],
+        independent_turn_starts_total=independent["turn_starts"],
+    )
+    assert any(expected in problem for problem in probe.check(report)), probe.check(report)
+
+
+def test_server_count_file_with_duplicate_ids_is_unreadable(tmp_path):
+    path = tmp_path / "turns.json"
+    path.write_text('{"turn_starts": 4, "by_client": {"probe-a": 2, "probe-a": 1}}')
+    assert probe.read_independent(path) is None
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        (lambda r: r["final_state"]["probe-a"].update({"session": "kiros#8"}), "ledger session"),
+        (lambda r: r["final_state"]["probe-b"].update({"task_id": "probe-x"}), "ledger task"),
+        (lambda r: r["final_state"]["probe-c"].update({"thread_id": "thread-9"}), "ledger thread"),
+        (
+            lambda r: r["final_state"]["probe-d"].update({"generation": "other"}),
+            "ledger generation",
+        ),
+        (lambda r: r["generation_1"].update({"thread": None}), "thread ids not reported"),
+        (lambda r: r["final_state"]["probe-a"].update({"answer": "other"}), "ledger turn, answer"),
+        (
+            lambda r: r["final_state"]["probe-e"].update({"task_id": "probe-e"}),
+            "ledger record exists",
+        ),
+    ],
+)
+def test_wrong_task_session_or_thread_fails(good, change, expected):
     broken = copy.deepcopy(good)
     change(broken)
     assert any(expected in text for text in probe.check(broken)), probe.check(broken)

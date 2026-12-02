@@ -1,6 +1,12 @@
 """Isolated probe of the KirOS Codex host against a real `codex app-server` (stdio).
 
-Usage: python scripts/codex_host_probe.py CODEX_EXECUTABLE EMPTY_FOLDER SESSION_ID
+Usage: python scripts/codex_host_probe.py CODEX_EXECUTABLE EMPTY_FOLDER SESSION_ID [COUNT_FILE]
+
+COUNT_FILE is optional: a JSON file the server itself writes with integer turn_starts
+and per-task integer counts in by_client,
+e.g. the fake app-server's --state file. Only with it is the turn/start count reconciled
+against an independent count; without it the report states that the count is the probe's
+own (evidence_scope) and claims nothing more.
 
 Own work folder and ledger, harmless tasks; never the managed daemon or another
 Codex session. Every turn/start KirOS sends is counted. Cases: A end then duplicate,
@@ -17,6 +23,7 @@ import asyncio
 import json
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 from kiros import codex_host
@@ -35,11 +42,11 @@ LOST_NOTE = "turn/start answer treated as lost"
 
 
 def short(record):
-    keys = ("state", "reason", "turn_id", "answer", "generation", "thread_id", "session")
+    keys = ("task_id", "state", "reason", "turn_id", "answer", "generation", "thread_id", "session")
     return {key: (record or {}).get(key) for key in keys}
 
 
-async def run(codex: str, root: Path, session: str) -> dict:
+async def run(codex: str, root: Path, session: str, count_file: Path | None = None) -> dict:
     work = root / "work"
     work.mkdir(parents=True, exist_ok=True)
     report = {"work": str(work), "session": session, "cases": {}}
@@ -100,6 +107,7 @@ async def run(codex: str, root: Path, session: str) -> dict:
 
         # C: lost turn/start answer while the process keeps running
         body_c = "Antworte nur mit dem Wort DREI."
+        original_timeout = codex_host.RPC_TIMEOUT
         codex_host.RPC_TIMEOUT = 0.0005
         try:
             await host.submit("probe-c", body_c)
@@ -107,7 +115,7 @@ async def run(codex: str, root: Path, session: str) -> dict:
         except TimeoutError:
             lost = LOST_NOTE
         finally:
-            codex_host.RPC_TIMEOUT = 30.0
+            codex_host.RPC_TIMEOUT = original_timeout
         after_loss = short(ledger.get("probe-c"))
         again = await host.submit("probe-c", body_c)
         done_c = await host.wait("probe-c", timeout=240)
@@ -127,7 +135,11 @@ async def run(codex: str, root: Path, session: str) -> dict:
         drained.append(await server.close())
         server = await start()
         later = await CodexHost.open(server, ledger, work, session=session)
-        report["generation_2"] = {"pid": server.pid, "generation": later.generation}
+        report["generation_2"] = {
+            "pid": server.pid,
+            "generation": later.generation,
+            "thread": later.thread_id,
+        }
         redelivered = await later.submit("probe-d", body_d)
         stored_a = await later.submit("probe-a", body)  # verified result survives the process
         cases["D_abort_before_end"] = {
@@ -148,13 +160,46 @@ async def run(codex: str, root: Path, session: str) -> dict:
 
     # Only now, with every process output read to its end, the final state counts.
     report["closed_cleanly"] = len(drained) == 2 and all(drained)
-    report["turn_start_sent"] = {task: sent.count(task) for task in TASKS}
+    report["turn_start_sent"] = turn_counts(Counter(sent))
+    report["turn_start_sent_total"] = len(sent)
+    report["evidence_scope"] = "probe-counted turn/start only (no independent count)"
+    if count_file is not None:
+        report["evidence_scope"] = "turn/start count compared with the server's own count"
+        independent = read_independent(count_file)
+        report["independent_turn_starts"] = independent["by_client"] if independent else None
+        report["independent_turn_starts_total"] = (
+            independent["turn_starts"] if independent else None
+        )
     final = Ledger(ledger_path)
     try:
         report["final_state"] = {task: short(final.get(task)) for task in TASKS}
     finally:
         final.db.close()
     return report
+
+
+def turn_counts(counts: dict) -> dict:
+    """Supply only the expected zero count, retaining every observed ID."""
+    return {"probe-e": 0, **counts}
+
+
+def unique_object(pairs: list[tuple[str, object]]) -> dict:
+    values = dict(pairs)
+    if len(values) != len(pairs):
+        raise ValueError("duplicate key in server count file")
+    return values
+
+
+def read_independent(path: Path) -> dict | None:
+    """Read both server counts and retain unexpected IDs for validation."""
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+        by_client = state.get("by_client")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(by_client, dict):
+        return None
+    return {"by_client": turn_counts(by_client), "turn_starts": state.get("turn_starts")}
 
 
 def check(report: dict) -> list[str]:
@@ -180,23 +225,38 @@ def check(report: dict) -> list[str]:
         answer = record.get("answer")
         need(isinstance(answer, str) and bool(answer.strip()), f"{label}: no answer")
 
+    def counts_match(counts, total, label):
+        need(
+            isinstance(counts, dict)
+            and all(type(value) is int for value in counts.values())
+            and counts == EXPECTED_TURN_STARTS,
+            f"{label} {counts!r}, expected {EXPECTED_TURN_STARTS!r} with integer counts",
+        )
+        expected_total = sum(EXPECTED_TURN_STARTS.values())
+        need(
+            type(total) is int and total == expected_total,
+            f"{label} total {total!r}, expected integer {expected_total}",
+        )
+
     cases = report.get("cases") if isinstance(report.get("cases"), dict) else {}
 
     a = block(cases, "A_end_then_duplicate")
-    completed(block(a, "done"), "A done")
-    completed(block(a, "duplicate"), "A duplicate")
+    a_done, a_dup = block(a, "done"), block(a, "duplicate")
+    completed(a_done, "A done")
+    completed(a_dup, "A duplicate")
     need(
-        a.get("done", {}).get("answer") == a.get("duplicate", {}).get("answer")
-        and a.get("done", {}).get("turn_id") == a.get("duplicate", {}).get("turn_id"),
+        a_done.get("answer") == a_dup.get("answer")
+        and a_done.get("turn_id") == a_dup.get("turn_id"),
         "A: the duplicate is not the stored result of the same turn",
     )
 
     b = block(cases, "B_duplicate_during_turn")
-    completed(block(b, "done"), "B done")
+    b_done = block(b, "done")
+    completed(b_done, "B done")
     need(
         block(b, "first").get("turn_id")
         == block(b, "during").get("turn_id")
-        == block(b, "done").get("turn_id"),
+        == b_done.get("turn_id"),
         "B: the duplicate did not stay on the running turn",
     )
     e = block(cases, "E_second_task_while_busy")
@@ -205,11 +265,12 @@ def check(report: dict) -> list[str]:
 
     c = block(cases, "C_lost_start_answer")
     need(c.get("note") == LOST_NOTE, "C: the lost start answer was not exercised")
-    completed(block(c, "done"), "C done")
+    c_done = block(c, "done")
+    completed(c_done, "C done")
     # Right after the loss the events may not have bound the turn yet: unbound is fine,
     # another turn is not (the turn/start count below also holds it to exactly one).
     need(
-        block(c, "redelivery").get("turn_id") in {None, block(c, "done").get("turn_id")},
+        block(c, "redelivery").get("turn_id") in (None, c_done.get("turn_id")),
         "C: the redelivery did not stay on the bound turn",
     )
 
@@ -227,7 +288,8 @@ def check(report: dict) -> list[str]:
     stored = block(cases, "A_after_process_end")
     completed(stored, "A after process end")
     need(
-        stored.get("answer") == a.get("done", {}).get("answer"),
+        stored.get("answer") == a_done.get("answer")
+        and stored.get("turn_id") == a_done.get("turn_id"),
         "A: the stored answer changed after the process ended",
     )
 
@@ -238,25 +300,69 @@ def check(report: dict) -> list[str]:
         "the second process is not a new generation",
     )
     need(report.get("closed_cleanly") is True, "a process output was not read to its end")
-    need(
-        report.get("turn_start_sent") == EXPECTED_TURN_STARTS,
-        f"turn/start count {report.get('turn_start_sent')!r}, expected {EXPECTED_TURN_STARTS!r}",
+    counts_match(
+        report.get("turn_start_sent"), report.get("turn_start_sent_total"), "turn/start count"
     )
+    if "independent_turn_starts" in report:
+        independent = report["independent_turn_starts"]
+        need(independent is not None, "independent turn/start count: absent or unreadable")
+        if independent is not None:
+            total = report.get("independent_turn_starts_total")
+            counts_match(independent, total, "independent turn/start count")
+            need(
+                independent == report.get("turn_start_sent")
+                and total == report.get("turn_start_sent_total"),
+                "independent turn/start count differs from the probe's own count",
+            )
     final = block(report, "final_state")
+    # Exact identity: every record belongs to its task, this session, the first thread
+    # and process generation (the ledger keeps them across the restart).
+    thread, generation = first.get("thread"), first.get("generation")
+    need(bool(thread) and bool(second.get("thread")), "thread ids not reported")
+    session = report.get("session")
+    need(isinstance(session, str) and bool(session), "session id not reported")
+    observed = {"probe-a": a_done, "probe-b": b_done, "probe-c": c_done, "probe-d": aborted}
     for task, state in EXPECTED_FINAL.items():
+        record = block(final, task)
         need(
-            block(final, task).get("state") == state,
-            f"final state of {task}: {block(final, task).get('state')!r}, expected {state!r}",
+            record.get("state") == state,
+            f"final state of {task}: {record.get('state')!r}, expected {state!r}",
+        )
+        if state is None:
+            need(
+                all(value is None for value in record.values()),
+                f"{task}: an unexpected ledger record exists",
+            )
+            continue
+        need(record.get("task_id") == task, f"{task}: ledger task {record.get('task_id')!r}")
+        need(
+            record.get("session") == session,
+            f"{task}: ledger session {record.get('session')!r}, expected {session!r}",
+        )
+        need(
+            record.get("thread_id") == thread,
+            f"{task}: ledger thread {record.get('thread_id')!r}",
+        )
+        need(
+            record.get("generation") == generation,
+            f"{task}: ledger generation {record.get('generation')!r}",
+        )
+        case = observed[task]
+        need(
+            all(record.get(key) == case.get(key) for key in ("turn_id", "answer", "reason")),
+            f"{task}: ledger turn, answer or reason differs from the observed outcome",
         )
     return problems
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 3:
+    if len(argv) not in (3, 4):
         print(__doc__, file=sys.stderr)
         return 2
     started = time.time()
-    report = asyncio.run(run(argv[0], Path(argv[1]), argv[2]))
+    report = asyncio.run(
+        run(argv[0], Path(argv[1]), argv[2], Path(argv[3]) if len(argv) == 4 else None)
+    )
     report["seconds"] = round(time.time() - started, 1)
     report["problems"] = check(report)
     report["ok"] = not report["problems"]
