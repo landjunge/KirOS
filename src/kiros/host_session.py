@@ -31,6 +31,7 @@ import termios
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from uuid import UUID
 
 from kiros.errors import KirosError
 
@@ -112,7 +113,9 @@ def next_session_id(records: list[dict], team_id: str, cli: str) -> str:
     highest = 0
     prefix = f"{cli}#"
     for record in records:
-        if record.get("team_id") == team_id and str(record.get("id", "")).startswith(prefix):
+        if same_workspace_id(record.get("team_id"), team_id) and str(
+            record.get("id", "")
+        ).startswith(prefix):
             suffix = record["id"][len(prefix) :]
             if suffix.isdigit():
                 highest = max(highest, int(suffix))
@@ -132,10 +135,23 @@ def pid_alive(pid: int) -> bool:
 OWNERS = ("python", "swift")
 
 
-def register_external(record: dict, env=None) -> dict:
+def same_workspace_id(left: object, right: object) -> bool:
+    """The native surface spells UUIDs differently. Keep other IDs exact."""
+    if not isinstance(left, str) or not isinstance(right, str) or not left or not right:
+        return False
+    if left == right:
+        return True
+    try:
+        return UUID(left) == UUID(right)
+    except ValueError:
+        return False
+
+
+def register_external(record: dict, env=None, *, exclusive: bool = False) -> dict:
     """Record a session owned by another holder (the native surface) under its
     canonical identity. One record per id; a repeat call refreshes it in place.
-    The owner keeps the PTY; this registry only shares the identity."""
+    The owner keeps the PTY; this registry only shares the identity.
+    An exclusive registration returns the member's existing live or starting record."""
     if record.get("owner") not in OWNERS:
         raise KirosError("host.owner")
     if not isinstance(record.get("id"), str) or not record["id"]:
@@ -158,14 +174,31 @@ def register_external(record: dict, env=None) -> dict:
     }
     with _registry_lock(env):
         records = read_registry(env)
+        if exclusive:
+            team, member = entry["team_id"], entry["member_id"]
+            if not isinstance(team, str) or not team or not isinstance(member, str) or not member:
+                raise KirosError("host.session_invalid")
+            existing = find_active(records, team, member)
+            if existing is not None:
+                return existing
         for index, existing in enumerate(records):
             if existing.get("id") == entry["id"]:
+                if exclusive and not (
+                    same_workspace_id(existing.get("team_id"), entry["team_id"])
+                    and same_workspace_id(existing.get("member_id"), entry["member_id"])
+                ):
+                    raise KirosError("host.session_invalid")
                 records[index] = entry
                 break
         else:
             records.append(entry)
         write_registry(records, env)
     return entry
+
+
+def claim_external(record: dict, env=None) -> dict:
+    """Reserve one team member, returning the reservation or its incumbent."""
+    return register_external(record, env, exclusive=True)
 
 
 def unregister(session_id: str, env=None) -> bool:
@@ -180,10 +213,14 @@ def unregister(session_id: str, env=None) -> bool:
 
 
 def find_active(records: list[dict], team_id: str, member_id: str) -> dict | None:
-    """The live session for one team member, whichever holder owns it."""
+    """The live or starting session for one member, whichever holder owns it."""
     for record in records:
-        if record.get("team_id") != team_id or record.get("member_id") != member_id:
+        if not same_workspace_id(record.get("team_id"), team_id) or not same_workspace_id(
+            record.get("member_id"), member_id
+        ):
             continue
+        if record.get("state") == "starting":
+            return record
         if record.get("state") != "running":
             continue
         pid = record.get("pid")

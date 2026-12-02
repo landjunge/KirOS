@@ -5,8 +5,11 @@ from __future__ import annotations
 import os
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
+from kirabridge.bridge_core.models import BridgeError
 
 from kiros import host, host_commands, host_session
 from kiros.errors import KirosError
@@ -308,3 +311,115 @@ def test_cli_start_uses_gateway_identity_as_canonical_id(fake_cli, tmp_path, cap
     finally:
         host_commands.run(["session", "stop", "codex#7"])
         capsys.readouterr()
+
+
+def test_exclusive_registration_returns_one_winner_with_uuid_spellings():
+    team = "B5B8E78A-2C9B-4ED3-AEBD-F0E5C6E67C84"
+    member = "0132CF6E-27E1-4676-98EE-E14C5B0CA098"
+    bridge = Barrier(2)
+
+    def claim(record):
+        bridge.wait(timeout=5)
+        return host_session.claim_external(record)
+
+    native = {
+        "id": "codex#7",
+        "owner": "swift",
+        "team_id": team.lower(),
+        "member_id": member.lower(),
+    }
+    portable = {"id": "codex#8", "owner": "python", "team_id": team, "member_id": member}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(claim, native | {"state": "starting"})
+        second = pool.submit(claim, portable | {"state": "starting"})
+        winner = first.result(timeout=5)
+        assert second.result(timeout=5) == winner
+    assert host_session.read_registry() == [winner]
+    assert host_session.find_active([winner], team, member) == winner
+
+
+def test_legacy_non_uuid_ids_are_not_casefolded():
+    row = {"id": "codex#1", "owner": "swift", "team_id": "Team-One", "member_id": "Member-One"}
+    record = host_session.register_external(row, exclusive=True)
+    assert host_session.find_active([record], "Team-One", "Member-One") == record
+    assert host_session.find_active([record], "team-one", "Member-One") is None
+    assert host_session.find_active([record], "Team-One", "member-one") is None
+
+
+def test_cli_lists_and_adopts_gateway_native_uuid_spellings(capsys, monkeypatch):
+    assert host_commands.run(["team", "create", "Alpha"]) == 0
+    team = capsys.readouterr().out.strip()
+    assert host_commands.run(["member", "add", team, "--cli", "codex"]) == 0
+    member = capsys.readouterr().out.strip()
+    record = host_session.claim_external(
+        {"id": "codex#5", "owner": "swift", "team_id": team.lower(), "member_id": member.lower()}
+    )
+    before = host.workspace_path().read_bytes()
+    monkeypatch.setattr(host_commands, "_prepare", lambda *_: pytest.fail("must adopt"))
+    assert host_commands.run(["session", "list", team.lower(), "--json"]) == 0
+    assert json_loads(capsys.readouterr().out) == [record]
+    assert host_commands.run(["session", "start", team.lower(), member.lower()]) == 0
+    assert json_loads(capsys.readouterr().out) == record
+    assert host.workspace_path().read_bytes() == before
+
+
+@pytest.mark.parametrize("winner", [True, False])
+def test_gateway_start_conflict_rechecks_the_registry(capsys, monkeypatch, winner):
+    assert host_commands.run(["team", "create", "Alpha"]) == 0
+    team = capsys.readouterr().out.strip()
+    assert host_commands.run(["member", "add", team, "--cli", "codex"]) == 0
+    member = capsys.readouterr().out.strip()
+
+    def conflicting_prepare(*args):
+        if winner:
+            host_session.claim_external(
+                {
+                    "id": "codex#9",
+                    "owner": "swift",
+                    "team_id": team.lower(),
+                    "member_id": member.lower(),
+                    "state": "starting",
+                }
+            )
+        raise BridgeError("session_already_running", "Synthetic gateway conflict")
+
+    monkeypatch.setattr(host_commands, "_prepare", conflicting_prepare)
+    monkeypatch.setattr(
+        host_commands, "_spawn_supervisor", lambda *_: pytest.fail("must not spawn")
+    )
+    result = host_commands.run(["session", "start", team, member])
+    output = capsys.readouterr()
+    if winner:
+        assert result == 0
+        assert json_loads(output.out) == host_session.read_registry()[0]
+        assert json_loads(output.out)["state"] == "starting"
+    else:
+        assert result == 2 and "konnte nicht bestätigt" in output.err
+        assert host_session.read_registry() == []
+
+
+def test_explicit_command_checks_for_winner_again_under_lock(capsys, monkeypatch):
+    assert host_commands.run(["team", "create", "Alpha"]) == 0
+    team = capsys.readouterr().out.strip()
+    assert host_commands.run(["member", "add", team, "--cli", "codex"]) == 0
+    member = capsys.readouterr().out.strip()
+    real_read = host_session.read_registry
+    injected = False
+
+    def read_at_race(env=None):
+        nonlocal injected
+        snapshot = real_read(env)
+        if not injected:
+            injected = True
+            host_session.claim_external(
+                {"id": "codex#9", "owner": "swift", "team_id": team, "member_id": member}
+            )
+        return snapshot
+
+    monkeypatch.setattr(host_session, "read_registry", read_at_race)
+    monkeypatch.setattr(
+        host_commands, "_spawn_supervisor", lambda *_: pytest.fail("must not spawn")
+    )
+    assert host_commands.run(["session", "start", team, member, "--command", "unused"]) == 0
+    assert json_loads(capsys.readouterr().out)["id"] == "codex#9"
+    assert [row["id"] for row in real_read()] == ["codex#9"]

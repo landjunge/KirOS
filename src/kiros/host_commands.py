@@ -18,6 +18,8 @@ import sys
 import time
 from pathlib import Path
 
+from kirabridge.bridge_core.models import BridgeError
+
 from kiros import host, host_session
 from kiros.errors import KirosError
 from kiros.i18n import t
@@ -125,14 +127,17 @@ def _parser() -> argparse.ArgumentParser:
 
 def _team(workspace: dict, ref: str) -> dict:
     for team in workspace["teams"]:
-        if team["id"] == ref or team["name"] == ref:
+        if host_session.same_workspace_id(team["id"], ref) or team["name"] == ref:
             return team
     raise KirosError("host.team_unknown", team=ref)
 
 
 def _member(team: dict, ref: str) -> dict:
     for member in team["members"]:
-        if member["id"] == ref or member["name"] == ref or member["cli"] == ref:
+        if host_session.same_workspace_id(member["id"], ref) or ref in (
+            member["name"],
+            member["cli"],
+        ):
             return member
     raise KirosError("host.member_unknown", member=ref)
 
@@ -206,20 +211,24 @@ def _spawn_supervisor(record: dict, command: list[str], cwd: str, env: dict) -> 
 
 
 def _start_session(args) -> dict:
-    with host.edit() as workspace:
-        team = _team(workspace, args.team)
-        member = _member(team, args.member)
-    # One session per team member: adopt a live session whichever holder owns it,
+    team = _team(host.load(), args.team)
+    member = _member(team, args.member)
+    # Adopt a live or starting session whichever holder owns it,
     # instead of starting a second process under a second identity.
     existing = host_session.find_active(host_session.read_registry(), team["id"], member["id"])
     if existing is not None:
         return existing
+    if args.workdir is not None and not Path(args.workdir).is_dir():
+        raise KirosError("host.workdir", path=args.workdir)
     if args.command:
         command = shlex.split(args.command)
         cwd = args.workdir or str(Path.cwd())
         env = dict(os.environ)
         with host_session._registry_lock():
             records = host_session.read_registry()
+            existing = host_session.find_active(records, team["id"], member["id"])
+            if existing is not None:
+                return existing
             session_id = host_session.next_session_id(records, team["id"], member["cli"])
             record = {
                 "id": session_id,
@@ -239,7 +248,17 @@ def _start_session(args) -> dict:
             records.append(record)
             host_session.write_registry(records)
     else:
-        command, cwd, env, bridge_session = _prepare(team, member, args.workdir)
+        try:
+            command, cwd, env, bridge_session = _prepare(team, member, args.workdir)
+        except BridgeError as error:
+            if error.code == "session_already_running":
+                existing = host_session.find_active(
+                    host_session.read_registry(), team["id"], member["id"]
+                )
+                if existing is not None:
+                    return existing
+                raise KirosError("host.session_conflict") from None
+            raise KirosError("host.prepare_failed") from None
         if not bridge_session:
             raise KirosError("host.identity")
         session_id = bridge_session
@@ -256,7 +275,14 @@ def _start_session(args) -> dict:
                 "pid": None,
                 "generation": None,
             }
-            host_session.register_external(record)
+            record = host_session.claim_external(record)
+        if not (
+            host_session.same_workspace_id(record.get("team_id"), team["id"])
+            and host_session.same_workspace_id(record.get("member_id"), member["id"])
+        ):
+            raise KirosError("host.session_conflict")
+        if record.get("owner") != "python" or record.get("bridge_session") != bridge_session:
+            return record
         record = {**record, "command": command}
     if not Path(cwd).is_dir():
         raise KirosError("host.workdir", path=cwd)
@@ -410,9 +436,10 @@ def _session(args) -> int:
     if action == "list":
         records = host_session.reconcile()
         if args.team:
-            with host.edit() as workspace:
-                team_id = _team(workspace, args.team)["id"]
-            records = [r for r in records if r.get("team_id") == team_id]
+            team_id = _team(host.load(), args.team)["id"]
+            records = [
+                r for r in records if host_session.same_workspace_id(r.get("team_id"), team_id)
+            ]
         if args.json:
             _print(records, True)
         else:
