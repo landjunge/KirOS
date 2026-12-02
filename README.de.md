@@ -38,6 +38,7 @@ KirOS hostet sichtbare CLI-Sitzungen in der KiraBridge Family. Du kannst Sitzung
 | --- | --- |
 | CLI-Quellcode | OpenRouter-Chat, Modellwahl, Dateiwerkzeuge, gemeldete Sitzungskosten, Teamnachrichten mit optionaler Sitzungsadresse und Ausgabe auf Deutsch oder Englisch. |
 | Family-Arbeitsbereich im Quellcode | Gespeicherte Teams und Layouts, verstellbare Terminalanordnungen und auskoppelbare Fenster mit derselben laufenden Sitzung. Die macOS-Integration liegt in KiraBridge. [Anforderungen](docs/SPEC.md) |
+| Sitzungs-Host im Quellcode | `kiros host` verwaltet gespeicherte Teams, Startprofile und Layouts und hostet eigene CLI-Sitzungen in eigenen PTYs mit fester Kennung. Layout-, Team- und Auskoppelwechsel erhalten dieselbe laufende Sitzung. [Host-Kern](docs/SPEC.md) |
 | Codex-Pilot | Ein adressierter Teamauftrag über einen eigenen Codex app-server mit belegter Antwort und Quittung. [Codex-Pilot und Nachweise](docs/CODEX-HOST.md) |
 | Setzt KiraBridge voraus | Der OpenRouter-Chat verwendet den lokalen KiraBridge-Dienst. Dieser stellt Schlüssel, Modellliste, Dateiwerkzeuge und Freigaben bereit und fragt vor dem Start TollGate ab. |
 | Mit einem früheren Entwicklungspaket geprüft | Der gebündelte KirOS-Stand `3078399` lief auf macOS Intel. Die aktuelle Bündelung folgt dem in KiraBridge hinterlegten KirOS-Quellstand. |
@@ -60,6 +61,11 @@ uv run kiros team send TEAM codex "Status: erledigt" --kind result
 uv run kiros team send TEAM kiros --kind question --to-session 'kiros#2' -- "Status?"
 uv run kiros team inbox [TEAM]
 uv run kiros mcp tools
+uv run kiros host team create "Mein Team"
+uv run kiros host member add TEAM --cli codex --role coordinator
+uv run kiros host layout mode TEAM grid
+uv run kiros host session start TEAM codex
+uv run kiros host session list
 ```
 
 Jeder Zug wird ein Auftrag `agent.execute` an den OpenRouter-Agenten von KiraBridge (Art `openrouter_api`, bevorzugt `openrouter`). Das Modell wählst du mit `--model`, `model = "..."` in der Konfiguration oder `/model ID` aus der Liste, die KiraBridge meldet; ohne Wahl gilt das dort eingestellte Modell. `--tools`, `tools = true` oder `/tools on` schaltet die Dateiwerkzeuge ein, die KiraBridge für diesen Agenten freigegeben hat (Lesen, Auflisten und, wenn erlaubt, Schreiben). Dafür braucht es ein Modell mit Werkzeugen. Die Werkzeuge wirken nur im aktuellen Arbeitsordner; im Home-Ordner und in `/` verweigert KirOS sie. Befehle führt KirOS nicht aus. `--workdir ORDNER` startet die Sitzung in diesem Ordner; mit `--session-file DATEI` (von KiraBridge übergeben) spricht KirOS als eigene Sitzung, etwa `kiros#2`. KirOS wartet, bis der Auftrag endet, und zeigt die Antwort und eine Fußzeile mit Modell, Tokens, Werkzeugaufrufen, gemeldeten Kosten und der Entscheidung von TollGate. Braucht ein Auftrag eine Freigabe, zeigt KirOS den lokalen Freigabe-Link. Strg-C beendet das Warten; ein schon angenommener Auftrag läuft in KiraBridge weiter und wird nie doppelt gesendet. Andere Agenten erreicht KirOS nur über den Teamkanal, nie über deren Fenster.
@@ -69,6 +75,8 @@ KirOS nimmt auch Aufträge in seiner sichtbaren Sitzung an. Stellt KiraBridge ei
 Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/help` und `/quit`. Sie hält die letzten acht Züge im Arbeitsspeicher und sendet sie mit jedem Prompt. KiraBridge führt Dateioperationen über die freigegebenen Werkzeuge aus.
 
 `kiros team send/inbox`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `kiros`, sobald KiraBridge diese Identität kennt, sonst `local`; `--bridge-config`).
+
+`kiros host` ist der portable, headless nutzbare Kern des Sitzungshosts und teilt das gespeicherte Arbeitsflächen-Dokument mit der Family-Oberfläche. `team` und `member` verwalten gespeicherte Teams und Startprofile (CLI, Modell, Rolle), `layout` die Anordnung (Einzelansicht, Raster, horizontale/vertikale Splits, frei, Größen, Maximieren). `session start` startet eine eigene CLI-Sitzung in einer eigenen PTY mit fester Kennung `<cli>#<n>`; ohne `--command` wird der Start über KiraBridge vorbereitet, mit `--command` hostet KirOS einen expliziten Befehl. `session read/write/resize/detach/attach/stop` steuert die Sitzung über einen lokalen Socket. Layout-, Team-, Maximieren- und Auskoppelwechsel starten den Prozess nie neu; dieselbe PID und Generation laufen weiter. Externe Mac-Terminals bleiben KiraBridge.
 
 ## Dokumentation
 

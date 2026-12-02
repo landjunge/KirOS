@@ -17,7 +17,7 @@ from kiros import coordinator
 from kiros.errors import KirosError
 from kiros.i18n import t
 
-SUBCOMMANDS = ("team", "mcp")
+SUBCOMMANDS = ("team", "mcp", "host")
 
 
 def _bridge_options(parser: argparse.ArgumentParser) -> None:
@@ -58,6 +58,10 @@ def _parser(name: str) -> argparse.ArgumentParser:
 
 
 def run(name: str, argv: list[str]) -> int:
+    if name == "host":
+        from kiros import host_commands
+
+        return host_commands.run(argv)
     args = _parser(name).parse_args(argv)
     try:
         return asyncio.run(_coordinate(name, args))

@@ -38,6 +38,7 @@ KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in
 | --- | --- |
 | CLI source | OpenRouter chat, model choice, file tools, reported session costs, Team messages with optional session addressing, and German or English output. |
 | Family workspace source | Saved teams and layouts, customizable terminal arrangements and detached windows that keep their running sessions. The macOS desktop integration lives in KiraBridge. [Workspace specification](docs/SPEC.md) |
+| Session host source | `kiros host` manages saved teams, launch profiles and layouts and hosts own CLI sessions in owned PTYs with a stable identity. Layout, team and detach changes keep the same running session. [Host core](docs/SPEC.md) |
 | Codex pilot | One session-addressed Team request through an owned Codex app-server with verified reply and acknowledgement. [Codex pilot and evidence](docs/CODEX-HOST.md) |
 | Requires KiraBridge | OpenRouter chat uses the local KiraBridge service, which supplies the keys, model list, file tools and approvals and checks TollGate before a run. |
 | Tested on an earlier development build | The KirOS revision bundled at `3078399` ran on macOS Intel. The current bundle follows KiraBridge's KirOS source pin. |
@@ -60,6 +61,11 @@ uv run kiros team send TEAM codex "Status: done" --kind result
 uv run kiros team send TEAM kiros --kind question --to-session 'kiros#2' -- "Status?"
 uv run kiros team inbox [TEAM]
 uv run kiros mcp tools
+uv run kiros host team create "My Team"
+uv run kiros host member add TEAM --cli codex --role coordinator
+uv run kiros host layout mode TEAM grid
+uv run kiros host session start TEAM codex
+uv run kiros host session list
 ```
 
 Each turn becomes one `agent.execute` task for KiraBridge's OpenRouter agent (kind `openrouter_api`, `openrouter` preferred). Choose the model with `--model`, `model = "..."` in the config or `/model ID` from the list KiraBridge reports; without a choice the model configured there applies. `--tools`, `tools = true` or `/tools on` switches on the file tools KiraBridge granted this agent (read, list and, where allowed, write); this needs a model with tools. The tools act only inside the current working directory; KirOS refuses them in the home folder and in `/`. KirOS runs no commands. `--workdir DIR` starts the session in that folder; `--session-file FILE` (handed over by KiraBridge) makes KirOS speak as its own session, such as `kiros#2`. KirOS waits for the task to end and prints the answer and a footer with model, tokens, tool calls, reported cost and TollGate's decision. A task that needs approval prints the local approval link. Ctrl-C stops waiting; a task KiraBridge already accepted keeps running there and is never sent twice. KirOS reaches other agents only through the team channel, never through their windows.
@@ -69,6 +75,8 @@ KirOS also takes work in its visible session. When KiraBridge delivers a request
 The REPL supports `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/help`, and `/quit`. It keeps the last eight turns in memory and sends them with each prompt. KiraBridge performs file operations through the granted tools.
 
 `kiros team send/inbox`, `/send`, `/inbox` and `kiros mcp tools/call` use the same authenticated connection to the local KiraBridge service as `kirabridge team` (`--principal`, default `kiros` once KiraBridge knows that identity, else `local`; `--bridge-config`).
+
+`kiros host` is the portable, headless core of the session host and shares the saved workspace document with the Family surface. `team` and `member` manage saved teams and launch profiles (CLI, model, role); `layout` manages the arrangement (single, grid, horizontal/vertical splits, free, sizes, maximizing). `session start` starts an own CLI session in an owned PTY with a stable identity `<cli>#<n>`; without `--command` the launch is prepared through KiraBridge, with `--command` KirOS hosts an explicit command. `session read/write/resize/detach/attach/stop` controls the session over a local socket. Layout, team, maximize and detach changes never restart the process; the same pid and generation keep running. External Mac terminals stay with KiraBridge.
 
 ## Documentation
 
