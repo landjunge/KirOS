@@ -43,6 +43,8 @@ KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in
 | Requires KiraBridge | OpenRouter chat uses the local KiraBridge service, which supplies the keys, model list, file tools and approvals and checks TollGate before a run. |
 | Tested on an earlier development build | The KirOS revision bundled at `3078399` ran on macOS Intel. The current bundle follows KiraBridge's KirOS source pin. |
 
+The macOS development source can build a separate `KirOS.app`. Its title-bar magnet keeps compatible Family windows aligned, and its product icons bring each app forward. [Desktop workspace](docs/UI-SCHEMA.md#desktop-workspace)
+
 ## Downloads
 
 Use the source ZIP above. A separate public KirOS installer is pending. [KiraBridge packaging source](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
