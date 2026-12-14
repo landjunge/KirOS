@@ -27,6 +27,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from kirabridge import kiros_api
 from kirabridge.kiros_api import MCPClientPool, load_bridge_config, local_peer
 
 from kiros.errors import KirosError
@@ -117,8 +118,8 @@ def _reserve_codex_ledger(path: Path):
         connection.close()
 
 
-def _explicit_team_request(entry: dict) -> bool:
-    """Only for a named, session-verified request, never for polling history."""
+def _team_entry_available(entry: dict) -> bool:
+    """Check availability only. Neither host format proves a new delivery."""
     if any(entry.get(key, False) is not None for key in ("hold", "withdrawal", "archive")):
         return False
     # Older hosts track pending mail. Direct hosts track only the in-flight
@@ -129,6 +130,28 @@ def _explicit_team_request(entry: dict) -> bool:
     return (active is True and pending is True and awaiting is True) or (
         active is False and pending is False and awaiting is False
     )
+
+
+async def _claim_new_team_turn(pool, message: dict, revision: str) -> None:
+    """Require a single-use host claim. Never infer freshness from queue flags."""
+    claim = getattr(kiros_api, "claim_team_turn", None)
+    if not callable(claim) or not isinstance(revision, str) or not revision.strip():
+        raise KirosError("codex.team_claim")
+    binding = {
+        "team_id": message["team_id"],
+        "message_id": message["id"],
+        "sender_session": message["sender_session"],
+        "recipient_session": message["recipient_session"],
+        "body_sha256": hashlib.sha256(message["body"].encode("utf-8")).hexdigest(),
+        "revision": revision,
+        "nonce": uuid.uuid4().hex,
+    }
+    try:
+        proof = await claim(pool, **binding)
+    except Exception:
+        raise KirosError("codex.team_claim") from None
+    if not isinstance(proof, dict) or proof != {**binding, "state": "newly_claimed"}:
+        raise KirosError("codex.team_claim")
 
 
 async def codex_team_once(
@@ -201,7 +224,7 @@ async def codex_team_once(
                 queue_entry.get("id") != message_id
                 or queue_entry.get("target") != RECEIVER
                 or queue_entry.get("state") != "queued"
-                or not _explicit_team_request(queue_entry)
+                or not _team_entry_available(queue_entry)
             ):
                 raise KirosError("codex.team_request")
 
@@ -211,6 +234,7 @@ async def codex_team_once(
                 try:
                     drained = False
                     if ledger.get(message_id) is None:
+                        await _claim_new_team_turn(pool, message, queue_entry.get("revision"))
                         server = await AppServer.start(str(executable), cwd)
                         try:
                             host = await CodexHost.open(server, ledger, cwd, session=session)

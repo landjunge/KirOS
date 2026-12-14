@@ -55,6 +55,8 @@ Installiere Python ab 3.11 und uv. Öffne den entpackten Quellcode-Ordner und in
 
 Im Paket nutzt KirOS die Python-Umgebung des Hosts und dessen KiraBridge-Adapter. KirOS installiert selbst keine zweite Bridge. Für den Start aus dem Quellcode lass die Standardgruppe `dev` aktiviert. Sie enthält [KiraBridge 0.8.0rc88 (fb6b3a52)](https://github.com/landjunge/KiraBridge/commit/fb6b3a52a7b9831444ab5aacf4b28d0f72ade2be).
 
+Für einen neuen Durchlauf mit `kiros team codex-once` muss KiraBridge einen neuen Auftrag einmalig bestätigen. Den geprüften Hosts (`fb6b3a52` und `97e65059`) fehlt diese Funktion. KirOS lässt die Nachricht unquittiert und startet Codex nicht. Eine bereits geprüfte und gespeicherte Antwort für dieselbe Sitzung und Nachricht kann KirOS weiterhin ohne neuen Durchlauf verwenden.
+
 ```sh
 uv sync --locked
 uv run kiros

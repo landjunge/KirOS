@@ -55,6 +55,8 @@ Install Python 3.11 or newer and uv. Open the extracted source directory and syn
 
 Packaged KirOS uses the host’s Python environment and its KiraBridge adapter. Installing KirOS alone does not install a second bridge. For source runs, keep the default `dev` group enabled. It provides [KiraBridge 0.8.0rc88 (fb6b3a52)](https://github.com/landjunge/KiraBridge/commit/fb6b3a52a7b9831444ab5aacf4b28d0f72ade2be).
 
+For a new `kiros team codex-once` turn, KiraBridge must confirm a fresh request exactly once. The tested hosts (`fb6b3a52` and `97e65059`) lack this capability. KirOS leaves the message unacknowledged and does not start Codex. A verified answer already saved for the same session and message can still be reused without starting another turn.
+
 ```sh
 uv sync --locked
 uv run kiros

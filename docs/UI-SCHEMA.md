@@ -17,7 +17,7 @@ Each OpenRouter chat turn is one `agent.execute` task for KiraBridge's OpenRoute
 | `/send TEAM RECIPIENT TEXT`, `/inbox [TEAM]` | Send a team message or read the inbox or a team log, as the subcommands below. Usage errors print a usage line on stderr and keep the session open. |
 | `kiros team send TEAM RECIPIENT [--to-session SESSION] -- TEXT` | Sends through KiraBridge and prints its JSON reply. Pass the receiving principal as `RECIPIENT` and optional active session (for example `kiros#2`) as `SESSION`. KiraBridge validates the address and stores the message for that session. |
 | `kiros team inbox [TEAM] [--json]` | Reads the authenticated inbox or team log. It prints one line per message (`[kind] sender -> recipient: body`) or `Keine Nachrichten.` / `No messages.`. Session addresses appear when available. `--json` prints the raw reply. KiraBridge's receive hook applies to the inbox read. |
-| `kiros team codex-once TEAM MESSAGE --codex PATH --workdir PATH` | Opt-in pilot for one explicitly selected, unacknowledged Team question or work message from a recorded sender session, explicitly addressed to the authenticated `kiros#…` session. Uses the existing `KIRABRIDGE_SESSION_FILE` for authentication. Held, withdrawn or archived requests and concurrent direct transfers are excluded. History is never polled for work. It runs one owned read-only Codex thread, or reuses the result already verified for that message. It acknowledges the original only after verifying the correlated Team reply. Output contains status and message IDs. |
+| `kiros team codex-once TEAM MESSAGE --codex PATH --workdir PATH` | Opt-in pilot for one explicitly selected, unacknowledged Team question or work message from a recorded sender session, explicitly addressed to the authenticated `kiros#…` session. Uses the existing `KIRABRIDGE_SESSION_FILE` for authentication. Held, withdrawn or archived requests and concurrent direct transfers are excluded. History is never polled for work. A new read-only Codex thread requires a one-shot host claim. Without it, KirOS reports no confirmed request and leaves it unacknowledged. Recovery reuses the result already verified for that message. It acknowledges the original only after verifying the correlated Team reply. Output contains status and message IDs. |
 | `kiros mcp tools`, `kiros mcp call TOOL [JSON]` | Lists the service's granted MCP tools, or calls one with a JSON object and prints the JSON reply. A reply with `error` exits 2. |
 
 ## Session host (`kiros host`)
@@ -87,3 +87,19 @@ The left sidebar uses the selected team as context. The right sidebar shows work
 ## Verification
 
 Run `uv run --locked pytest -q` for the CLI, host probe, isolated KiraBridge Team, workspace host and owned-session tests. The Team test sends to one session, verifies the sibling session cannot read the request and reads the correlated response after acknowledgement. The host tests cover the saved workspace (validation, optimistic concurrency, layout frames for every mode) and owned PTY sessions: one process and identity survive layout, team, maximize, detach and re-attach changes, and a detached supervisor serves start/read/write/resize/detach/stop across CLI invocations. `uv run --locked kiros --version` and `uv run --locked kiros --help` need no KiraBridge service. [CLI tests](../tests/test_cli.py) · [Team pilot test](../tests/test_codex_team_once.py) · [Host tests](../tests/test_host.py) · [Session tests](../tests/test_host_session.py) · [CI workflow](../.github/workflows/ci.yml)
+
+
+### Host contract required for a new `codex-once` turn
+
+The proposed async `kirabridge.kiros_api.claim_team_turn(pool, **binding)` must use
+the authenticated session on the existing connection. The binding contains
+`team_id`, `message_id`, `sender_session`, `recipient_session`, `body_sha256`
+(UTF-8), the queue entry's `revision` and a fresh client `nonce`. Only the exact
+binding plus `state="newly_claimed"` authorizes one new turn.
+
+The host must atomically consume an unused grant issued for this specific new
+request at handoff. Never mint a grant from history or a claim attempt. Reject
+failed, ambiguous, withdrawn, held, archived, already claimed or acknowledged
+requests and mismatched sessions or revisions. Concurrent callers must never
+both succeed. A lost response cannot authorize a retry. The claim itself does
+not acknowledge the message. Neither tested rc88 host exports this capability.
