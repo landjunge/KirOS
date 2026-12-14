@@ -14,18 +14,22 @@ Linux; the process age comes from ``ps -o etime=``, which both provide.
 
 from __future__ import annotations
 
+import json
+import math
 import re
 import subprocess
 import time
 
-from kiros import host_session
+from kiros import host, host_session
 from kiros.errors import KirosError
 from kiros.text import visible
 
 STATES = ("free", "running", "starting", "unknown")
 RESERVING = {"starting", "launching"}
-# A live pid older than its record means the pid was reused by another process.
+# The process must be as old as its record says, in both directions: an older
+# process predates the record and a younger one replaced it (pid reuse).
 AGE_TOLERANCE = 5.0
+MAX_PID = 2**31 - 1
 _ETIME = re.compile(r"(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)")
 
 
@@ -50,28 +54,50 @@ def process_age(pid: int) -> float | None:
 
 
 def _positive_pid(value: object) -> bool:
-    return type(value) is int and value > 0
+    return type(value) is int and 0 < value <= MAX_PID
+
+
+def _finite(value: object) -> bool:
+    return type(value) in {int, float} and math.isfinite(value)
+
+
+def defective(record: object) -> bool:
+    """A row that cannot even be read as a session record."""
+    return (
+        not isinstance(record, dict)
+        or not isinstance(record.get("id"), str)
+        or not record["id"]
+        or record.get("cli") not in host.CLIS
+        or not isinstance(record.get("state"), str)
+    )
 
 
 def _session(record: dict) -> dict:
+    """Only well-typed values leave this module, so JSON output stays valid."""
+
+    def text(key):
+        value = record.get(key)
+        return value if isinstance(value, str) else None
+
+    pid = record.get("pid")
+    started = record.get("started")
     return {
-        key: record.get(key)
-        for key in (
-            "id",
-            "owner",
-            "state",
-            "pid",
-            "generation",
-            "bridge_session",
-            "detached",
-            "started",
-        )
+        "id": text("id"),
+        "owner": text("owner"),
+        "state": text("state"),
+        "pid": pid if type(pid) is int else None,
+        "generation": text("generation"),
+        "bridge_session": text("bridge_session"),
+        "detached": record.get("detached") if type(record.get("detached")) is bool else None,
+        "started": started if _finite(started) else None,
     }
 
 
 def _verify(record: dict, *, alive, age, now) -> tuple[str, str | None]:
     """State and reason for one non-ended record of an attributed profile."""
     state = record.get("state")
+    if record.get("owner") not in host_session.OWNERS:
+        return "unknown", "owner_invalid"
     if state in RESERVING:
         return "starting", None
     if state != "running":
@@ -86,18 +112,26 @@ def _verify(record: dict, *, alive, age, now) -> tuple[str, str | None]:
         return "unknown", "generation_mismatch"
     try:
         present = alive(pid)
-    except OSError:
+    except (OSError, OverflowError, ValueError):
         return "unknown", "pid_unreadable"
     if not present:
         # Only this host can prove its own child is gone. A foreign holder may
         # live in a namespace this probe cannot see.
         return ("free", "pid_gone") if owner == "python" else ("unknown", "pid_gone_foreign")
     started = record.get("started")
-    observed = age(pid)
-    if observed is None or type(started) not in {int, float}:
+    if not _finite(started) or not _finite(now):
         return "unknown", "pid_identity_unverified"
-    if observed > now - started + AGE_TOLERANCE:
-        return "unknown", "pid_reused"
+    expected = now - started
+    if expected < -AGE_TOLERANCE:
+        return "unknown", "start_in_future"
+    try:
+        observed = age(pid)
+    except (OSError, ValueError, OverflowError):
+        observed = None
+    if not _finite(observed) or observed < 0:
+        return "unknown", "pid_identity_unverified"
+    if abs(observed - expected) > AGE_TOLERANCE:
+        return "unknown", "pid_age_mismatch"
     return "running", None
 
 
@@ -120,12 +154,19 @@ def _may_belong(record: dict, team: dict, member: dict) -> bool:
 
 
 def profile_state(team: dict, member: dict, records: list, *, alive, age, now) -> dict:
-    live = [r for r in records if isinstance(r, dict) and r.get("state") != "ended"]
-    own = [r for r in live if _attributed(r, team, member)]
-    loose = [r for r in live if r not in own and _may_belong(r, team, member)]
+    live = [r for r in records if not isinstance(r, dict) or r.get("state") != "ended"]
+    own = [r for r in live if isinstance(r, dict) and _attributed(r, team, member)]
+    loose = [
+        r for r in live if isinstance(r, dict) and r not in own and _may_belong(r, team, member)
+    ]
     state, reason, session = "free", None, None
-    if len(own) > 1:
+    if any(defective(r) for r in live):
+        state, reason = "unknown", "defective_record"
+    elif len(own) > 1:
         state, reason = "unknown", "multiple_sessions"
+    elif own and own[0].get("cli") != member["cli"]:
+        state, reason = "unknown", "cli_mismatch"
+        session = _session(own[0])
     elif own:
         state, reason = _verify(own[0], alive=alive, age=age, now=now)
         session = _session(own[0])
@@ -152,12 +193,30 @@ def _orphans(workspace: dict, records: list) -> list[dict]:
     known = [(team, member) for team in workspace["teams"] for member in team["members"]]
     rows = []
     for record in records:
-        if not isinstance(record, dict) or record.get("state") == "ended":
+        if not isinstance(record, dict):
+            rows.append({**_session({}), "cli": None, "state": "unknown"})
+            continue
+        if record.get("state") == "ended":
             continue
         if any(_attributed(record, team, member) for team, member in known):
             continue
         rows.append({**_session(record), "cli": record.get("cli"), "state": "unknown"})
     return rows
+
+
+def read_registry_strict() -> list:
+    """The registry as written. Anything but a JSON list is unreadable here,
+    where the shared reader would quietly treat it as empty."""
+    path = host_session.registry_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):
+        raise KirosError("host.registry_unreadable") from None
+    if not isinstance(data, list):
+        raise KirosError("host.registry_unreadable")
+    return data
 
 
 def collect(
@@ -173,7 +232,7 @@ def collect(
     unreadable = False
     if records is None:
         try:
-            records = host_session.read_registry()
+            records = read_registry_strict()
         except KirosError:
             records, unreadable = [], True
     now = time.time() if now is None else now

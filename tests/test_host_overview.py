@@ -89,7 +89,150 @@ def test_unverifiable_records_are_unknown_never_free(changes, reason):
 def test_reused_pid_is_unknown():
     data, one, codex, _, _ = workspace()
     row = states(view(data, [record(one, codex)], age=lambda pid: 86_400.0))["codex"]
-    assert row["state"] == "unknown" and row["reason"] == "pid_reused"
+    assert row["state"] == "unknown" and row["reason"] == "pid_age_mismatch"
+
+
+def test_an_hour_old_record_with_a_ten_second_old_process_is_not_running():
+    data, one, codex, _, _ = workspace()
+    old = record(one, codex, started=NOW - 3600)
+    row = states(view(data, [old], age=lambda pid: 10.0))["codex"]
+    assert row["state"] == "unknown" and row["reason"] == "pid_age_mismatch"
+
+
+def test_the_process_age_must_match_in_both_directions():
+    data, one, codex, _, _ = workspace()
+    assert states(view(data, [record(one, codex)], age=lambda pid: 63.0))["codex"]["state"] == (
+        "running"
+    )
+    for age in (50.0, 70.0, 0.0, 3600.0):
+        row = states(view(data, [record(one, codex)], age=lambda pid, age=age: age))["codex"]
+        assert row["state"] == "unknown" and row["reason"] == "pid_age_mismatch"
+
+
+def test_a_start_time_in_the_future_is_unknown():
+    data, one, codex, _, _ = workspace()
+    row = states(view(data, [record(one, codex, started=NOW + 600)], age=lambda pid: 0.0))["codex"]
+    assert row["state"] == "unknown" and row["reason"] == "start_in_future"
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -float("inf"), "1", True, [1]])
+def test_a_non_finite_or_mistyped_start_time_is_unknown(bad):
+    data, one, codex, _, _ = workspace()
+    result = view(data, [record(one, codex, started=bad)])
+    row = states(result)["codex"]
+    assert row["state"] == "unknown" and row["reason"] == "pid_identity_unverified"
+    json.dumps(result, allow_nan=False)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), -1.0, -0.0001, None, "5"])
+def test_a_non_finite_or_negative_process_age_is_unknown(bad):
+    data, one, codex, _, _ = workspace()
+    row = states(view(data, [record(one, codex)], age=lambda pid: bad))["codex"]
+    assert row["state"] == "unknown" and row["reason"] == "pid_identity_unverified"
+
+
+def test_a_non_finite_clock_is_unknown():
+    data, one, codex, _, _ = workspace()
+    result = host_overview.collect(
+        data,
+        records=[record(one, codex)],
+        alive=lambda pid: True,
+        age=lambda pid: 60.0,
+        now=float("nan"),
+    )
+    assert states(result)["codex"]["state"] == "unknown"
+
+
+@pytest.mark.parametrize("pid", [2**31, 2**63, 10**30, -5, 4242.0, "4242"])
+def test_an_out_of_range_pid_is_unknown_and_never_probed(pid):
+    data, one, codex, _, _ = workspace()
+    probed = []
+    row = states(
+        view(
+            data,
+            [record(one, codex, pid=pid, generation=f"{pid}-1")],
+            alive=lambda p: probed.append(p) or True,
+        )
+    )["codex"]
+    assert row["state"] == "unknown" and row["reason"] == "pid_missing"
+    assert probed == []
+
+
+def test_an_overflowing_probe_is_unknown():
+    data, one, codex, _, _ = workspace()
+
+    def overflow(pid):
+        raise OverflowError
+
+    row = states(view(data, [record(one, codex)], alive=overflow))["codex"]
+    assert row["state"] == "unknown" and row["reason"] == "pid_unreadable"
+
+
+def test_a_record_with_another_cli_than_the_profile_is_unknown():
+    data, one, codex, _, _ = workspace()
+    row = states(view(data, [record(one, codex, cli="claude", id="claude#1")]))["codex"]
+    assert row["state"] == "unknown" and row["reason"] == "cli_mismatch"
+
+
+@pytest.mark.parametrize("owner", ["root", None, "", 7, "Python"])
+def test_an_unknown_owner_is_unknown(owner):
+    data, one, codex, _, _ = workspace()
+    row = states(view(data, [record(one, codex, owner=owner)]))["codex"]
+    assert row["state"] == "unknown" and row["reason"] == "owner_invalid"
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "text",
+        7,
+        None,
+        [],
+        {},
+        {"state": "running"},
+        {"id": "", "cli": "codex", "state": "running"},
+        {"id": "x#1", "cli": "nope", "state": "running"},
+        {"id": "x#1", "cli": "codex", "state": None},
+        {"id": 5, "cli": "codex", "state": "running"},
+    ],
+)
+def test_a_defective_row_makes_every_profile_unknown(row):
+    data, one, codex, claude, _ = workspace()
+    result = view(data, [row])
+    assert {p["state"] for t in result["teams"] for p in t["profiles"]} == {"unknown"}
+    assert {p["reason"] for t in result["teams"] for p in t["profiles"]} == {"defective_record"}
+    json.dumps(result, allow_nan=False)
+
+
+def test_an_ended_defective_row_does_not_block():
+    data, one, codex, _, _ = workspace()
+    ended = {"id": "x", "cli": "nope", "state": "ended"}
+    assert states(view(data, [ended]))["codex"]["state"] == "free"
+
+
+@pytest.mark.parametrize("text", ["{}", '"x"', "null", "7"])
+def test_a_registry_that_is_not_a_list_is_unreadable(tmp_path, monkeypatch, text):
+    data, *_ = workspace()
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    host_session.registry_path().parent.mkdir(parents=True)
+    host_session.registry_path().write_text(text)
+    result = host_overview.collect(data)
+    assert result["registry"] == "unreadable"
+    assert {p["state"] for p in result["teams"][0]["profiles"]} == {"unknown"}
+
+
+def test_a_missing_registry_means_free(tmp_path, monkeypatch):
+    data, *_ = workspace()
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    result = host_overview.collect(data)
+    assert result["registry"] == "ok"
+    assert {p["state"] for p in result["teams"][0]["profiles"]} == {"free"}
+
+
+def test_json_output_has_no_non_finite_numbers():
+    data, one, codex, _, _ = workspace()
+    result = view(data, [record(one, codex, started=float("nan"), pid=2**70)])
+    json.dumps(result, allow_nan=False)
 
 
 def test_unreadable_process_age_is_unknown():
