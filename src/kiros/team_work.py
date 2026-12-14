@@ -24,6 +24,9 @@ from kiros.text import visible
 
 NAME = re.compile(r"[a-z][a-z0-9_-]{0,79}")
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+# KiraBridge's TeamCoordinatorHandoff.session_id. It forbids "#", so a local
+# identity such as "claude#2" is not a provider session id and is never sent.
+SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,255}")
 MAX_TITLE = 256
 MAX_BODY = 65536
 MAX_SUMMARY = 240
@@ -49,6 +52,12 @@ def _id(value: object, field: str, limit: int = 128) -> str:
         raise KirosError("work.field", field=field)
     if value != value.strip() or " " in value:
         raise KirosError("work.field", field=field)
+    return value
+
+
+def _session(value: object) -> str:
+    if not isinstance(value, str) or SESSION.fullmatch(value) is None:
+        raise KirosError("work.session")
     return value
 
 
@@ -203,7 +212,7 @@ def handoff_request(
     """Bind a handoff to what KiraBridge currently reports. Nothing is guessed."""
     if not isinstance(target, str) or NAME.fullmatch(target) is None:
         raise KirosError("work.field", field="principal")
-    session_id = _id(session_id, "session", 256)
+    session_id = _session(session_id)
     work_state = _text(work_state, "state", MAX_STATE, required=False)
     if status.get("can_manage") is not True:
         raise KirosError("work.handoff_denied")
@@ -251,7 +260,7 @@ async def coordinator_handoff(
     key = _key(key)
     if not isinstance(target, str) or NAME.fullmatch(target) is None:
         raise KirosError("work.field", field="principal")
-    _id(session_id, "session", 256)
+    _session(session_id)
     _text(work_state, "state", MAX_STATE, required=False)
     async with coordinator.connection(**options) as invoke:
         status = await invoke("team_coordinator_status", {"team_id": team_id})

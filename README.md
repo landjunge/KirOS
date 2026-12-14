@@ -68,11 +68,11 @@ uv run kiros team send TEAM kiros --kind question --to-session 'kiros#2' -- "Sta
 uv run kiros team inbox [TEAM]
 uv run kiros team overview TEAM [--json]
 uv run kiros team assign TEAM claude "Title" "Text"
-uv run kiros team claim TEAM WORK --principal qwen
+uv run kiros team claim TEAM WORK --principal claude
 uv run kiros team progress TEAM WORK "Status" [--blocked]
 uv run kiros team complete TEAM WORK "Result" [--failed]
 uv run kiros team coordinator status TEAM [--json]
-uv run kiros team coordinator handoff TEAM claude claude#2
+uv run kiros team coordinator handoff TEAM claude claude-2
 uv run kiros mcp tools
 uv run kiros host team create "My Team"
 uv run kiros host member roles
@@ -95,7 +95,7 @@ Each assignment shows reported blockers, dependencies, evidence references, toke
 
 `kiros team send/inbox/overview`, `/send`, `/inbox` and `kiros mcp tools/call` use the same authenticated connection to the local KiraBridge service as `kirabridge team` (`--principal`, default `kiros` once KiraBridge knows that identity, else `local`; `--bridge-config`).
 
-`kiros team assign|claim|progress|complete` and `kiros team coordinator status|handoff` use KiraBridge's existing tools `team_work_create`, `team_work_claim`, `team_work_progress`, `team_work_complete`, `team_coordinator_status` and `team_coordinator_handoff` on macOS and Linux, without a new protocol. Each write is sent once with one idempotency key and is never repeated by KirOS. If the outcome is unclear, KirOS says so and prints the key. Repeat the exact request on purpose with `--key KEY` only; KiraBridge then answers from its own record. `handoff` reads the status first and offers only a session listed there, with the generation and revision read at that moment. Put `--failed` and `--blocked` after the text.
+`kiros team assign|claim|progress|complete` and `kiros team coordinator status|handoff` use KiraBridge's existing tools `team_work_create`, `team_work_claim`, `team_work_progress`, `team_work_complete`, `team_coordinator_status` and `team_coordinator_handoff` on macOS and Linux, without a new protocol. Each write is sent once with one idempotency key and is never repeated by KirOS. If the outcome is unclear, KirOS says so and prints the key. Repeat the exact request on purpose with `--key KEY` only; KiraBridge then answers from its own record. `handoff` reads the status first and offers only a session listed there, with the generation and revision read at that moment. The session id comes from `coordinator status`; it may contain only letters, digits and `. _ : -`, must start with a letter or digit and has no `#`, so KiraBridge's local identity `claude#2` is not accepted. Put `--failed` and `--blocked` after the text.
 
 `kiros host` is the portable, headless core of the session host and shares the saved workspace document with the Family surface. `team` and `member` manage saved teams and launch profiles (CLI, model, role); `layout` manages the arrangement (single, grid, horizontal/vertical splits, free, sizes, maximizing). `session start` starts an own CLI session in an owned PTY with a stable identity `<cli>#<n>`; without `--command` the launch is prepared through KiraBridge, with `--command` KirOS hosts an explicit command. `session read/write/resize/detach/attach/stop` controls the session over a local socket. Layout, team, maximize and detach changes never restart the process; the same pid and generation keep running. External Mac terminals stay with KiraBridge.
 

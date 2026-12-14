@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from kiros import commands, coordinator, team_work
+from kiros.errors import KirosError
 
 
 class Pool:
@@ -91,8 +92,8 @@ def test_claim_progress_and_complete_send_their_own_tool(pool):
 
 
 def test_the_principal_option_selects_the_identity(pool):
-    assert run("claim", "core", "tw-1", "--principal", "qwen") == 0
-    assert pool == {"principal": "qwen"}
+    assert run("claim", "core", "tw-1", "--principal", "claude") == 0
+    assert pool == {"principal": "claude"}
 
 
 def test_every_write_gets_its_own_fresh_key(pool):
@@ -185,8 +186,8 @@ STATUS = {
     "can_manage": True,
     "pending": None,
     "candidates": [
-        {"principal": "claude", "session_id": "claude#2", "generation": 3, "state": "idle"},
-        {"principal": "qwen", "session_id": "qwen#1", "generation": 0, "state": "idle"},
+        {"principal": "claude", "session_id": "claude-2", "generation": 3, "state": "idle"},
+        {"principal": "qwen", "session_id": "qwen-1", "generation": 0, "state": "idle"},
     ],
     "session": None,
 }
@@ -197,7 +198,7 @@ def test_coordinator_status_prints_text_and_json(pool, capsys):
     assert run("coordinator", "status", "core") == 0
     text = capsys.readouterr().out
     assert "coordinator codex  revision 7  manage yes" in text
-    assert "candidate claude claude#2 generation 3 idle" in text
+    assert "candidate claude claude-2 generation 3 idle" in text
     assert run("coordinator", "status", "core", "--json") == 0
     assert json.loads(capsys.readouterr().out) == STATUS
     assert [tool for tool, _ in Pool.calls] == ["team_coordinator_status"] * 2
@@ -221,7 +222,7 @@ def test_coordinator_status_error_exits_nonzero(pool, capsys):
 
 def test_handoff_binds_to_the_listed_session_revision_and_generation(pool):
     Pool.replies["team_coordinator_status"] = STATUS
-    assert run("coordinator", "handoff", "core", "claude", "claude#2", "--state", "plan") == 0
+    assert run("coordinator", "handoff", "core", "claude", "claude-2", "--state", "plan") == 0
     assert [tool for tool, _ in Pool.calls] == [
         "team_coordinator_status",
         "team_coordinator_handoff",
@@ -230,7 +231,7 @@ def test_handoff_binds_to_the_listed_session_revision_and_generation(pool):
     assert request == {
         "team_id": "core",
         "principal": "claude",
-        "session_id": "claude#2",
+        "session_id": "claude-2",
         "generation": 3,
         "expected_revision": 7,
         "idempotency_key": request["idempotency_key"],
@@ -241,7 +242,7 @@ def test_handoff_binds_to_the_listed_session_revision_and_generation(pool):
 
 def test_generation_zero_is_a_valid_listed_generation(pool):
     Pool.replies["team_coordinator_status"] = STATUS
-    assert run("coordinator", "handoff", "core", "qwen", "qwen#1") == 0
+    assert run("coordinator", "handoff", "core", "qwen", "qwen-1") == 0
     assert Pool.calls[1][1]["request"]["generation"] == 0
 
 
@@ -250,47 +251,47 @@ def test_generation_zero_is_a_valid_listed_generation(pool):
     [
         {"can_manage": False},
         {"can_manage": None},
-        {"pending": {"principal": "qwen", "session_id": "qwen#1"}},
+        {"pending": {"principal": "qwen", "session_id": "qwen-1"}},
         {"revision": 0},
         {"revision": True},
         {"revision": "7"},
         {"candidates": []},
         {"candidates": None},
         {"candidates": [{"principal": "claude", "session_id": "claude#9", "generation": 1}]},
-        {"candidates": [{"principal": "claude", "session_id": "claude#2", "generation": "3"}]},
-        {"candidates": [{"principal": "claude", "session_id": "claude#2", "generation": True}]},
-        {"candidates": [{"principal": "claude", "session_id": "claude#2", "generation": -1}]},
+        {"candidates": [{"principal": "claude", "session_id": "claude-2", "generation": "3"}]},
+        {"candidates": [{"principal": "claude", "session_id": "claude-2", "generation": True}]},
+        {"candidates": [{"principal": "claude", "session_id": "claude-2", "generation": -1}]},
         {
             "candidates": [
-                {"principal": "claude", "session_id": "claude#2", "generation": 1},
-                {"principal": "claude", "session_id": "claude#2", "generation": 2},
+                {"principal": "claude", "session_id": "claude-2", "generation": 1},
+                {"principal": "claude", "session_id": "claude-2", "generation": 2},
             ]
         },
     ],
 )
 def test_handoff_refuses_when_the_status_does_not_prove_the_target(pool, capsys, change):
     Pool.replies["team_coordinator_status"] = {**STATUS, **change}
-    assert run("coordinator", "handoff", "core", "claude", "claude#2") == 2
+    assert run("coordinator", "handoff", "core", "claude", "claude-2") == 2
     assert [tool for tool, _ in Pool.calls] == ["team_coordinator_status"]
     assert capsys.readouterr().err
 
 
 def test_handoff_stops_when_the_status_is_an_error(pool, capsys):
     Pool.replies["team_coordinator_status"] = {"error": {"code": "team_role_denied"}}
-    assert run("coordinator", "handoff", "core", "claude", "claude#2") == 2
+    assert run("coordinator", "handoff", "core", "claude", "claude-2") == 2
     assert [tool for tool, _ in Pool.calls] == ["team_coordinator_status"]
 
 
 @pytest.mark.parametrize("principal", ["Claude", "1x", "", "a b"])
 def test_handoff_rejects_a_malformed_principal_before_any_call(pool, principal):
-    assert run("coordinator", "handoff", "core", principal, "claude#2") == 2
+    assert run("coordinator", "handoff", "core", principal, "claude-2") == 2
     assert Pool.calls == []
 
 
 def test_a_failed_handoff_is_unconfirmed_and_sent_once(pool, capsys):
     Pool.replies["team_coordinator_status"] = STATUS
     Pool.failures["team_coordinator_handoff"] = TimeoutError()
-    assert run("coordinator", "handoff", "core", "claude", "claude#2") == 2
+    assert run("coordinator", "handoff", "core", "claude", "claude-2") == 2
     assert [tool for tool, _ in Pool.calls] == [
         "team_coordinator_status",
         "team_coordinator_handoff",
@@ -301,7 +302,7 @@ def test_a_failed_handoff_is_unconfirmed_and_sent_once(pool, capsys):
 
 def test_a_repeated_handoff_with_the_same_key_reuses_it(pool):
     Pool.replies["team_coordinator_status"] = STATUS
-    assert run("coordinator", "handoff", "core", "claude", "claude#2", "--key", "h-1") == 0
+    assert run("coordinator", "handoff", "core", "claude", "claude-2", "--key", "h-1") == 0
     assert Pool.calls[1][1]["request"]["idempotency_key"] == "h-1"
 
 
@@ -322,3 +323,107 @@ def test_no_command_retries_on_its_own(pool):
         Pool.calls.clear()
         assert run(*argv) == 2
         assert len(Pool.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "session",
+    [
+        "claude#2",
+        "#2",
+        "codex#1",
+        ".x",
+        "_x",
+        ":x",
+        "a b",
+        "a/b",
+        "a\nb",
+        "ü",
+        "",
+        "x" * 257,
+    ],
+)
+def test_a_session_id_the_bridge_forbids_never_reaches_it(pool, capsys, session):
+    Pool.replies["team_coordinator_status"] = STATUS
+    assert run("coordinator", "handoff", "core", "claude", session) == 2
+    assert Pool.calls == []
+    assert capsys.readouterr().err
+
+
+def test_a_session_id_starting_with_a_dash_is_rejected():
+    with pytest.raises(KirosError):
+        team_work._session("-x")
+
+
+@pytest.mark.parametrize("session", ["claude-2", "a", "9", "a.b_c:d-e", "x" * 256])
+def test_valid_provider_session_ids_pass_the_local_check(session):
+    assert team_work._session(session) == session
+
+
+def test_a_listed_session_with_a_hash_is_never_offered(pool):
+    hashed = {"principal": "claude", "session_id": "claude#2", "generation": 3}
+    Pool.replies["team_coordinator_status"] = {**STATUS, "candidates": [hashed]}
+    assert run("coordinator", "handoff", "core", "claude", "claude#2") == 2
+    assert [tool for tool, _ in Pool.calls] == []
+
+
+def _real_models():
+    models = pytest.importorskip("kirabridge.team_manager.models")
+    for name in ("TeamWorkProgress", "TeamCoordinatorHandoff"):
+        if not hasattr(models, name):
+            pytest.skip("the installed KiraBridge predates " + name)
+    return models
+
+
+def test_every_request_validates_against_the_real_bridge_models():
+    models = _real_models()
+    models.TeamWorkCreate.model_validate(
+        team_work.assign_request("core", "claude", "t", "b", parent_id="tw-0")["request"]
+    )
+    models.TeamWorkCreate.model_validate(
+        team_work.assign_request("core", "claude", "t", "b")["request"]
+    )
+    models.TeamWorkClaim.model_validate(team_work.claim_request("core", "tw-1")["request"])
+    for blocked in (False, True):
+        models.TeamWorkProgress.model_validate(
+            team_work.progress_request("core", "tw-1", "half done", blocked=blocked)["request"]
+        )
+    for success in (True, False):
+        models.TeamWorkComplete.model_validate(
+            team_work.complete_request("core", "tw-1", "", success=success)["request"]
+        )
+    handoff = team_work.handoff_request("core", STATUS, "claude", "claude-2", work_state="plan")
+    parsed = models.TeamCoordinatorHandoff.model_validate(handoff["request"])
+    assert (parsed.session_id, parsed.generation, parsed.expected_revision) == ("claude-2", 3, 7)
+
+
+def test_the_real_handoff_model_forbids_the_hash_that_kiros_rejects_first():
+    models = _real_models()
+    base = {
+        "team_id": "core",
+        "principal": "claude",
+        "generation": 3,
+        "expected_revision": 7,
+        "idempotency_key": "k",
+    }
+    with pytest.raises(ValueError):
+        models.TeamCoordinatorHandoff.model_validate({**base, "session_id": "claude#2"})
+    models.TeamCoordinatorHandoff.model_validate({**base, "session_id": "claude-2"})
+    with pytest.raises(KirosError):
+        team_work.handoff_request("core", STATUS, "claude", "claude#2")
+
+
+@pytest.mark.parametrize("length", [1, 256])
+def test_session_id_limits_match_the_real_model(length):
+    models = _real_models()
+    session = "a" * length
+    models.TeamCoordinatorHandoff.model_validate(
+        {
+            "team_id": "core",
+            "principal": "claude",
+            "session_id": session,
+            "generation": 0,
+            "expected_revision": 1,
+            "idempotency_key": "k",
+        }
+    )
+    assert team_work._session(session) == session

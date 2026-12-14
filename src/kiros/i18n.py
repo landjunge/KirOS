@@ -118,6 +118,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "work.help.key": "Idempotenzschlüssel; nur für bewusste Wiederholung nach unklarem Ausgang",
         "work.field": "Ungültiger Wert für {field}.",
         "work.key": "Der Schlüssel darf nur Buchstaben, Ziffern und . _ : - enthalten.",
+        "work.session": (
+            "Die Sitzungskennung darf nur Buchstaben, Ziffern und . _ : - enthalten und muss "
+            "mit einem Buchstaben oder einer Ziffer beginnen (kein #; höchstens 256 Zeichen)."
+        ),
         "work.unconfirmed": (
             "Ergebnis unklar: KiraBridge hat die Anfrage möglicherweise angenommen. "
             "Nichts wurde erneut gesendet. Bewusste Wiederholung nur mit --key {key}."
@@ -328,6 +332,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "work.help.key": "Idempotency key; only to repeat on purpose after an unclear outcome",
         "work.field": "Invalid value for {field}.",
         "work.key": "The key may contain only letters, digits and . _ : - (at most 128).",
+        "work.session": (
+            "The session id may contain only letters, digits and . _ : - and must start with "
+            "a letter or digit (no #; at most 256 characters)."
+        ),
         "work.unconfirmed": (
             "Outcome unknown: KiraBridge may have accepted the request. "
             "Nothing was sent again. Repeat on purpose only with --key {key}."
