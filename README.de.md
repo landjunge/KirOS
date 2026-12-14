@@ -53,6 +53,8 @@ Nutze das Quellcode-ZIP oben. Ein eigener öffentlicher KirOS-Installer steht no
 
 Installiere Python ab 3.11 und uv. Öffne den entpackten Quellcode-Ordner und installiere die Abhängigkeiten aus der Lockdatei. Chat, Team-Befehle und MCP-Werkzeuge brauchen eine angemeldete Verbindung zum lokalen KiraBridge-Dienst.
 
+Im Paket nutzt KirOS die Python-Umgebung des Hosts und dessen KiraBridge-Adapter. KirOS installiert selbst keine zweite Bridge. Für den Start aus dem Quellcode lass die Standardgruppe `dev` aktiviert. Sie enthält [KiraBridge 0.8.0rc88 (fb6b3a52)](https://github.com/landjunge/KiraBridge/commit/fb6b3a52a7b9831444ab5aacf4b28d0f72ade2be).
+
 ```sh
 uv sync --locked
 uv run kiros

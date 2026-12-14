@@ -53,6 +53,8 @@ Use the source ZIP above. A separate public KirOS installer is pending. [KiraBri
 
 Install Python 3.11 or newer and uv. Open the extracted source directory and sync the lockfile. Chat, team commands and MCP tools require an authenticated connection to the local KiraBridge service.
 
+Packaged KirOS uses the host’s Python environment and its KiraBridge adapter. Installing KirOS alone does not install a second bridge. For source runs, keep the default `dev` group enabled. It provides [KiraBridge 0.8.0rc88 (fb6b3a52)](https://github.com/landjunge/KiraBridge/commit/fb6b3a52a7b9831444ab5aacf4b28d0f72ade2be).
+
 ```sh
 uv sync --locked
 uv run kiros

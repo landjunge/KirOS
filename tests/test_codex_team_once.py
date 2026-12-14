@@ -406,3 +406,20 @@ async def test_restart_refuses_completed_record_without_durable_reader_proof(rou
     assert starts() == 0
     assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
+
+
+def test_explicit_turn_excludes_inflight_or_unavailable_mail():
+    direct = dict(
+        delivery_active=False,
+        counts_toward_pending=False,
+        awaiting_ack=False,
+        hold=None,
+        withdrawal=None,
+        archive=None,
+    )
+    assert coordinator._explicit_team_request(direct)
+    for field in direct:
+        assert not coordinator._explicit_team_request({**direct, field: True})
+        assert not coordinator._explicit_team_request(
+            {k: v for k, v in direct.items() if k != field}
+        )

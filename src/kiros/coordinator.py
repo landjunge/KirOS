@@ -117,6 +117,20 @@ def _reserve_codex_ledger(path: Path):
         connection.close()
 
 
+def _explicit_team_request(entry: dict) -> bool:
+    """Only for a named, session-verified request, never for polling history."""
+    if any(entry.get(key, False) is not None for key in ("hold", "withdrawal", "archive")):
+        return False
+    # Older hosts track pending mail. Direct hosts track only the in-flight
+    # transfer, which must not race the explicitly requested local turn.
+    active = entry.get("delivery_active")
+    pending = entry.get("counts_toward_pending")
+    awaiting = entry.get("awaiting_ack")
+    return (active is True and pending is True and awaiting is True) or (
+        active is False and pending is False and awaiting is False
+    )
+
+
 async def codex_team_once(
     team_id: str,
     message_id: str,
@@ -179,8 +193,7 @@ async def codex_team_once(
             if message.get("acknowledged") is not None:
                 return {"message_id": message_id, "state": "already_acknowledged"}
 
-            # Context also contains retained history. The queue's existing metadata
-            # distinguishes an active delivery from a held or withdrawn request.
+            # The command names one request. A context read alone never starts work.
             queue_entry = await tool(
                 "queue_entry", {"queue_id": "team-messages", "item_id": message_id, "max_chars": 1}
             )
@@ -188,9 +201,7 @@ async def codex_team_once(
                 queue_entry.get("id") != message_id
                 or queue_entry.get("target") != RECEIVER
                 or queue_entry.get("state") != "queued"
-                or queue_entry.get("delivery_active") is not True
-                or queue_entry.get("hold") is not None
-                or queue_entry.get("withdrawal") is not None
+                or not _explicit_team_request(queue_entry)
             ):
                 raise KirosError("codex.team_request")
 

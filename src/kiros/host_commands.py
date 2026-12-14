@@ -170,10 +170,10 @@ def _prepare(
     import asyncio
     from uuid import UUID
 
-    from kirabridge.bridge_core.config import load_config
+    from kirabridge.kiros_api import load_bridge_config
     from kirabridge.kiros_workspace import prepare
 
-    config = load_config()
+    config = load_bridge_config()
     bundled = str(Path(sys.executable).parent / "kiros")
     prepared = asyncio.run(
         prepare(
