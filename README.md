@@ -32,9 +32,9 @@
 
 **On an Intel Mac, the KiraBridge package includes the team view.**
 
-1. Already set up KiraBridge with KirOS? Open **KirOS** from your applications.
-2. If KirOS is missing, follow the [combined installation guide](https://github.com/landjunge/KiraBridge/blob/main/docs/INSTALL-EN.md).
-3. Open the team view and select your team. You can skip the source download above.
+1. Open **KiraBridge**. If you haven’t set it up yet, follow the [combined installation guide](https://github.com/landjunge/KiraBridge/blob/main/docs/INSTALL-EN.md).
+2. Click **KirOS** at the top of KiraBridge.
+3. Select your team. The team view needs no additional download.
 
 <!-- family-discovery-v1 -->
 ### Start here

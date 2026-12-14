@@ -32,9 +32,9 @@
 
 **Für die Teamansicht auf einem Intel-Mac reicht KiraBridge.**
 
-1. Hast du KiraBridge mit KirOS schon eingerichtet? Öffne **KirOS** in deinen Programmen.
-2. Fehlt KirOS, folge der [Anleitung für das gemeinsame Paket](https://github.com/landjunge/KiraBridge/blob/main/docs/INSTALL-DE.md).
-3. Öffne die Teamansicht und wähle dein Team. Für die Ansicht brauchst du den Quellcode oben nicht herunterzuladen.
+1. Öffne **KiraBridge**. Falls du es noch nicht eingerichtet hast, nutze die [Anleitung für das gemeinsame Paket](https://github.com/landjunge/KiraBridge/blob/main/docs/INSTALL-DE.md).
+2. Klicke oben in KiraBridge auf **KirOS**.
+3. Wähle dein Team. Für die Teamansicht brauchst du keinen zusätzlichen Download.
 
 <!-- family-discovery-v1 -->
 ### Einstieg
