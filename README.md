@@ -28,8 +28,16 @@
 </p>
 <!-- AUTO-DOWNLOADS:END -->
 
+### How to get started
+
+**On an Intel Mac, the KiraBridge package includes the team view.**
+
+1. Already set up KiraBridge with KirOS? Open **KirOS** from your applications.
+2. If KirOS is missing, follow the [combined installation guide](https://github.com/landjunge/KiraBridge/blob/main/docs/INSTALL-EN.md).
+3. Open the team view and select your team. You can skip the source download above.
+
 <!-- family-discovery-v1 -->
-## Start here
+### Start here
 
 **Run several AI CLIs side by side and choose one to coordinate a shared task.**
 
@@ -59,6 +67,9 @@ KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in
 The KiraBridge macOS package includes a separate `KirOS.app`. The title-bar magnet aligns participating Family windows. Switching to KirOS from the Tauri console’s Family Dock requires a registered KirOS target. [Desktop workspace](docs/UI-SCHEMA.md#desktop-workspace)
 
 **Checking a handoff.** In this source version, use `kiros team overview TEAM --work-id WORK_ID` to follow one assignment. If the status is unknown, check the receipt for the intended session before sending anything again. The installed desktop app uses the KirOS revision bundled with KiraBridge.
+
+<details>
+<summary>Download and setup details</summary>
 
 ## Downloads
 
@@ -139,6 +150,8 @@ Launch preparation uses the host’s KiraBridge configuration even outside an ac
 **Session startup after a timeout.** Check `kiros host session list --json`. A `starting` record reserves the member. It changes to `launching` when the supervisor takes responsibility for starting the process. If startup fails before that point, KirOS prevents the old attempt from launching and waits for confirmation that KiraBridge ended the issued identity before releasing it. An `unconfirmed` or unresolved `launching` record blocks another start (exit code 2). Check with the session owner before unregistering. A missing PID or an elapsed timer alone cannot establish that a process has ended. Older native records without a PID stay reserved until the owner confirms the session is running or releases it.
 
 `kiros host member roles` shows the selectable team profiles from KiraBridge. Use `--bridge-config FILE` to include product-specific references from the operator configuration. Older adapters keep `coordinator` and `worker` available by ID and report that profile details are unavailable.
+
+</details>
 
 ## Documentation
 

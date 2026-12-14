@@ -28,8 +28,16 @@
 </p>
 <!-- AUTO-DOWNLOADS:END -->
 
+### So startest du
+
+**Für die Teamansicht auf einem Intel-Mac reicht KiraBridge.**
+
+1. Hast du KiraBridge mit KirOS schon eingerichtet? Öffne **KirOS** in deinen Programmen.
+2. Fehlt KirOS, folge der [Anleitung für das gemeinsame Paket](https://github.com/landjunge/KiraBridge/blob/main/docs/INSTALL-DE.md).
+3. Öffne die Teamansicht und wähle dein Team. Für die Ansicht brauchst du den Quellcode oben nicht herunterzuladen.
+
 <!-- family-discovery-v1 -->
-## Einstieg
+### Einstieg
 
 **Stell ein Team aus verschiedenen KI-CLIs zusammen und wähle, wer einen gemeinsamen Auftrag koordiniert.**
 
@@ -59,6 +67,9 @@ KirOS hostet sichtbare CLI-Sitzungen in der KiraBridge Family. Du kannst Sitzung
 Das macOS-Paket von KiraBridge enthält eine eigene `KirOS.app`. Der Magnet in der Titelleiste richtet teilnehmende Family-Fenster aneinander aus. Für den Wechsel zu KirOS über das Family-Dock der Tauri-Konsole muss KirOS als Ziel registriert sein. [Desktop-Arbeitsfläche](docs/UI-SCHEMA.md#desktop-workspace)
 
 **Übergabe prüfen.** In diesem Quellstand verfolgst du mit `kiros team overview TEAM --work-id WORK_ID` einen einzelnen Auftrag. Bei unklarem Status prüfe vor einem erneuten Senden den Beleg der vorgesehenen Sitzung. Die installierte Desktop-App nutzt die mit KiraBridge ausgelieferte KirOS-Version.
+
+<details>
+<summary>Hinweise zu Downloads und Einrichtung</summary>
 
 ## Downloads
 
@@ -139,6 +150,8 @@ Die Startvorbereitung verwendet die KiraBridge-Konfiguration des Hosts auch ohne
 **Sitzungsstart nach einem Timeout.** Mit `kiros host session list --json` lässt sich der Zustand prüfen. `starting` reserviert das Mitglied. Sobald der Supervisor den Start übernimmt, steht dort `launching`. Bei einem Abbruch vor dieser Übernahme sperrt KirOS den alten Startversuch und gibt eine ausgestellte KiraBridge-Kennung erst nach bestätigtem Sitzungsende frei. Bei `unconfirmed` oder einem ungeklärten `launching` bleibt ein weiterer Start gesperrt (Exitcode 2). Prüfe den Zustand beim jeweiligen Besitzer, bevor du eine Registrierung aufhebst. Eine fehlende PID oder ein abgelaufener Timer allein belegt kein Prozessende. Ältere native Einträge ohne PID bleiben reserviert, bis der Besitzer den Lauf bestätigt oder die Sitzung freigibt.
 
 `kiros host member roles` zeigt die auswählbaren Teamprofile aus KiraBridge. Mit `--bridge-config DATEI` erscheinen auch produktspezifische Referenzen aus der Betreiberkonfiguration. Ältere Adapter bieten weiterhin die IDs `coordinator` und `worker` an und melden, dass die Profildetails fehlen.
+
+</details>
 
 ## Dokumentation
 
