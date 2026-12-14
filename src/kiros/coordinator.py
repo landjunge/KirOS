@@ -60,6 +60,28 @@ def _structured(response: Any) -> dict:
 
 
 SESSION_ENVIRONMENT = "KIRABRIDGE_SESSION_FILE"
+SENDER_TOOLS = frozenset(
+    {
+        "team_work_create",
+        "team_work_claim",
+        "team_work_progress",
+        "team_work_complete",
+        "team_coordinator_handoff",
+    }
+)
+
+
+def _supports_sender(schema: dict) -> bool:
+    """Older FastMCP handlers silently discard unknown top-level arguments."""
+    field = schema.get("properties", {}).get("expected_sender", {})
+    if "$ref" in field:
+        ref = field["$ref"]
+        if not ref.startswith("#/$defs/"):
+            return False
+        field = schema.get("$defs", {}).get(ref.removeprefix("#/$defs/"), {})
+    return field.get("type") == "object" and {"principal", "session"} <= set(
+        field.get("required", ())
+    )
 
 
 def _expected_session(peer) -> str | None:
@@ -84,6 +106,20 @@ class _Invocation:
 
     async def __call__(self, tool: str, arguments: dict) -> dict:
         return _structured(await self.pool.call("daemon", tool, arguments))
+
+    async def verified_sender(self, tool: str, principal: str) -> dict:
+        from kiros.team_work import verify_account
+
+        session = await verify_account(self, principal)
+        try:
+            tools = await self.pool.list_tools("daemon")
+            (entry,) = (item for item in tools if item.name == tool)
+            supported = _supports_sender(entry.inputSchema)
+        except Exception:
+            raise KirosError("work.sender_unsupported") from None
+        if not supported:
+            raise KirosError("work.sender_unsupported")
+        return {"principal": principal, "session": session}
 
     async def verify_bound(self, principal: str) -> None:
         if self.expected_session is not None:
@@ -120,7 +156,12 @@ async def call(tool: str, arguments: dict, **options) -> dict:
     """One daemon MCP tool call; errors come back as ``{"error": {...}}``."""
     async with connection(**options) as invoke:
         # Generic MCP calls may write, including message sends and acknowledgements.
-        if tool not in {"session_whoami", "team_coordinator_status", "agent_inventory"}:
+        if tool in SENDER_TOOLS:
+            sender = await invoke.verified_sender(tool, options.get("principal", "local"))
+            if "expected_sender" in arguments and arguments["expected_sender"] != sender:
+                raise KirosError("work.sender_mismatch")
+            arguments = {**arguments, "expected_sender": sender}
+        elif tool not in {"session_whoami", "team_coordinator_status", "agent_inventory"}:
             await invoke.verify_bound(options.get("principal", "local"))
         return await invoke(tool, arguments)
 

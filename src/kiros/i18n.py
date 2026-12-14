@@ -139,6 +139,9 @@ _CATALOG: dict[str, dict[str, str]] = {
         "work.handoff_pending": "Eine Übergabe wartet noch auf Bestätigung.",
         "work.handoff_unreadable": "Der Koordinationsstand von KiraBridge ist nicht lesbar.",
         "work.handoff_candidate": "Diese Sitzung ist kein eindeutiger Kandidat in KiraBridge.",
+        "work.sender_unsupported": (
+            "Unterstützung für expected_sender unklar. KiraBridge prüfen. Nichts gesendet."
+        ),
         "work.sender_mismatch": (
             "KiraBridge bestätigt die Absendersitzung nicht. Es wurde nichts gesendet."
         ),
@@ -375,6 +378,9 @@ _CATALOG: dict[str, dict[str, str]] = {
         "work.handoff_pending": "A handoff is still awaiting confirmation.",
         "work.handoff_unreadable": "KiraBridge's coordination state is unreadable.",
         "work.handoff_candidate": "This session is not a unique candidate in KiraBridge.",
+        "work.sender_unsupported": (
+            "Cannot verify expected_sender support. Check the KiraBridge version. Nothing was sent."
+        ),
         "work.sender_mismatch": (
             "KiraBridge could not confirm the sender session. Nothing was sent."
         ),

@@ -34,6 +34,14 @@ class Pool:
         if Pool.connect_error is not None:
             raise Pool.connect_error
 
+    async def list_tools(self, peer_id):
+        assert peer_id == "daemon"
+        schema = {
+            "properties": {"expected_sender": {"$ref": "#/$defs/ExpectedSender"}},
+            "$defs": {"ExpectedSender": {"type": "object", "required": ["principal", "session"]}},
+        }
+        return [SimpleNamespace(name=name, inputSchema=schema) for name in coordinator.SENDER_TOOLS]
+
     async def call(self, peer_id, tool, arguments):
         Pool.order.append(tool)
         if tool == "session_whoami":
@@ -762,3 +770,48 @@ def test_handoff_uses_original_peer_identity_once(pool, monkeypatch):
     assert run("coordinator", "handoff", "core", "claude", "claude-2") == 0
     assert Pool.order == ["session_whoami", "team_coordinator_status", "team_coordinator_handoff"]
     assert "private-key" not in str(Pool.calls)
+
+
+WRITE_ROUTES = [
+    (TARGETED, "team_work_create"),
+    (("claim", "core", "tw-1"), "team_work_claim"),
+    (("progress", "core", "tw-1", "ready"), "team_work_progress"),
+    (("complete", "core", "tw-1", "done"), "team_work_complete"),
+    (("coordinator", "handoff", "core", "claude", "claude-2"), "team_coordinator_handoff"),
+]
+
+
+@pytest.mark.parametrize("argv,tool", WRITE_ROUTES)
+@pytest.mark.parametrize("session", [None, "kiros#1"])
+def test_writes_pin_the_verified_sender_beside_request(pool, capsys, argv, tool, session):
+    Pool.replies["session_whoami"] = {"principal": "lead", "session": session, "extra": "private"}
+    Pool.replies["team_coordinator_status"] = STATUS
+    Pool.replies[tool] = {"error": {"code": "session_unauthorized"}}
+    assert run(*argv, "--principal", "lead") == 2
+    assert Pool.order.count("session_whoami") == 1
+    assert Pool.order.count(tool) == 1
+    assert Pool.calls[-1][0] == tool
+    arguments = Pool.calls[-1][1]
+    assert set(arguments) == {"request", "expected_sender"}
+    assert arguments["expected_sender"] == {"principal": "lead", "session": session}
+    assert "expected_sender" not in arguments["request"]
+    assert "private" not in str(Pool.calls)
+    assert json.loads(capsys.readouterr().out) == Pool.replies[tool]
+
+
+@pytest.mark.parametrize("argv,tool", WRITE_ROUTES)
+@pytest.mark.parametrize("mode", ["legacy", "timeout", "incomplete"])
+def test_no_write_without_sender_contract(pool, monkeypatch, capsys, argv, tool, mode):
+    async def catalog(self, peer_id):
+        if mode == "timeout":
+            raise TimeoutError("private")
+        fields = {"request": {}}
+        if mode == "incomplete":
+            fields["expected_sender"] = {"type": "object", "required": ["principal"]}
+        return [SimpleNamespace(name=tool, inputSchema={"properties": fields})]
+
+    monkeypatch.setattr(Pool, "list_tools", catalog)
+    assert run(*argv) == 2
+    assert Pool.order == ["session_whoami"] and not Pool.calls
+    err = capsys.readouterr().err
+    assert "expected_sender" in err and "private" not in err and "--key" not in err

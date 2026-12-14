@@ -116,13 +116,28 @@ def test_inbox_prefers_exact_session_addresses(daemon, capsys):
     assert capsys.readouterr().out == "[answer] codex#2 -> kiros#7: one answer\n"
 
 
-def test_mcp_tools_and_call_reach_every_granted_daemon_tool(daemon, capsys):
+def test_mcp_tools_and_call_reach_every_granted_daemon_tool(daemon, capsys, monkeypatch):
     assert commands.run("mcp", ["tools", "--bridge-config", "/tmp/kb.toml"]) == 0
     assert capsys.readouterr().out == "bridge_health\nteam_messages\n"
     assert daemon["config_path"] == "/tmp/kb.toml"
     work = {"request": {"team_id": "core", "assignee": "kiros", "title": "t", "body": "b"}}
-    assert commands.run("mcp", ["call", "team_work_create", json.dumps(work)]) == 0
-    assert FakePool.calls[-1] == ("team_work_create", work)
+    FakePool.by_tool["session_whoami"] = {"principal": "local", "session": None}
+    argv = ["call", "team_work_create", json.dumps(work)]
+    assert commands.run("mcp", argv) == 2
+    assert FakePool.calls == [("session_whoami", {})]
+
+    async def catalog(self, peer_id):
+        field = {"type": "object", "required": ["principal", "session"]}
+        schema = {"properties": {"expected_sender": field}}
+        return [SimpleNamespace(name="team_work_create", inputSchema=schema)]
+
+    monkeypatch.setattr(FakePool, "list_tools", catalog)
+    assert commands.run("mcp", argv) == 0
+    sender = {"principal": "local", "session": None}
+    assert FakePool.calls[-1] == ("team_work_create", {**work, "expected_sender": sender})
+    work["expected_sender"] = {"principal": "other", "session": None}
+    assert commands.run("mcp", ["call", "team_work_create", json.dumps(work)]) == 2
+    assert FakePool.calls[-1] == ("session_whoami", {})
     assert commands.run("mcp", ["call", "team_get", "[1]"]) == 2
     assert "JSON" in capsys.readouterr().err
 

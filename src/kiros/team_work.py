@@ -139,10 +139,10 @@ def _unconfirmed(arguments: dict) -> KirosError:
     return KirosError("work.unconfirmed", key=arguments["request"]["idempotency_key"])
 
 
-async def _write(invoke, tool: str, arguments: dict) -> dict:
+async def _write(invoke, tool: str, arguments: dict, sender: dict) -> dict:
     """One call. No retry. An unreadable outcome is reported, never repeated."""
     try:
-        result = await invoke(tool, arguments)
+        result = await invoke(tool, {**arguments, "expected_sender": sender})
     except KirosError:
         raise
     except (Exception, asyncio.CancelledError):
@@ -203,8 +203,8 @@ async def verify_account(invoke, principal: str) -> str | None:
 
 async def write(tool: str, arguments: dict, **options) -> dict:
     async with coordinator.connection(**options) as invoke:
-        await verify_account(invoke, options.get("principal", "local"))
-        return await _write(invoke, tool, arguments)
+        sender = await invoke.verified_sender(tool, options.get("principal", "local"))
+        return await _write(invoke, tool, arguments, sender)
 
 
 async def assign(
@@ -329,14 +329,15 @@ async def coordinator_handoff(
     _session(session_id)
     _text(work_state, "state", MAX_STATE, required=False)
     async with coordinator.connection(**options) as invoke:
-        await verify_account(invoke, options.get("principal", "local"))
+        tool = "team_coordinator_handoff"
+        sender = await invoke.verified_sender(tool, options.get("principal", "local"))
         status = await invoke("team_coordinator_status", {"team_id": team_id})
         if "error" in status:
             return status
         arguments = handoff_request(
             team_id, status, target, session_id, work_state=work_state, key=key
         )
-        return await _write(invoke, "team_coordinator_handoff", arguments)
+        return await _write(invoke, tool, arguments, sender)
 
 
 THREAD_LIMIT = 20
