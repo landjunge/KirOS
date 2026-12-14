@@ -30,6 +30,7 @@ import struct
 import termios
 import time
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from uuid import UUID
 
@@ -147,6 +148,42 @@ def same_workspace_id(left: object, right: object) -> bool:
         return False
 
 
+# Gateway registration runs inside asyncio.run and shares this context, even
+# when prepare fails before it can return the issued session ID.
+launch_attempt = ContextVar("launch_attempt", default=None)
+
+
+def transition_reservation(expected: dict, state: str, target: str) -> bool:
+    """Fence cancellation against late supervisors and replacement owners."""
+    if (
+        (state, target)
+        not in {("starting", "launching"), ("starting", "unconfirmed"), ("unconfirmed", "ended")}
+        or not expected.get("reservation_id")
+        or expected.get("owner") != "python"
+    ):
+        return False
+    with _registry_lock():
+        rows = read_registry()
+        for row in rows:
+            if row.get("id") != expected["id"]:
+                continue
+            keys = ("reservation_id", "team_id", "member_id", "cli", "bridge_session")
+            if (
+                row.get("owner") != "python"
+                or row.get("state") != state
+                or row.get("pid") is not None
+                or row.get("generation") is not None
+                or any(row.get(k) != expected.get(k) for k in keys)
+            ):
+                return False
+            row["state"] = target
+            if target == "ended":
+                row["ended"] = time.time()
+            write_registry(rows)
+            return True
+    return False
+
+
 def register_external(record: dict, env=None, *, exclusive: bool = False) -> dict:
     """Record a session owned by another holder (the native surface) under its
     canonical identity. One record per id; a repeat call refreshes it in place.
@@ -162,7 +199,11 @@ def register_external(record: dict, env=None, *, exclusive: bool = False) -> dic
         "team_id": record.get("team_id"),
         "member_id": record.get("member_id"),
         "owner": record["owner"],
-        "bridge_session": record.get("bridge_session") or record["id"],
+        "bridge_session": (
+            None
+            if record.get("state") == "unconfirmed"
+            else record.get("bridge_session") or record["id"]
+        ),
         "pid": record.get("pid"),
         "generation": record.get("generation"),
         "state": record.get("state", "running"),
@@ -172,6 +213,32 @@ def register_external(record: dict, env=None, *, exclusive: bool = False) -> dic
         "returncode": record.get("returncode"),
         "command": record.get("command", []),
     }
+    attempt = launch_attempt.get()
+    ours = (
+        attempt is not None
+        and entry["owner"] == "python"
+        and entry["pid"] is None
+        and entry["generation"] is None
+        and entry["state"] in {"running", "starting"}
+        and entry["bridge_session"] == entry["id"]
+        and entry["cli"] == attempt["cli"]
+        and same_workspace_id(entry["team_id"], attempt["team_id"])
+        and same_workspace_id(entry["member_id"], attempt["member_id"])
+    )
+    if ours:
+        exclusive = True
+        entry.update(state="starting", reservation_id=attempt["reservation_id"])
+    elif (
+        entry["pid"] is None
+        and entry["state"] == "running"
+        and (entry["owner"] == "python" or (exclusive and record.get("bridge_session")))
+    ):
+        # An issuance claim precedes the native launch. Only the owner can
+        # later publish a running session through an explicit registration.
+        entry["state"] = "starting"
+    elif entry["owner"] == "swift" and entry["state"] == "running":
+        # Old pidless rows cannot distinguish an issuance from a native report.
+        entry["owner_confirmed"] = True
     with _registry_lock(env):
         records = read_registry(env)
         if exclusive:
@@ -183,6 +250,8 @@ def register_external(record: dict, env=None, *, exclusive: bool = False) -> dic
                 return existing
         for index, existing in enumerate(records):
             if existing.get("id") == entry["id"]:
+                if existing.get("reservation_id") and existing.get("state") != "ended":
+                    raise KirosError("host.session_conflict")
                 if exclusive and not (
                     same_workspace_id(existing.get("team_id"), entry["team_id"])
                     and same_workspace_id(existing.get("member_id"), entry["member_id"])
@@ -193,6 +262,8 @@ def register_external(record: dict, env=None, *, exclusive: bool = False) -> dic
         else:
             records.append(entry)
         write_registry(records, env)
+        if ours:
+            attempt["record"] = entry.copy()
     return entry
 
 
@@ -219,10 +290,10 @@ def find_active(records: list[dict], team_id: str, member_id: str) -> dict | Non
             record.get("member_id"), member_id
         ):
             continue
-        if record.get("state") == "starting":
-            return record
-        if record.get("state") != "running":
+        if record.get("state") == "ended":
             continue
+        if record.get("state") != "running":
+            return record
         pid = record.get("pid")
         if record.get("owner") == "python" and isinstance(pid, int) and pid > 0:
             if not pid_alive(pid):
@@ -644,6 +715,10 @@ def _mark_detached(session: HostSession) -> None:
 
 def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> int:
     """Entry point of the detached supervisor process (not the calling CLI)."""
+    # Commit before fork. A crash from here on has an uncertain outcome and
+    # must never be treated as proof that no process started.
+    if not transition_reservation(record, "starting", "launching"):
+        return 2
     session = HostSession.start(
         command,
         session_id=record["id"],
@@ -658,9 +733,20 @@ def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> in
     with _registry_lock():
         records = read_registry()
         for index, item in enumerate(records):
-            if item.get("id") == session.id:
-                records[index] = session.record()
-        write_registry(records)
+            if (
+                item.get("id") == session.id
+                and item.get("reservation_id") == record["reservation_id"]
+                and item.get("state") == "launching"
+                and item.get("owner") == "python"
+                and item.get("pid") is None
+                and item.get("generation") is None
+            ):
+                records[index] = {**session.record(), "reservation_id": record["reservation_id"]}
+                write_registry(records)
+                break
+        else:
+            session.terminate()
+            return 2
     sock = socket_path(session.id)
     log = log_path(session.id)
     log.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
