@@ -66,6 +66,7 @@ uv run kiros --tools "Lege eine README für diesen Ordner an"
 uv run kiros team send TEAM codex "Status: erledigt" --kind result
 uv run kiros team send TEAM kiros --kind question --to-session 'kiros#2' -- "Status?"
 uv run kiros team inbox [TEAM]
+uv run kiros team overview TEAM [--json]
 uv run kiros mcp tools
 uv run kiros host team create "Mein Team"
 uv run kiros host member roles
@@ -79,9 +80,11 @@ Jeder Zug wird ein Auftrag `agent.execute` an den OpenRouter-Agenten von KiraBri
 
 KirOS nimmt auch Aufträge in seiner sichtbaren Sitzung an. Stellt KiraBridge einen Auftrag an den Agenten `kiros` zu, erscheint der Text am Prompt `kiros>`, und KirOS bearbeitet ihn wie eine getippte Zeile. Nach Return zeigt KirOS eine Arbeitszeile; KiraBridge liest sie als Nachweis, dass die Zeile angekommen ist. Danach bestätigt KirOS den passenden Auftrag und schickt die Antwort an den Absender zurück: als Antwortnachricht, bei einer Teamnachricht als Antwort im Team. KiraBridge tippt nur in einen leeren Prompt, nie in eine laufende KirOS-Sitzung. Zugestellte Aufträge sind eine einfache Zeile mit höchstens 2000 Zeichen und ohne führenden Schrägstrich.
 
-Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/help` und `/quit`. Sie hält die letzten acht Züge im Arbeitsspeicher und sendet sie mit jedem Prompt. KiraBridge führt Dateioperationen über die freigegebenen Werkzeuge aus.
+Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/overview TEAM`, `/help` und `/quit`. Sie hält die letzten acht Züge im Arbeitsspeicher und sendet sie mit jedem Prompt. KiraBridge führt Dateioperationen über die freigegebenen Werkzeuge aus.
 
-`kiros team send/inbox`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `kiros`, sobald KiraBridge diese Identität kennt, sonst `local`; `--bridge-config`).
+`kiros team overview TEAM` oder `/overview TEAM` zeigt je Mitglied den Sitzungsstatus und die offenen, blockierten, zuletzt angelegten oder mit der Sitzung verknüpften Aufgaben. Die Übersicht nennt gemeldete Fehler, Abhängigkeiten und Belegreferenzen. Ein übergeordneter Auftrag zeigt die Delegation und bedeutet allein keine Wartepflicht. Ohne teamweiten Sitzungszugriff sieht man nur die eigene Sitzung. Unbelegte Werte wie Tokenverbrauch und Budget bleiben unbekannt. Mit `--json` erhältst du alle Aufgaben mit vollständigen Belegreferenzen und `null` für unbekannte Werte. Die Abfrage liest kein Postfach und quittiert keine Nachrichten.
+
+`kiros team send/inbox/overview`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `kiros`, sobald KiraBridge diese Identität kennt, sonst `local`; `--bridge-config`).
 
 `kiros host` ist der portable, headless nutzbare Kern des Sitzungshosts und teilt das gespeicherte Arbeitsflächen-Dokument mit der Family-Oberfläche. `team` und `member` verwalten gespeicherte Teams und Startprofile (CLI, Modell, Rolle), `layout` die Anordnung (Einzelansicht, Raster, horizontale/vertikale Splits, frei, Größen, Maximieren). `session start` startet eine eigene CLI-Sitzung in einer eigenen PTY mit fester Kennung `<cli>#<n>`; ohne `--command` wird der Start über KiraBridge vorbereitet, mit `--command` hostet KirOS einen expliziten Befehl. `session read/write/resize/detach/attach/stop` steuert die Sitzung über einen lokalen Socket. Layout-, Team-, Maximieren- und Auskoppelwechsel starten den Prozess nie neu; dieselbe PID und Generation laufen weiter. Externe Mac-Terminals bleiben KiraBridge.
 

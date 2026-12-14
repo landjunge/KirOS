@@ -37,6 +37,10 @@ def _parser(name: str) -> argparse.ArgumentParser:
         send.add_argument("--reply-to", default=None)
         send.add_argument("--to-session", metavar="SESSION", help=t("team.help.to_session"))
         _bridge_options(send)
+        overview = actions.add_parser("overview", help=t("team.help.overview"))
+        overview.add_argument("team_id")
+        overview.add_argument("--json", action="store_true")
+        _bridge_options(overview)
         inbox = actions.add_parser("inbox", help=t("team.help.inbox"))
         inbox.add_argument("team_id", nargs="?")
         inbox.add_argument("--json", action="store_true")
@@ -106,6 +110,13 @@ async def _coordinate(name: str, args: argparse.Namespace) -> int:
         if not isinstance(arguments, dict):
             raise KirosError("mcp.arguments")
         result = await coordinator.call(args.tool, arguments, **options)
+    elif args.action == "overview":
+        from kiros import overview
+
+        async with coordinator.connection(**options) as invoke:
+            result = await overview.read(args.team_id, invoke)
+        print(json.dumps(result, indent=2) if args.json else overview.render(result))
+        return 0
     elif args.action == "send":
         result = await coordinator.send(
             args.team_id,
@@ -126,7 +137,7 @@ async def _coordinate(name: str, args: argparse.Namespace) -> int:
 
 
 def repl_command(command: str, argument: str) -> bool:
-    """Handle ``/send`` and ``/inbox`` in the REPL; False if not one of them."""
+    """Handle team commands in the REPL; False if not one of them."""
     parts = argument.split()
     if command == "/send":
         if len(parts) < 3:
@@ -134,6 +145,9 @@ def repl_command(command: str, argument: str) -> bool:
             return True
         argv = ["send", *parts[:2], "--", argument.split(None, 2)[2]]
         _quiet(lambda: run("team", argv))
+        return True
+    if command == "/overview":
+        _quiet(lambda: run("team", ["overview", *parts]))
         return True
     if command == "/inbox":
         _quiet(lambda: run("team", ["inbox", *parts[:1]]))

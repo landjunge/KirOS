@@ -63,6 +63,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "  /new           Gesprächskontext löschen\n"
         "  /send TEAM EMPFÄNGER TEXT  Nachricht im KiraBridge-Teamkanal\n"
         "  /inbox [TEAM]  Posteingang oder Teamprotokoll lesen\n"
+        "  /overview TEAM  Teamübersicht mit Aufgaben und Sitzungen\n"
         "  /help          diese Hilfe\n"
         "  /quit          beenden",
         "repl.new": "Gesprächskontext gelöscht.",
@@ -104,6 +105,18 @@ _CATALOG: dict[str, dict[str, str]] = {
         "wird erneut gesendet.",
         "team.description": "Nachrichten im KiraBridge-Teamkanal senden und lesen",
         "team.empty": "Keine Nachrichten.",
+        "team.help.overview": "Teamübersicht mit Aufgaben und Sitzungen",
+        "overview.invalid": "Ungültige Teamdaten von KiraBridge.",
+        "overview.unknown": "unbekannt",
+        "overview.session": "Sitzung",
+        "overview.own": "nur eigene Sitzung sichtbar",
+        "overview.task": "Aufgabe",
+        "overview.blocker": "Blocker",
+        "overview.parent": "Übergeordnet",
+        "overview.evidence": "Beleg",
+        "overview.empty": "Keine Aufgaben",
+        "overview.coordinator": "Koordination",
+        "overview.dependencies": "Abhängigkeiten",
         "team.help.inbox": "Eigenen Posteingang (ohne Team) oder ein Teamprotokoll lesen",
         "team.help.send": "Nachricht an ein Teammitglied oder 'coordinator' senden",
         "team.help.to_session": "Gezielt an eine aktive Sitzung senden (z. B. kiros#2)",
@@ -233,6 +246,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "  /new           clear the conversation context\n"
         "  /send TEAM RECIPIENT TEXT  message in the KiraBridge team channel\n"
         "  /inbox [TEAM]  read the inbox or a team log\n"
+        "  /overview TEAM  Team overview with assignments and sessions\n"
         "  /help          this help\n"
         "  /quit          exit",
         "repl.new": "Conversation context cleared.",
@@ -272,6 +286,18 @@ _CATALOG: dict[str, dict[str, str]] = {
         "send.unconfirmed": "Outcome unknown: task {task} has not finished. Nothing is sent again.",
         "team.description": "Send and read messages on the KiraBridge team channel",
         "team.empty": "No messages.",
+        "team.help.overview": "Team overview with assignments and sessions",
+        "overview.invalid": "Invalid team data from KiraBridge.",
+        "overview.unknown": "unknown",
+        "overview.session": "Session",
+        "overview.own": "only own session visible",
+        "overview.task": "Task",
+        "overview.blocker": "Blocker",
+        "overview.parent": "Parent",
+        "overview.evidence": "Evidence",
+        "overview.empty": "No assignments",
+        "overview.coordinator": "Coordinator",
+        "overview.dependencies": "Dependencies",
         "team.help.inbox": "Read your own inbox (no team) or a team log",
         "team.help.send": "Send a message to a team member or 'coordinator'",
         "team.help.to_session": "Address one active session (for example, kiros#2)",

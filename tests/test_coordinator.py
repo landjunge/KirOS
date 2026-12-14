@@ -469,3 +469,207 @@ def test_addressed_refuses_a_note_that_does_not_match_its_message(daemon, change
     FakePool.by_tool = {"message_receive": {"messages": []}, "message_get": team_message}
     assert asyncio.run(coordinator.addressed(NOTE_LINE, principal="kiros")) is None
     assert "team_message_ack" not in [tool for tool, _ in FakePool.calls]
+
+
+def overview_data():
+    FakePool.by_tool = {
+        "team_get": {
+            "id": "core",
+            "coordinator": "alice",
+            "members": {
+                "alice": {"active": True, "role": "coordinator"},
+                "bob": {"active": True, "role": "worker"},
+            },
+        },
+        "team_session_get": {
+            "sessions": [
+                {
+                    "team_id": "core",
+                    "principal": "bob",
+                    "state": "active",
+                    "session_id": "s1",
+                    "work_id": "tw-1",
+                    "cwd": "PRIVATE",
+                },
+            ]
+        },
+        "team_work_list": {
+            "next_cursor": 7,
+            "work": [
+                {
+                    "team_id": "core",
+                    "assignee": "bob",
+                    "id": "tw-1",
+                    "seq": 7,
+                    "state": "blocked",
+                    "title": "Check\nlinks\x1b[2J",
+                    "parent_id": "tw-0",
+                    "body": "PRIVATE",
+                    "result": "PRIVATE",
+                    "error": "missing_input",
+                    "evidence": {
+                        "kind": "core_task_observation",
+                        "core_task_id": "task-1",
+                        "native_evidence": {"prompt": "PRIVATE"},
+                    },
+                },
+            ],
+        },
+    }
+
+
+def test_overview_reads_only_team_data_and_keeps_states_separate(daemon, capsys):
+    from kiros.cli import main
+
+    overview_data()
+    assert (
+        main(
+            [
+                "--lang",
+                "en",
+                "team",
+                "overview",
+                "core",
+                "--principal",
+                "alice",
+                "--bridge-config",
+                "fixture.toml",
+            ]
+        )
+        == 0
+    )
+    assert daemon == {"principal": "alice", "config_path": "fixture.toml"}
+    assert len(FakePool.peers) == 1
+    assert FakePool.calls == [
+        ("team_get", {"team_id": "core"}),
+        ("team_session_get", {"team_id": "core", "member": "*"}),
+        ("team_work_list", {"team_id": "core", "after": 0, "limit": 50}),
+    ]
+    text = capsys.readouterr().out
+    assert "Coordinator alice" in text and "alice · Session unknown" in text
+    assert "bob · Session active → tw-1" in text
+    assert r"[blocked] tw-1 Check links\u001b[2J" in text
+    assert "Blocker missing_input" in text and "Parent tw-0" in text
+    assert "Dependencies unknown" in text and "Evidence core_task_observation, task-1" in text
+    assert "Tokens unknown · Budget unknown" in text
+    assert "PRIVATE" not in text and "\x1b" not in text
+
+
+def test_overview_json_paginates_and_retains_only_public_references(daemon, capsys):
+    overview_data()
+    rows = [
+        {
+            "team_id": "core",
+            "assignee": "bob",
+            "id": f"tw-{i}",
+            "seq": i,
+            "state": "completed",
+            "title": "Done",
+        }
+        for i in range(1, 51)
+    ]
+    last = {
+        "team_id": "core",
+        "assignee": "bob",
+        "id": "tw-60",
+        "seq": 60,
+        "state": "queued",
+        "depends_on": ["tw-1"],
+        "body": "PRIVATE",
+        "evidence": {"result_sha256": "a" * 64, "raw": "PRIVATE"},
+    }
+    FakePool.by_tool["team_work_list"] = [
+        {"work": rows, "next_cursor": 50},
+        {"work": [last], "next_cursor": 60},
+    ]
+    assert commands.run("team", ["overview", "core", "--json"]) == 0
+    raw = capsys.readouterr().out
+    assert "PRIVATE" not in raw
+    data = json.loads(raw)
+    assert data["tokens"] is None and data["budget"] is None
+    assert data["session_scope"] == "team"
+    assert data["members"]["bob"]["session"]["session_id"] == "s1"
+    work = data["members"]["bob"]["work"]
+    assert len(work) == 51 and work[-1]["depends_on"] == ["tw-1"]
+    assert work[-1]["evidence"] == {"result_sha256": "a" * 64}
+    assert FakePool.calls[-1][1]["after"] == 50
+
+
+def test_overview_repl_restricted_member_sees_only_own_session(daemon, capsys):
+    overview_data()
+    FakePool.by_tool["team_session_get"] = [
+        {"error": {"code": "team_role_denied"}},
+        {"session": {"team_id": "core", "principal": "alice", "state": "idle"}},
+    ]
+    assert commands.repl_command("/overview", "core")
+    text = capsys.readouterr().out
+    assert "nur eigene Sitzung sichtbar" in text and "alice · Sitzung idle" in text
+    assert "bob · Sitzung unbekannt" in text and "Tokens unbekannt · Budget unbekannt" in text
+    assert FakePool.calls[2] == ("team_session_get", {"team_id": "core"})
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"error": {"code": "forbidden", "message": "PRIVATE"}},
+        {"work": [{"team_id": "foreign", "id": "PRIVATE"}], "next_cursor": 1},
+        {"work": [{"team_id": "core", "id": "PRIVATE"}], "next_cursor": 0},
+        {"work": "PRIVATE"},
+    ],
+)
+def test_overview_fails_without_partial_or_raw_output(daemon, capsys, bad):
+    overview_data()
+    FakePool.by_tool["team_work_list"] = bad
+    assert commands.run("team", ["overview", "core"]) == 2
+    out = capsys.readouterr()
+    assert not out.out and out.err and "PRIVATE" not in out.err
+
+
+def test_overview_compacts_history_without_losing_blocked_or_bound_work(daemon, capsys):
+    overview_data()
+    page = FakePool.by_tool["team_work_list"]
+    first = page["work"][0]
+    first["state"] = "completed"
+    first["error"] = None
+    page["work"].extend(
+        [
+            {"team_id": "core", "assignee": "bob", "id": "tw-2", "state": "completed"},
+            {
+                "team_id": "core",
+                "assignee": "bob",
+                "id": "tw-3",
+                "state": "blocked",
+                "evidence": {"reason": "session_not_available"},
+            },
+            {
+                "team_id": "core",
+                "assignee": "bob",
+                "id": "tw-4",
+                "state": "running",
+                "depends_on": ["tw-3"],
+            },
+            {
+                "team_id": "core",
+                "assignee": "bob",
+                "id": "tw-5",
+                "state": "completed",
+                "evidence": {"kind": "assignee_report", "result_sha256": "a" * 64},
+            },
+        ]
+    )
+    assert commands.run("team", ["overview", "core"]) == 0
+    text = capsys.readouterr().out
+    assert "[completed] tw-1" in text and "tw-2" not in text
+    assert "[blocked] tw-3" in text and "Blocker session_not_available" in text
+    assert "[running] tw-4" in text and "Abhängigkeiten tw-3" in text
+    assert "[completed] tw-5" in text and "assignee_report, result_sha256=aaaaaaaaaaaa…" in text
+
+
+def test_overview_empty_board_and_no_session_are_not_zero_usage(daemon, capsys):
+    overview_data()
+    FakePool.by_tool["team_session_get"] = {"sessions": []}
+    FakePool.by_tool["team_work_list"] = {"work": [], "next_cursor": 0}
+    assert commands.run("team", ["overview", "core"]) == 0
+    text = capsys.readouterr().out
+    assert text.count("Keine Aufgaben") == 2 and text.count("Sitzung unbekannt") == 2
+    assert "Tokens unbekannt" in text and "Budget unbekannt" in text

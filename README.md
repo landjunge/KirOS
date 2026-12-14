@@ -66,6 +66,7 @@ uv run kiros --tools "Write a README for this directory"
 uv run kiros team send TEAM codex "Status: done" --kind result
 uv run kiros team send TEAM kiros --kind question --to-session 'kiros#2' -- "Status?"
 uv run kiros team inbox [TEAM]
+uv run kiros team overview TEAM [--json]
 uv run kiros mcp tools
 uv run kiros host team create "My Team"
 uv run kiros host member roles
@@ -79,9 +80,11 @@ Each turn becomes one `agent.execute` task for KiraBridge's OpenRouter agent (ki
 
 KirOS also takes work in its visible session. When KiraBridge delivers a request to the agent `kiros`, the text appears at the `kiros>` prompt and KirOS works on it like a typed line. After Return KirOS prints a working row; KiraBridge reads it as proof that the line was taken. KirOS then acknowledges the matching request and sends its answer back to the sender: as a reply message, or for a team message as a reply in that team. KiraBridge delivers only into an empty prompt; a busy KirOS session is never typed into. Delivered requests are one plain line of at most 2000 characters, without a leading slash.
 
-The REPL supports `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/help`, and `/quit`. It keeps the last eight turns in memory and sends them with each prompt. KiraBridge performs file operations through the granted tools.
+The REPL supports `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/overview TEAM`, `/help`, and `/quit`. It keeps the last eight turns in memory and sends them with each prompt. KiraBridge performs file operations through the granted tools.
 
-`kiros team send/inbox`, `/send`, `/inbox` and `kiros mcp tools/call` use the same authenticated connection to the local KiraBridge service as `kirabridge team` (`--principal`, default `kiros` once KiraBridge knows that identity, else `local`; `--bridge-config`).
+Use `kiros team overview TEAM` or `/overview TEAM` to see session status and open, blocked, most recently created or session-linked assignments per member. The overview includes reported errors, dependencies and evidence references. A parent assignment shows delegation and does not by itself imply a wait. Members without team-wide session access see only their own session. Unreported values such as token usage and budget stay unknown. Use `--json` for all assignments, full evidence references and `null` for unknown values. This query never reads the inbox or acknowledges messages.
+
+`kiros team send/inbox/overview`, `/send`, `/inbox` and `kiros mcp tools/call` use the same authenticated connection to the local KiraBridge service as `kirabridge team` (`--principal`, default `kiros` once KiraBridge knows that identity, else `local`; `--bridge-config`).
 
 `kiros host` is the portable, headless core of the session host and shares the saved workspace document with the Family surface. `team` and `member` manage saved teams and launch profiles (CLI, model, role); `layout` manages the arrangement (single, grid, horizontal/vertical splits, free, sizes, maximizing). `session start` starts an own CLI session in an owned PTY with a stable identity `<cli>#<n>`; without `--command` the launch is prepared through KiraBridge, with `--command` KirOS hosts an explicit command. `session read/write/resize/detach/attach/stop` controls the session over a local socket. Layout, team, maximize and detach changes never restart the process; the same pid and generation keep running. External Mac terminals stay with KiraBridge.
 

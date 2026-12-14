@@ -21,7 +21,7 @@ import re
 import sqlite3
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -59,15 +59,14 @@ def _structured(response: Any) -> dict:
     return {"error": {"code": "invalid_response"}}
 
 
-async def call(
-    tool: str,
-    arguments: dict,
+@asynccontextmanager
+async def connection(
     *,
     principal: str = "local",
     config_path: str | None = None,
     pool_factory=None,
-) -> dict:
-    """One daemon MCP tool call; errors come back as ``{"error": {...}}``."""
+):
+    """Share one authenticated daemon connection across related reads."""
     try:
         config = load_bridge_config(config_path)
         peer = local_peer(config, principal)
@@ -76,11 +75,21 @@ async def call(
     try:
         async with (pool_factory or MCPClientPool)(call_timeout=CALL_TIMEOUT) as pool:
             await pool.connect(peer)
-            return _structured(await pool.call("daemon", tool, arguments))
+
+            async def invoke(tool: str, arguments: dict) -> dict:
+                return _structured(await pool.call("daemon", tool, arguments))
+
+            yield invoke
     except KirosError:
         raise
     except Exception as exc:
         raise _bridge_error(exc, default="coord.unreachable") from None
+
+
+async def call(tool: str, arguments: dict, **options) -> dict:
+    """One daemon MCP tool call; errors come back as ``{"error": {...}}``."""
+    async with connection(**options) as invoke:
+        return await invoke(tool, arguments)
 
 
 RECEIVER = "kiros"
