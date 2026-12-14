@@ -235,6 +235,119 @@ def test_json_output_has_no_non_finite_numbers():
     json.dumps(result, allow_nan=False)
 
 
+def test_a_codex_profile_with_a_foreign_bridge_session_is_unknown():
+    data, one, codex, _, _ = workspace()
+    row = states(view(data, [record(one, codex, bridge_session="claude#99")]))["codex"]
+    assert row["state"] == "unknown" and row["reason"] == "identity_conflict"
+    assert row["session"]["id"] == "codex#1"
+
+
+@pytest.mark.parametrize(
+    "bridge",
+    ["codex#2", "claude#99", "", "codex", 7, ["codex#1"], {"id": "codex#1"}, False],
+)
+def test_any_bridge_session_that_differs_from_the_id_is_unknown(bridge):
+    data, one, codex, _, _ = workspace()
+    row = states(view(data, [record(one, codex, bridge_session=bridge)]))["codex"]
+    assert row["state"] == "unknown" and row["reason"] == "identity_conflict"
+
+
+@pytest.mark.parametrize(
+    "ident",
+    [
+        "claude#2",
+        "codex",
+        "codex#",
+        "codex#0",
+        "codex#01",
+        "Codex#1",
+        "codex #1",
+        "codex#1x",
+        "codex#12345678",
+        "#1",
+        "codex#1\n",
+        None,
+        1,
+    ],
+)
+def test_an_id_that_is_not_this_clis_local_identity_is_unknown(ident):
+    data, one, codex, _, _ = workspace()
+    row = states(view(data, [record(one, codex, id=ident, bridge_session=ident)]))["codex"]
+    assert row["state"] in {"unknown"}
+    assert row["reason"] in {"identity_invalid", "defective_record"}
+
+
+@pytest.mark.parametrize("ident", ["codex#1", "codex#2", "codex#42", "codex#1234567"])
+def test_valid_local_ids_are_kept(ident):
+    data, one, codex, _, _ = workspace()
+    row = states(view(data, [record(one, codex, id=ident, bridge_session=ident)]))["codex"]
+    assert row["state"] == "running" and row["session"]["id"] == ident
+
+
+def test_a_command_session_without_a_bridge_session_is_kept():
+    data, one, codex, _, _ = workspace()
+    row = states(view(data, [record(one, codex, bridge_session=None)]))["codex"]
+    assert row["state"] == "running" and row["session"]["bridge_session"] is None
+
+
+def test_reservations_keep_valid_ids_and_reject_contradictions():
+    data, one, codex, _, _ = workspace()
+    fine = record(one, codex, state="starting", pid=None, generation=None, bridge_session=None)
+    assert states(view(data, [fine]))["codex"]["state"] == "starting"
+    bad = record(one, codex, state="launching", pid=None, generation=None, bridge_session="x#1")
+    row = states(view(data, [bad]))["codex"]
+    assert row["state"] == "unknown" and row["reason"] == "identity_conflict"
+
+
+def test_two_live_records_claiming_one_identity_are_both_unknown():
+    data, one, codex, claude, _ = workspace()
+    real = record(
+        one,
+        claude,
+        id="claude#99",
+        cli="claude",
+        bridge_session="claude#99",
+        pid=4343,
+        generation="4343-1",
+    )
+    liar = record(one, codex, bridge_session="claude#99")
+    rows = states(view(data, [real, liar]))
+    assert rows["codex"]["reason"] == "identity_conflict"
+    assert rows["claude"]["state"] == "unknown" and rows["claude"]["reason"] == "identity_duplicate"
+
+
+def test_an_ended_record_does_not_make_an_identity_duplicate():
+    data, one, codex, _, _ = workspace()
+    old = record(one, codex, state="ended", pid=1, generation="1-1")
+    assert states(view(data, [old, record(one, codex)]))["codex"]["state"] == "running"
+
+
+def test_an_issued_id_used_in_two_teams_is_a_duplicate():
+    data, one, codex, _, two = workspace()
+    other = host.add_member(two, "codex")
+    twin = record(two, other, pid=4343, generation="4343-1")
+    result = view(data, [record(one, codex), twin])
+    assert states(result, 0)["codex"]["reason"] == "identity_duplicate"
+    assert states(result, 1)["codex"]["reason"] == "identity_duplicate"
+
+
+def test_command_sessions_numbered_per_team_may_share_an_id():
+    data, one, codex, _, two = workspace()
+    other = host.add_member(two, "codex")
+    mine = record(one, codex, bridge_session=None)
+    theirs = record(two, other, bridge_session=None, pid=4343, generation="4343-1")
+    result = view(data, [mine, theirs])
+    assert states(result, 0)["codex"]["state"] == "running"
+    assert states(result, 1)["codex"]["state"] == "running"
+
+
+def test_command_sessions_with_one_id_in_one_team_are_a_duplicate():
+    data, one, codex, claude, _ = workspace()
+    other = record(one, claude, id="codex#1", bridge_session=None, pid=4343, generation="4343-1")
+    result = view(data, [record(one, codex, bridge_session=None), other])
+    assert states(result)["codex"]["reason"] == "identity_duplicate"
+
+
 def test_unreadable_process_age_is_unknown():
     data, one, codex, _, _ = workspace()
     row = states(view(data, [record(one, codex)], age=lambda pid: None))["codex"]

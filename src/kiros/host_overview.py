@@ -30,6 +30,8 @@ RESERVING = {"starting", "launching"}
 # process predates the record and a younger one replaced it (pid reuse).
 AGE_TOLERANCE = 5.0
 MAX_PID = 2**31 - 1
+# The local session identity ``<cli>#<n>``, as KiraBridge issues it.
+SESSION_ID = re.compile(r"[a-z][a-z0-9_-]{0,40}#[1-9][0-9]{0,6}")
 _ETIME = re.compile(r"(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)")
 
 
@@ -93,11 +95,49 @@ def _session(record: dict) -> dict:
     }
 
 
-def _verify(record: dict, *, alive, age, now) -> tuple[str, str | None]:
+def _separate_local_sessions(left: dict, right: dict) -> bool:
+    """Command sessions number their ids per team, so two teams may both own
+    ``codex#1``. A session KiraBridge issued is unique across every team."""
+    return (
+        left.get("bridge_session") is None
+        and right.get("bridge_session") is None
+        and isinstance(left.get("team_id"), str)
+        and isinstance(right.get("team_id"), str)
+        and not host_session.same_workspace_id(left["team_id"], right["team_id"])
+    )
+
+
+def identity_problem(record: dict, others: list) -> str | None:
+    """A contradiction between a record's CLI, id and bridge session, or a
+    second live record that claims the same identity."""
+    ident, bridge = record.get("id"), record.get("bridge_session")
+    if (
+        not isinstance(ident, str)
+        or SESSION_ID.fullmatch(ident) is None
+        or ident.split("#", 1)[0] != record.get("cli")
+    ):
+        return "identity_invalid"
+    # KirOS and KiraBridge register a session under its own id. A pidless
+    # command session carries no bridge session at all. Nothing else is valid.
+    if bridge is not None and bridge != ident:
+        return "identity_conflict"
+    for other in others:
+        if other is record or not isinstance(other, dict):
+            continue
+        if other.get("bridge_session") == ident:
+            return "identity_duplicate"
+        if other.get("id") == ident and not _separate_local_sessions(record, other):
+            return "identity_duplicate"
+    return None
+
+
+def _verify(record: dict, others: list, *, alive, age, now) -> tuple[str, str | None]:
     """State and reason for one non-ended record of an attributed profile."""
     state = record.get("state")
     if record.get("owner") not in host_session.OWNERS:
         return "unknown", "owner_invalid"
+    if (problem := identity_problem(record, others)) is not None:
+        return "unknown", problem
     if state in RESERVING:
         return "starting", None
     if state != "running":
@@ -168,7 +208,7 @@ def profile_state(team: dict, member: dict, records: list, *, alive, age, now) -
         state, reason = "unknown", "cli_mismatch"
         session = _session(own[0])
     elif own:
-        state, reason = _verify(own[0], alive=alive, age=age, now=now)
+        state, reason = _verify(own[0], live, alive=alive, age=age, now=now)
         session = _session(own[0])
     if state in {"free", "starting", "running"} and loose:
         # Never report free (or a clean single session) beside a record that
