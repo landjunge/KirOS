@@ -31,7 +31,11 @@
 <!-- family-discovery-v1 -->
 ## Einstieg
 
-Starte eine KI-Sitzung mit der eigenständigen `kiros`-CLI oder sieh mehrere Sitzungen nebeneinander im KiraBridge-Arbeitsbereich. Einstieg sind das Quellarchiv und die Installationsanleitung unten. Ein eigener Desktop-Installer ist noch nicht verfügbar.
+**Stell ein Team aus verschiedenen KI-CLIs zusammen und wähle, wer einen gemeinsamen Auftrag koordiniert.**
+
+Wir haben KirOS gebaut, weil mehrere offene Terminals schwer auseinanderzuhalten sind. Wenn in einem Codex und im anderen Claude läuft, sagt dir der Fenstertitel nicht, welche Sitzung welchen Auftrag angenommen hat. KirOS verwaltet die Sitzungen, die es selbst startet, hält sie auseinander und zeigt sie in einem Arbeitsbereich nebeneinander.
+
+Wer Orca kennt, kennt die Ansicht mit mehreren Terminals. Bei dem Ablauf, den wir darauf aufbauen, wählst du eine CLI als Koordinator. Sie kann einen Auftrag auf andere CLIs verteilen, auch wenn sie von anderen Anbietern kommen. [ThreadDesk](https://github.com/landjunge/ThreadDesk) hält den gemeinsamen Arbeitsstand fest. Über [KiraBridge](https://github.com/landjunge/KiraBridge) kannst du den Auftrag sprechen oder schreiben. CLI und Arbeitsbereich sind im Quellcode verfügbar; die zuverlässige Übergabe zwischen den verschiedenen CLIs wird weiter getestet.
 
 [KiraBridge Family: Übersicht](https://github.com/landjunge/KiraBridge#the-kirabridge-family)
 
