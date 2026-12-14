@@ -1,6 +1,6 @@
 <!-- readme-header-v1: Kopf nach ThreadDesk docs/contracts/readme-header-v1.md. Nicht von Hand umgestalten; scripts/readme_header.py apply/check verwenden. -->
 
-**English** · [Deutsch](README.de.md)
+<p align="center"><strong>English</strong> &nbsp;|&nbsp; <a href="README.de.md">Deutsch</a></p>
 
 <p align="center">
   <img src="assets/readme/normalized/KirOS-large.svg" alt="KirOS" width="256" height="256">
@@ -44,6 +44,8 @@ KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in
 | Tested on an earlier development build | The KirOS revision bundled at `3078399` ran on macOS Intel. The current bundle follows KiraBridge's KirOS source pin. |
 
 The KiraBridge macOS package includes a separate `KirOS.app`. The title-bar magnet aligns participating Family windows. Switching to KirOS from the Tauri console’s Family Dock requires a registered KirOS target. [Desktop workspace](docs/UI-SCHEMA.md#desktop-workspace)
+
+**Checking a handoff.** In this source version, use `kiros team overview TEAM --work-id WORK_ID` to follow one assignment. If the status is unknown, check the receipt for the intended session before sending anything again. The installed desktop app uses the KirOS revision bundled with KiraBridge.
 
 ## Downloads
 
