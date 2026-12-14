@@ -13,6 +13,8 @@ from kiros.errors import KirosError
 
 class Pool:
     calls: list = []
+    order: list = []
+    principal = "local"
     replies: dict = {}
     failures: dict = {}
     connect_error: Exception | None = None
@@ -27,10 +29,17 @@ class Pool:
         return None
 
     async def connect(self, peer):
+        Pool.principal = peer.principal
         if Pool.connect_error is not None:
             raise Pool.connect_error
 
     async def call(self, peer_id, tool, arguments):
+        Pool.order.append(tool)
+        if tool == "session_whoami":
+            if tool in Pool.failures:
+                raise Pool.failures[tool]
+            reply = Pool.replies.get(tool, {"principal": Pool.principal, "session": None})
+            return SimpleNamespace(structuredContent=reply)
         Pool.calls.append((tool, arguments))
         if tool in Pool.failures:
             raise Pool.failures[tool]
@@ -40,7 +49,8 @@ class Pool:
 
 @pytest.fixture
 def pool(monkeypatch):
-    Pool.calls, Pool.replies, Pool.failures, Pool.connect_error = [], {}, {}, None
+    Pool.calls, Pool.order, Pool.replies, Pool.failures = [], [], {}, {}
+    Pool.connect_error = None
     seen = {}
     monkeypatch.setattr(coordinator, "MCPClientPool", Pool)
     monkeypatch.setattr(coordinator, "load_bridge_config", lambda path: SimpleNamespace())
@@ -500,3 +510,105 @@ def test_thread_history_bounds_rows_and_rejects_untrusted_fields():
     assert lines[2] == "  ?" and "…" in lines[3] and "gekürzt" in lines[-1]
     for value in ("evil", "forged", "SECRET", "running", "thread-7", "\x1b", "\u202e"):
         assert value not in "\n".join(lines)
+
+
+def test_every_write_checks_the_account_first_on_the_same_connection(pool):
+    assert run("claim", "core", "tw-1", "--principal", "claude") == 0
+    assert Pool.order == ["session_whoami", "team_work_claim"]
+    Pool.order.clear()
+    Pool.replies["team_coordinator_status"] = STATUS
+    assert run("coordinator", "handoff", "core", "claude", "claude-2") == 0
+    assert Pool.order == [
+        "session_whoami",
+        "team_coordinator_status",
+        "team_coordinator_handoff",
+    ]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("assign", "core", "claude", "t", "b"),
+        ("claim", "core", "tw-1"),
+        ("progress", "core", "tw-1", "x"),
+        ("complete", "core", "tw-1", "x"),
+        ("coordinator", "handoff", "core", "claude", "claude-2"),
+    ],
+)
+def test_a_wrong_account_stops_every_write_before_it_is_sent(pool, capsys, argv):
+    Pool.replies["session_whoami"] = {"principal": "qwen", "session": "qwen#3"}
+    Pool.replies["team_coordinator_status"] = STATUS
+    assert run(*argv, "--principal", "claude") == 2
+    assert Pool.order == ["session_whoami"] and Pool.calls == []
+    err = capsys.readouterr().err
+    assert "qwen" in err and "claude" in err and "nichts gesendet" in err.lower()
+
+
+def test_the_wrong_account_message_is_english_on_request(pool, capsys):
+    Pool.replies["session_whoami"] = {"principal": "qwen", "session": None}
+    assert commands.run("team", ["claim", "core", "tw-1", "--principal", "claude"]) == 2
+    assert "Es wurde nichts gesendet" in capsys.readouterr().err
+    from kiros.i18n import set_language
+
+    set_language("en")
+    try:
+        assert run("claim", "core", "tw-1", "--principal", "claude") == 2
+        err = capsys.readouterr().err
+        assert "Wrong account" in err and "Nothing was sent" in err
+    finally:
+        set_language("de")
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {"error": {"code": "session_unauthorized"}},
+        {"error": "boom"},
+        {},
+        {"principal": ""},
+        {"principal": 7},
+        {"principal": "claude", "session": 5},
+        {"principal": "claude", "session": "claude-2"},
+        {"principal": "claude", "session": "claude#0"},
+        {"principal": "claude", "session": "x" * 80 + "#1"},
+        [],
+    ],
+)
+def test_an_unreadable_or_refused_whoami_sends_nothing(pool, capsys, reply):
+    Pool.replies["session_whoami"] = reply
+    assert run("claim", "core", "tw-1", "--principal", "claude") == 2
+    assert Pool.calls == []
+    assert "nichts gesendet" in capsys.readouterr().err.lower()
+
+
+def test_a_refused_whoami_names_the_code_and_is_not_unconfirmed(pool, capsys):
+    Pool.replies["session_whoami"] = {"error": {"code": "session_unauthorized"}}
+    assert run("claim", "core", "tw-1", "--principal", "claude") == 2
+    err = capsys.readouterr().err
+    assert "session_unauthorized" in err and "--key" not in err
+
+
+def test_a_whoami_transport_failure_sends_nothing_and_is_not_unconfirmed(pool, capsys):
+    Pool.failures["session_whoami"] = ConnectionError("down")
+    assert run("claim", "core", "tw-1", "--principal", "claude") == 2
+    assert Pool.calls == []
+    assert "--key" not in capsys.readouterr().err
+
+
+def test_a_valid_local_session_passes_and_the_write_follows(pool):
+    Pool.replies["session_whoami"] = {"principal": "claude", "session": "claude#2"}
+    assert run("claim", "core", "tw-1", "--principal", "claude") == 0
+    assert [tool for tool, _ in Pool.calls] == ["team_work_claim"]
+
+
+def test_untrusted_account_text_is_escaped_and_bounded(pool, capsys):
+    Pool.replies["session_whoami"] = {"principal": "evil\x1b[31m\nname" + "x" * 500}
+    assert run("claim", "core", "tw-1", "--principal", "claude") == 2
+    err = capsys.readouterr().err
+    assert "\x1b" not in err and len(err) < 400
+
+
+def test_reads_do_not_need_the_account_check(pool):
+    Pool.replies["team_coordinator_status"] = STATUS
+    assert run("coordinator", "status", "core") == 0
+    assert Pool.order == ["team_coordinator_status"]

@@ -146,8 +146,47 @@ async def _write(invoke, tool: str, arguments: dict) -> dict:
     return result
 
 
+LOCAL_SESSION = re.compile(r"[a-z][a-z0-9_-]{0,40}#[1-9][0-9]{0,6}")
+
+
+def _who(value: object) -> str:
+    return visible(" ".join(str(value).split()))[:80]
+
+
+async def verify_account(invoke, principal: str) -> str | None:
+    """Ask KiraBridge who this connection is before any write; nothing is sent otherwise.
+
+    ``session_whoami`` is a read. Its principal must be the one requested, and a session
+    it names must be a well-formed local id (the server has already verified the key).
+    Returns that session id, or None when this client carries no session.
+    """
+    try:
+        who = await invoke("session_whoami", {})
+    except KirosError:
+        raise
+    except Exception:
+        raise KirosError("work.account_unreadable") from None
+    if not isinstance(who, dict):
+        raise KirosError("work.account_unreadable")
+    error = who.get("error")
+    if error is not None:
+        code = error.get("code") if isinstance(error, dict) else None
+        raise KirosError("work.account_refused", code=_who(code if code else "?"))
+    actual, session = who.get("principal"), who.get("session")
+    if not isinstance(actual, str) or not actual:
+        raise KirosError("work.account_unreadable")
+    if actual != principal:
+        raise KirosError("work.wrong_account", expected=_who(principal), actual=_who(actual))
+    if session is not None and (
+        not isinstance(session, str) or LOCAL_SESSION.fullmatch(session) is None
+    ):
+        raise KirosError("work.account_unreadable")
+    return session
+
+
 async def write(tool: str, arguments: dict, **options) -> dict:
     async with coordinator.connection(**options) as invoke:
+        await verify_account(invoke, options.get("principal", "local"))
         return await _write(invoke, tool, arguments)
 
 
@@ -264,6 +303,7 @@ async def coordinator_handoff(
     _session(session_id)
     _text(work_state, "state", MAX_STATE, required=False)
     async with coordinator.connection(**options) as invoke:
+        await verify_account(invoke, options.get("principal", "local"))
         status = await invoke("team_coordinator_status", {"team_id": team_id})
         if "error" in status:
             return status

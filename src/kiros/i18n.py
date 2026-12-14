@@ -135,6 +135,16 @@ _CATALOG: dict[str, dict[str, str]] = {
         "work.handoff_pending": "Eine Übergabe wartet noch auf Bestätigung.",
         "work.handoff_unreadable": "Der Koordinationsstand von KiraBridge ist nicht lesbar.",
         "work.handoff_candidate": "Diese Sitzung ist kein eindeutiger Kandidat in KiraBridge.",
+        "work.wrong_account": (
+            "Falsches Konto: KiraBridge kennt diesen Zugang als {actual}, angefordert war "
+            "{expected}. Es wurde nichts gesendet."
+        ),
+        "work.account_unreadable": (
+            "Das Konto ist bei KiraBridge nicht prüfbar (session_whoami). Es wurde nichts gesendet."
+        ),
+        "work.account_refused": (
+            "KiraBridge verweigert die Kontoprüfung ({code}). Es wurde nichts gesendet."
+        ),
         "team.help.overview": "Teamübersicht mit Aufgaben und Sitzungen",
         "overview.invalid": "Ungültige Teamdaten von KiraBridge.",
         "overview.unsupported": "Dieser KiraBridge-Host unterstützt die kompakte "
@@ -354,6 +364,16 @@ _CATALOG: dict[str, dict[str, str]] = {
         "work.handoff_pending": "A handoff is still awaiting confirmation.",
         "work.handoff_unreadable": "KiraBridge's coordination state is unreadable.",
         "work.handoff_candidate": "This session is not a unique candidate in KiraBridge.",
+        "work.wrong_account": (
+            "Wrong account: KiraBridge knows this access as {actual}, but {expected} was "
+            "requested. Nothing was sent."
+        ),
+        "work.account_unreadable": (
+            "The account cannot be checked with KiraBridge (session_whoami). Nothing was sent."
+        ),
+        "work.account_refused": (
+            "KiraBridge refused the account check ({code}). Nothing was sent."
+        ),
         "team.help.overview": "Team overview with assignments and sessions",
         "overview.invalid": "Invalid team data from KiraBridge.",
         "overview.unsupported": "This KiraBridge host does not support the compact "
