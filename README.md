@@ -41,6 +41,8 @@ If you know Orca, the side-by-side terminal view is familiar. The workflow we're
 
 **Contribute:** [See open tasks and report issues](https://github.com/landjunge/KirOS/issues).
 
+**Good first issues:** [Check the source first run](https://github.com/landjunge/KirOS/issues/43) · [Clarify the Bridge connection](https://github.com/landjunge/KirOS/issues/44).
+
 ## Benefits
 
 KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in teams and arrange them in tabs, grids, splits or separate windows. The bundled `kiros` command also provides OpenRouter chat, Team messages and access to KiraBridge MCP tools.
