@@ -59,6 +59,39 @@ def _structured(response: Any) -> dict:
     return {"error": {"code": "invalid_response"}}
 
 
+SESSION_ENVIRONMENT = "KIRABRIDGE_SESSION_FILE"
+
+
+def _expected_session(peer) -> str | None:
+    """Pin only the public ID from the exact peer about to connect. Never reopen the file."""
+    from kiros.team_work import LOCAL_SESSION
+
+    header = getattr(peer, "session", None)
+    if header is None and not os.environ.get(SESSION_ENVIRONMENT):
+        return None
+    if not isinstance(header, str):
+        raise KirosError("work.sender_mismatch")
+    identity, _, credential = header.partition(":")
+    if not LOCAL_SESSION.fullmatch(identity) or not credential:
+        raise KirosError("work.sender_mismatch")
+    return identity
+
+
+@dataclass(frozen=True, repr=False)
+class _Invocation:
+    pool: Any
+    expected_session: str | None
+
+    async def __call__(self, tool: str, arguments: dict) -> dict:
+        return _structured(await self.pool.call("daemon", tool, arguments))
+
+    async def verify_bound(self, principal: str) -> None:
+        if self.expected_session is not None:
+            from kiros.team_work import verify_account
+
+            await verify_account(self, principal)
+
+
 @asynccontextmanager
 async def connection(
     *,
@@ -74,11 +107,8 @@ async def connection(
         raise _bridge_error(exc) from None
     try:
         async with (pool_factory or MCPClientPool)(call_timeout=CALL_TIMEOUT) as pool:
+            invoke = _Invocation(pool, _expected_session(peer))
             await pool.connect(peer)
-
-            async def invoke(tool: str, arguments: dict) -> dict:
-                return _structured(await pool.call("daemon", tool, arguments))
-
             yield invoke
     except KirosError:
         raise
@@ -89,6 +119,9 @@ async def connection(
 async def call(tool: str, arguments: dict, **options) -> dict:
     """One daemon MCP tool call; errors come back as ``{"error": {...}}``."""
     async with connection(**options) as invoke:
+        # Generic MCP calls may write, including message sends and acknowledgements.
+        if tool not in {"session_whoami", "team_coordinator_status", "agent_inventory"}:
+            await invoke.verify_bound(options.get("principal", "local"))
         return await invoke(tool, arguments)
 
 
@@ -180,6 +213,7 @@ async def codex_team_once(
     try:
         config = load_bridge_config(config_path)
         peer = local_peer(config, RECEIVER)
+        expected = _expected_session(peer)
         async with MCPClientPool(call_timeout=CALL_TIMEOUT) as pool:
             await pool.connect(peer)
 
@@ -190,6 +224,7 @@ async def codex_team_once(
             session = identity.get("session")
             if (
                 identity.get("principal") != RECEIVER
+                or (expected is not None and session != expected)
                 or not isinstance(session, str)
                 or not re.fullmatch(r"kiros#[1-9][0-9]{0,6}", session)
             ):
@@ -506,31 +541,21 @@ async def ask(
     tools: tuple[str, ...] = (),
 ) -> dict:
     """One KirOS turn through KiraBridge; returns the final task (never resent)."""
-    try:
-        config = load_bridge_config(config_path)
-        peer = local_peer(config, principal)
-    except Exception as exc:
-        raise _bridge_error(exc) from None
     arguments = turn_request(agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools)
     task_id = arguments["request"]["task_id"]
     deadline = clock() + timeout + 60
-    try:
-        async with (pool_factory or MCPClientPool)(call_timeout=CALL_TIMEOUT) as pool:
-            await pool.connect(peer)
-            task = _structured(await pool.call("daemon", "task_request", arguments))
-            if task.get("approval_required") and on_approval is not None:
-                on_approval(task.get("local_approval_url") or "")
-            while not task.get("error") and task.get("state") not in TERMINAL_STATES:
-                if clock() >= deadline:
-                    raise KirosError("send.unconfirmed", task=task_id)
-                await sleep(POLL_INTERVAL)
-                task = _structured(await pool.call("daemon", "task_get", {"task_id": task_id}))
-    except KirosError:
-        raise
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        raise _bridge_error(exc, default="coord.unreachable") from None
+    async with connection(
+        principal=principal, config_path=config_path, pool_factory=pool_factory
+    ) as invoke:
+        await invoke.verify_bound(principal)
+        task = await invoke("task_request", arguments)
+        if task.get("approval_required") and on_approval is not None:
+            on_approval(task.get("local_approval_url") or "")
+        while not task.get("error") and task.get("state") not in TERMINAL_STATES:
+            if clock() >= deadline:
+                raise KirosError("send.unconfirmed", task=task_id)
+            await sleep(POLL_INTERVAL)
+            task = await invoke("task_get", {"task_id": task_id})
     return {**task, "id": task.get("id") or task_id}
 
 

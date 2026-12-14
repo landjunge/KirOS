@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -705,3 +706,59 @@ def test_verify_account_distinguishes_missing_from_null():
     assert asyncio.run(ask({"principal": "claude", "session": "claude#2"})) == "claude#2"
     with pytest.raises(KirosError):
         asyncio.run(ask({"principal": "claude"}))
+
+
+@pytest.mark.parametrize("session", ["kiros#2", None])
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        TARGETED,
+        ("claim", "core", "tw-1"),
+        ("progress", "core", "tw-1", "update"),
+        ("complete", "core", "tw-1", "result"),
+        ("coordinator", "handoff", "core", "claude", "claude-2"),
+        ("send", "core", "claude", "hello"),
+    ],
+)
+def test_bound_sender_stops_before_writing(
+    pool, monkeypatch, tmp_path, capsys, session, explicit, argv
+):
+    path = tmp_path / "sender.json"
+    previous = str(tmp_path / "other.json") if explicit else str(path)
+    monkeypatch.setenv("KIRABRIDGE_SESSION_FILE", previous)
+    seen = []
+
+    def peer(config, principal):
+        seen.append(os.environ["KIRABRIDGE_SESSION_FILE"])
+        return SimpleNamespace(principal=principal, session="kiros#1:private-key")
+
+    monkeypatch.setattr(coordinator, "local_peer", peer)
+    Pool.replies["session_whoami"] = {"principal": "local", "session": session}
+    options = ["--session-file", str(path)] if explicit else []
+    assert run(*argv, *options) == 2
+    assert seen == [str(path)]
+    assert os.environ["KIRABRIDGE_SESSION_FILE"] == previous
+    assert Pool.order == ["session_whoami"] and not Pool.calls
+    output = capsys.readouterr()
+    assert "Absendersitzung" in output.err and not output.out
+    assert "private-key" not in output.err and str(path) not in output.err
+
+
+@pytest.mark.parametrize("header", [None, "", "kiros#0:private-key", "kiros#1:", "private-key"])
+def test_configured_file_never_degrades_to_unbound(pool, monkeypatch, capsys, header):
+    monkeypatch.setenv("KIRABRIDGE_SESSION_FILE", "fixture")
+    monkeypatch.setattr(coordinator, "local_peer", lambda *_: SimpleNamespace(session=header))
+    assert run(*TARGETED) == 2
+    assert not Pool.order
+    assert "private-key" not in capsys.readouterr().err
+
+
+def test_handoff_uses_original_peer_identity_once(pool, monkeypatch):
+    peer = SimpleNamespace(principal="local", session="kiros#1:private-key")
+    monkeypatch.setattr(coordinator, "local_peer", lambda *_: peer)
+    Pool.replies["session_whoami"] = {"principal": "local", "session": "kiros#1"}
+    Pool.replies["team_coordinator_status"] = STATUS
+    assert run("coordinator", "handoff", "core", "claude", "claude-2") == 0
+    assert Pool.order == ["session_whoami", "team_coordinator_status", "team_coordinator_handoff"]
+    assert "private-key" not in str(Pool.calls)

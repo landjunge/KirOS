@@ -729,3 +729,24 @@ def test_overview_empty_board_and_no_session_are_not_zero_usage(daemon, capsys):
     text = capsys.readouterr().out
     assert text.count("Keine Aufgaben") == 2 and text.count("Sitzung unbekannt") == 2
     assert "Tokens unbekannt" in text and "Budget unbekannt" in text
+
+
+@pytest.mark.parametrize("route", ["task", "ack", "mcp", "codex-once"])
+async def test_bound_connection_refuses_another_window_before_dispatch(
+    daemon, monkeypatch, tmp_path, route
+):
+    peer = SimpleNamespace(session="kiros#1:private-key")
+    monkeypatch.setattr(coordinator, "local_peer", lambda *_: peer)
+    FakePool.by_tool["session_whoami"] = {"principal": "kiros", "session": "kiros#2"}
+    with pytest.raises(KirosError) as error:
+        if route == "task":
+            await coordinator.ask("fake", "test", cwd=str(tmp_path), timeout=1, principal="kiros")
+        elif route == "codex-once":
+            await coordinator.codex_team_once(
+                "core", "tm-test", executable=tmp_path / "absent", cwd=tmp_path, config_path=None
+            )
+        else:
+            tool = "message_ack" if route == "ack" else "team_work_create"
+            await coordinator.call(tool, {}, principal="kiros")
+    assert error.value.key in {"work.sender_mismatch", "codex.session_invalid"}
+    assert FakePool.calls == [("session_whoami", {})]

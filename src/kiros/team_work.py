@@ -175,8 +175,11 @@ async def verify_account(invoke, principal: str) -> str | None:
         raise KirosError("work.account_unreadable") from None
     if not isinstance(who, dict):
         raise KirosError("work.account_unreadable")
+    expected = getattr(invoke, "expected_session", None)
     error = who.get("error")
     if error is not None:
+        if expected is not None:
+            raise KirosError("work.sender_mismatch")
         code = error.get("code") if isinstance(error, dict) else None
         raise KirosError("work.account_refused", code=_who(code if code else "?"))
     actual = who.get("principal")
@@ -187,6 +190,8 @@ async def verify_account(invoke, principal: str) -> str | None:
     if "session" not in who:
         raise KirosError("work.account_unreadable")
     session = who["session"]
+    if expected is not None and (session != expected or actual != principal):
+        raise KirosError("work.sender_mismatch")
     if actual != principal:
         raise KirosError("work.wrong_account", expected=_who(principal), actual=_who(actual))
     if session is not None and (

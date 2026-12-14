@@ -21,6 +21,7 @@ SUBCOMMANDS = ("team", "mcp", "host")
 
 
 def _bridge_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--session-file", metavar="FILE", help=t("help.session_file"))
     parser.add_argument("--principal", default=None, help=t("coord.help.principal"))
     parser.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
 
@@ -93,6 +94,7 @@ def _parser(name: str) -> argparse.ArgumentParser:
         codex.add_argument("message_id")
         codex.add_argument("--codex", type=Path, required=True)
         codex.add_argument("--workdir", type=Path, required=True)
+        codex.add_argument("--session-file", metavar="FILE", help=t("help.session_file"))
         codex.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
     else:  # mcp
         actions = parser.add_subparsers(dest="action", required=True)
@@ -104,13 +106,22 @@ def _parser(name: str) -> argparse.ArgumentParser:
     return parser
 
 
-def run(name: str, argv: list[str]) -> int:
+def run(name: str, argv: list[str], *, session_file: str | None = None) -> int:
     if name == "host":
         from kiros import host_commands
 
         return host_commands.run(argv)
     args = _parser(name).parse_args(argv)
+    # local_peer resolves the credential once. Scope an explicit override to this CLI call.
+    path = args.session_file if session_file is None else session_file
+    previous = os.environ.get(coordinator.SESSION_ENVIRONMENT) if path is not None else None
     try:
+        if session_file is not None and args.session_file is not None:
+            raise KirosError("err.session_file")
+        if path is not None:
+            if not path:
+                raise KirosError("err.session_file")
+            os.environ[coordinator.SESSION_ENVIRONMENT] = str(Path(path).absolute())
         return asyncio.run(_coordinate(name, args))
     except KirosError as exc:
         print(str(exc), file=sys.stderr)
@@ -118,6 +129,12 @@ def run(name: str, argv: list[str]) -> int:
     except KeyboardInterrupt:
         print("\n" + t("send.cancelled"), file=sys.stderr)
         return 130
+    finally:
+        if path is not None:
+            if previous is None:
+                os.environ.pop(coordinator.SESSION_ENVIRONMENT, None)
+            else:
+                os.environ[coordinator.SESSION_ENVIRONMENT] = previous
 
 
 async def _coordinate(name: str, args: argparse.Namespace) -> int:

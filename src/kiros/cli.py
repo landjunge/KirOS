@@ -329,12 +329,16 @@ def main(argv: list[str] | None = None) -> int:
     set_language(cli_lang or config.language or "de")
 
     rest = [a for i, a in enumerate(args) if a != "--lang" and (i == 0 or args[i - 1] != "--lang")]
+    if len(rest) >= 3 and rest[0] == "--session-file" and rest[2] in ("team", "mcp"):
+        return commands.run(rest[2], rest[3:], session_file=rest[1])
+    if len(rest) >= 2 and rest[0].startswith("--session-file=") and rest[1] in ("team", "mcp"):
+        return commands.run(rest[1], rest[2:], session_file=rest[0].partition("=")[2])
     if rest and rest[0] in commands.SUBCOMMANDS:
         return commands.run(rest[0], rest[1:])
     return _run(_parser().parse_args(args), config)
 
 
-SESSION_ENVIRONMENT = "KIRABRIDGE_SESSION_FILE"
+SESSION_ENVIRONMENT = coordinator.SESSION_ENVIRONMENT
 
 
 def _session_name(path: str) -> str | None:
