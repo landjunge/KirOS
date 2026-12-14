@@ -1,0 +1,324 @@
+"""Team work and coordinator commands: existing MCP tools, one send, no replay."""
+
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from kiros import commands, coordinator, team_work
+
+
+class Pool:
+    calls: list = []
+    replies: dict = {}
+    failures: dict = {}
+    connect_error: Exception | None = None
+
+    def __init__(self, *, call_timeout):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return None
+
+    async def connect(self, peer):
+        if Pool.connect_error is not None:
+            raise Pool.connect_error
+
+    async def call(self, peer_id, tool, arguments):
+        Pool.calls.append((tool, arguments))
+        if tool in Pool.failures:
+            raise Pool.failures[tool]
+        reply = Pool.replies.get(tool, {"ok": True})
+        return SimpleNamespace(structuredContent=reply)
+
+
+@pytest.fixture
+def pool(monkeypatch):
+    Pool.calls, Pool.replies, Pool.failures, Pool.connect_error = [], {}, {}, None
+    seen = {}
+    monkeypatch.setattr(coordinator, "MCPClientPool", Pool)
+    monkeypatch.setattr(coordinator, "load_bridge_config", lambda path: SimpleNamespace())
+
+    def peer(config, principal):
+        seen["principal"] = principal
+        return SimpleNamespace(id="daemon", principal=principal)
+
+    monkeypatch.setattr(coordinator, "local_peer", peer)
+    return seen
+
+
+def run(*argv):
+    return commands.run("team", list(argv))
+
+
+def only_call():
+    ((tool, arguments),) = Pool.calls
+    return tool, arguments["request"]
+
+
+def test_assign_calls_team_work_create_once(pool, capsys):
+    Pool.replies["team_work_create"] = {"id": "tw-1", "state": "queued"}
+    assert run("assign", "core", "claude", "Fix login", "Look", "at", "it", "--parent", "tw-0") == 0
+    tool, request = only_call()
+    assert tool == "team_work_create"
+    assert request["team_id"] == "core" and request["assignee"] == "claude"
+    assert request["title"] == "Fix login" and request["body"] == "Look at it"
+    assert request["parent_id"] == "tw-0" and request["idempotency_key"].startswith("kiros-")
+    assert json.loads(capsys.readouterr().out) == {"id": "tw-1", "state": "queued"}
+
+
+def test_claim_progress_and_complete_send_their_own_tool(pool):
+    assert run("claim", "core", "tw-1", "--principal", "claude") == 0
+    assert run("progress", "core", "tw-1", "half", "done", "--principal", "claude") == 0
+    assert run("progress", "core", "tw-1", "waiting", "--blocked") == 0
+    assert run("complete", "core", "tw-1", "all", "good") == 0
+    assert run("complete", "core", "tw-1", "no", "luck", "--failed") == 0
+    assert run("complete", "core", "tw-1") == 0
+    tools = [tool for tool, _ in Pool.calls]
+    assert tools == ["team_work_claim"] + ["team_work_progress"] * 2 + ["team_work_complete"] * 3
+    requests = [arguments["request"] for _, arguments in Pool.calls]
+    assert requests[1]["summary"] == "half done" and requests[1]["status"] == "progress"
+    assert requests[2]["status"] == "blocked"
+    assert (requests[3]["result"], requests[3]["success"]) == ("all good", True)
+    assert (requests[4]["result"], requests[4]["success"]) == ("no luck", False)
+    assert (requests[5]["result"], requests[5]["success"]) == ("", True)
+    assert all(r["team_id"] == "core" and r["work_id"] == "tw-1" for r in requests)
+
+
+def test_the_principal_option_selects_the_identity(pool):
+    assert run("claim", "core", "tw-1", "--principal", "qwen") == 0
+    assert pool == {"principal": "qwen"}
+
+
+def test_every_write_gets_its_own_fresh_key(pool):
+    assert run("claim", "core", "tw-1") == 0
+    assert run("claim", "core", "tw-1") == 0
+    first, second = (a["request"]["idempotency_key"] for _, a in Pool.calls)
+    assert first != second
+
+
+def test_an_explicit_key_is_used_unchanged(pool):
+    assert run("complete", "core", "tw-1", "done", "--key", "again:1") == 0
+    assert only_call()[1]["idempotency_key"] == "again:1"
+
+
+@pytest.mark.parametrize("key", ["", " x", "a b", "x" * 129, "ü", "a\nb"])
+def test_an_invalid_key_sends_nothing(pool, capsys, key):
+    assert run("claim", "core", "tw-1", "--key", key) == 2
+    assert Pool.calls == []
+    assert capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("assign", "core", "Claude", "t", "b"),
+        ("assign", "core", "1x", "t", "b"),
+        ("assign", "core", "x" * 81, "t", "b"),
+        ("assign", "core", "claude", " ", "b"),
+        ("assign", "core", "claude", "t" * 257, "b"),
+        ("assign", "core", "claude", "t", " "),
+        ("assign", "core", "claude", "t", "b" * 65537),
+        ("assign", "core", "claude", "t", "b", "--parent", "a b"),
+        ("assign", "x" * 129, "claude", "t", "b"),
+        ("claim", "core", ""),
+        ("claim", "core", "tw 1"),
+        ("progress", "core", "tw-1", "a\nb"),
+        ("progress", "core", "tw-1", "x" * 241),
+        ("progress", "core", "tw-1", "  "),
+        ("progress", "core", "tw-1", "bell\x07"),
+        ("complete", "core", "tw-1", "r" * 65537),
+    ],
+)
+def test_invalid_input_never_reaches_the_bridge(pool, capsys, argv):
+    assert run(*argv) == 2
+    assert Pool.calls == []
+    assert capsys.readouterr().err
+
+
+def test_a_transport_failure_is_reported_with_its_key_and_never_resent(pool, capsys):
+    Pool.failures["team_work_complete"] = TimeoutError()
+    assert run("complete", "core", "tw-1", "done") == 2
+    assert len(Pool.calls) == 1
+    key = Pool.calls[0][1]["request"]["idempotency_key"]
+    err = capsys.readouterr().err
+    assert key in err and "--key" in err
+
+
+def test_an_unreadable_reply_is_unconfirmed_and_never_resent(pool, capsys):
+    Pool.replies["team_work_create"] = {"error": {"code": "invalid_response"}}
+    assert run("assign", "core", "claude", "t", "b") == 2
+    assert len(Pool.calls) == 1
+    assert "--key" in capsys.readouterr().err
+
+
+def test_a_refusal_is_final_not_unconfirmed(pool, capsys):
+    Pool.replies["team_work_claim"] = {"error": {"code": "team_assignee_denied"}}
+    assert run("claim", "core", "tw-1") == 2
+    assert len(Pool.calls) == 1
+    out = json.loads(capsys.readouterr().out)
+    assert out == {"error": {"code": "team_assignee_denied"}}
+
+
+def test_a_failure_before_sending_is_not_reported_as_unconfirmed(pool, capsys):
+    Pool.connect_error = OSError("down")
+    assert run("claim", "core", "tw-1") == 2
+    assert Pool.calls == []
+    err = capsys.readouterr().err
+    assert "--key" not in err
+
+
+def test_the_same_key_repeated_by_hand_is_the_same_request(pool):
+    first = team_work.complete_request("core", "tw-1", "done", key="k1")
+    second = team_work.complete_request("core", "tw-1", "done", key="k1")
+    assert first == second
+
+
+STATUS = {
+    "coordinator": "codex",
+    "revision": 7,
+    "can_manage": True,
+    "pending": None,
+    "candidates": [
+        {"principal": "claude", "session_id": "claude#2", "generation": 3, "state": "idle"},
+        {"principal": "qwen", "session_id": "qwen#1", "generation": 0, "state": "idle"},
+    ],
+    "session": None,
+}
+
+
+def test_coordinator_status_prints_text_and_json(pool, capsys):
+    Pool.replies["team_coordinator_status"] = STATUS
+    assert run("coordinator", "status", "core") == 0
+    text = capsys.readouterr().out
+    assert "coordinator codex  revision 7  manage yes" in text
+    assert "candidate claude claude#2 generation 3 idle" in text
+    assert run("coordinator", "status", "core", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == STATUS
+    assert [tool for tool, _ in Pool.calls] == ["team_coordinator_status"] * 2
+    assert Pool.calls[0][1] == {"team_id": "core"}
+
+
+def test_coordinator_status_escapes_untrusted_text(pool, capsys):
+    Pool.replies["team_coordinator_status"] = {
+        **STATUS,
+        "candidates": [{"principal": "evil\x1b[31m", "session_id": "x", "generation": 1}],
+    }
+    assert run("coordinator", "status", "core") == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "\\u001b" in out
+
+
+def test_coordinator_status_error_exits_nonzero(pool, capsys):
+    Pool.replies["team_coordinator_status"] = {"error": {"code": "not_found"}}
+    assert run("coordinator", "status", "core", "--json") == 2
+
+
+def test_handoff_binds_to_the_listed_session_revision_and_generation(pool):
+    Pool.replies["team_coordinator_status"] = STATUS
+    assert run("coordinator", "handoff", "core", "claude", "claude#2", "--state", "plan") == 0
+    assert [tool for tool, _ in Pool.calls] == [
+        "team_coordinator_status",
+        "team_coordinator_handoff",
+    ]
+    request = Pool.calls[1][1]["request"]
+    assert request == {
+        "team_id": "core",
+        "principal": "claude",
+        "session_id": "claude#2",
+        "generation": 3,
+        "expected_revision": 7,
+        "idempotency_key": request["idempotency_key"],
+        "work_state": "plan",
+    }
+    assert request["idempotency_key"].startswith("kiros-")
+
+
+def test_generation_zero_is_a_valid_listed_generation(pool):
+    Pool.replies["team_coordinator_status"] = STATUS
+    assert run("coordinator", "handoff", "core", "qwen", "qwen#1") == 0
+    assert Pool.calls[1][1]["request"]["generation"] == 0
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"can_manage": False},
+        {"can_manage": None},
+        {"pending": {"principal": "qwen", "session_id": "qwen#1"}},
+        {"revision": 0},
+        {"revision": True},
+        {"revision": "7"},
+        {"candidates": []},
+        {"candidates": None},
+        {"candidates": [{"principal": "claude", "session_id": "claude#9", "generation": 1}]},
+        {"candidates": [{"principal": "claude", "session_id": "claude#2", "generation": "3"}]},
+        {"candidates": [{"principal": "claude", "session_id": "claude#2", "generation": True}]},
+        {"candidates": [{"principal": "claude", "session_id": "claude#2", "generation": -1}]},
+        {
+            "candidates": [
+                {"principal": "claude", "session_id": "claude#2", "generation": 1},
+                {"principal": "claude", "session_id": "claude#2", "generation": 2},
+            ]
+        },
+    ],
+)
+def test_handoff_refuses_when_the_status_does_not_prove_the_target(pool, capsys, change):
+    Pool.replies["team_coordinator_status"] = {**STATUS, **change}
+    assert run("coordinator", "handoff", "core", "claude", "claude#2") == 2
+    assert [tool for tool, _ in Pool.calls] == ["team_coordinator_status"]
+    assert capsys.readouterr().err
+
+
+def test_handoff_stops_when_the_status_is_an_error(pool, capsys):
+    Pool.replies["team_coordinator_status"] = {"error": {"code": "team_role_denied"}}
+    assert run("coordinator", "handoff", "core", "claude", "claude#2") == 2
+    assert [tool for tool, _ in Pool.calls] == ["team_coordinator_status"]
+
+
+@pytest.mark.parametrize("principal", ["Claude", "1x", "", "a b"])
+def test_handoff_rejects_a_malformed_principal_before_any_call(pool, principal):
+    assert run("coordinator", "handoff", "core", principal, "claude#2") == 2
+    assert Pool.calls == []
+
+
+def test_a_failed_handoff_is_unconfirmed_and_sent_once(pool, capsys):
+    Pool.replies["team_coordinator_status"] = STATUS
+    Pool.failures["team_coordinator_handoff"] = TimeoutError()
+    assert run("coordinator", "handoff", "core", "claude", "claude#2") == 2
+    assert [tool for tool, _ in Pool.calls] == [
+        "team_coordinator_status",
+        "team_coordinator_handoff",
+    ]
+    key = Pool.calls[1][1]["request"]["idempotency_key"]
+    assert key in capsys.readouterr().err
+
+
+def test_a_repeated_handoff_with_the_same_key_reuses_it(pool):
+    Pool.replies["team_coordinator_status"] = STATUS
+    assert run("coordinator", "handoff", "core", "claude", "claude#2", "--key", "h-1") == 0
+    assert Pool.calls[1][1]["request"]["idempotency_key"] == "h-1"
+
+
+def test_no_command_retries_on_its_own(pool):
+    for tool in (
+        "team_work_create",
+        "team_work_claim",
+        "team_work_progress",
+        "team_work_complete",
+    ):
+        Pool.failures[tool] = ConnectionError()
+    for argv in (
+        ("assign", "core", "claude", "t", "b"),
+        ("claim", "core", "tw-1"),
+        ("progress", "core", "tw-1", "s"),
+        ("complete", "core", "tw-1", "r"),
+    ):
+        Pool.calls.clear()
+        assert run(*argv) == 2
+        assert len(Pool.calls) == 1

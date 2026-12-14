@@ -1,0 +1,293 @@
+"""Team work and coordinator commands over KiraBridge's existing MCP tools.
+
+``assign``, ``claim``, ``progress`` and ``complete`` call ``team_work_create``,
+``team_work_claim``, ``team_work_progress`` and ``team_work_complete``. The
+coordinator commands call ``team_coordinator_status`` and
+``team_coordinator_handoff``. KirOS adds no state and no second protocol.
+
+A write is sent at most once. Its idempotency key is chosen before the call and
+never changes. If the outcome cannot be read (transport failure, timeout,
+unreadable reply) KirOS reports the key and sends nothing again; only the
+operator may repeat the exact request with ``--key``, which KiraBridge answers
+from its own record instead of acting twice.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import uuid
+
+from kiros import coordinator
+from kiros.errors import KirosError
+from kiros.text import visible
+
+NAME = re.compile(r"[a-z][a-z0-9_-]{0,79}")
+KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+MAX_TITLE = 256
+MAX_BODY = 65536
+MAX_SUMMARY = 240
+MAX_RESULT = 65536
+MAX_STATE = 16384
+MAX_GENERATION = 2**63 - 1
+
+
+def new_key() -> str:
+    return "kiros-" + uuid.uuid4().hex
+
+
+def _key(value: str | None) -> str:
+    if value is None:
+        return new_key()
+    if KEY.fullmatch(value) is None:
+        raise KirosError("work.key")
+    return value
+
+
+def _id(value: object, field: str, limit: int = 128) -> str:
+    if not isinstance(value, str) or not value or len(value) > limit or not value.isprintable():
+        raise KirosError("work.field", field=field)
+    if value != value.strip() or " " in value:
+        raise KirosError("work.field", field=field)
+    return value
+
+
+def _text(value: object, field: str, limit: int, *, required: bool) -> str:
+    if not isinstance(value, str) or len(value) > limit or (required and not value.strip()):
+        raise KirosError("work.field", field=field)
+    return value
+
+
+def assign_request(
+    team_id: str,
+    assignee: str,
+    title: str,
+    body: str,
+    *,
+    parent_id: str | None = None,
+    key: str | None = None,
+) -> dict:
+    if not isinstance(assignee, str) or NAME.fullmatch(assignee) is None:
+        raise KirosError("work.field", field="assignee")
+    return {
+        "request": {
+            "team_id": _id(team_id, "team"),
+            "assignee": assignee,
+            "title": _text(title, "title", MAX_TITLE, required=True),
+            "body": _text(body, "body", MAX_BODY, required=True),
+            "parent_id": None if parent_id is None else _id(parent_id, "parent"),
+            "idempotency_key": _key(key),
+        }
+    }
+
+
+def claim_request(team_id: str, work_id: str, *, key: str | None = None) -> dict:
+    return {
+        "request": {
+            "team_id": _id(team_id, "team"),
+            "work_id": _id(work_id, "work"),
+            "idempotency_key": _key(key),
+        }
+    }
+
+
+def progress_request(
+    team_id: str, work_id: str, summary: str, *, blocked: bool = False, key: str | None = None
+) -> dict:
+    summary = _text(summary, "summary", MAX_SUMMARY, required=True)
+    if not summary.isprintable():
+        raise KirosError("work.field", field="summary")
+    return {
+        "request": {
+            **claim_request(team_id, work_id, key=key)["request"],
+            "summary": summary.strip(),
+            "status": "blocked" if blocked else "progress",
+        }
+    }
+
+
+def complete_request(
+    team_id: str, work_id: str, result: str, *, success: bool = True, key: str | None = None
+) -> dict:
+    return {
+        "request": {
+            **claim_request(team_id, work_id, key=key)["request"],
+            "result": _text(result, "result", MAX_RESULT, required=False),
+            "success": bool(success),
+        }
+    }
+
+
+def _unconfirmed(arguments: dict) -> KirosError:
+    return KirosError("work.unconfirmed", key=arguments["request"]["idempotency_key"])
+
+
+async def _write(invoke, tool: str, arguments: dict) -> dict:
+    """One call. No retry. An unreadable outcome is reported, never repeated."""
+    try:
+        result = await invoke(tool, arguments)
+    except KirosError:
+        raise
+    except (Exception, asyncio.CancelledError):
+        raise _unconfirmed(arguments) from None
+    error = result.get("error")
+    if isinstance(error, dict) and error.get("code") == "invalid_response":
+        raise _unconfirmed(arguments)
+    return result
+
+
+async def write(tool: str, arguments: dict, **options) -> dict:
+    async with coordinator.connection(**options) as invoke:
+        return await _write(invoke, tool, arguments)
+
+
+async def assign(
+    team_id: str,
+    assignee: str,
+    title: str,
+    body: str,
+    *,
+    parent_id: str | None = None,
+    key: str | None = None,
+    **options,
+) -> dict:
+    arguments = assign_request(team_id, assignee, title, body, parent_id=parent_id, key=key)
+    return await write("team_work_create", arguments, **options)
+
+
+async def claim(team_id: str, work_id: str, *, key: str | None = None, **options) -> dict:
+    return await write("team_work_claim", claim_request(team_id, work_id, key=key), **options)
+
+
+async def progress(
+    team_id: str,
+    work_id: str,
+    summary: str,
+    *,
+    blocked: bool = False,
+    key: str | None = None,
+    **options,
+) -> dict:
+    arguments = progress_request(team_id, work_id, summary, blocked=blocked, key=key)
+    return await write("team_work_progress", arguments, **options)
+
+
+async def complete(
+    team_id: str,
+    work_id: str,
+    result: str,
+    *,
+    success: bool = True,
+    key: str | None = None,
+    **options,
+) -> dict:
+    arguments = complete_request(team_id, work_id, result, success=success, key=key)
+    return await write("team_work_complete", arguments, **options)
+
+
+async def coordinator_status(team_id: str, **options) -> dict:
+    return await coordinator.call(
+        "team_coordinator_status", {"team_id": _id(team_id, "team")}, **options
+    )
+
+
+def handoff_request(
+    team_id: str,
+    status: dict,
+    target: str,
+    session_id: str,
+    *,
+    work_state: str = "",
+    key: str | None = None,
+) -> dict:
+    """Bind a handoff to what KiraBridge currently reports. Nothing is guessed."""
+    if not isinstance(target, str) or NAME.fullmatch(target) is None:
+        raise KirosError("work.field", field="principal")
+    session_id = _id(session_id, "session", 256)
+    work_state = _text(work_state, "state", MAX_STATE, required=False)
+    if status.get("can_manage") is not True:
+        raise KirosError("work.handoff_denied")
+    if status.get("pending"):
+        raise KirosError("work.handoff_pending")
+    revision = status.get("revision")
+    if type(revision) is not int or revision < 1:
+        raise KirosError("work.handoff_unreadable")
+    matches = [
+        item
+        for item in status.get("candidates") or []
+        if isinstance(item, dict)
+        and item.get("principal") == target
+        and item.get("session_id") == session_id
+    ]
+    if len(matches) != 1:
+        raise KirosError("work.handoff_candidate")
+    generation = matches[0].get("generation")
+    if type(generation) is not int or not 0 <= generation <= MAX_GENERATION:
+        raise KirosError("work.handoff_unreadable")
+    return {
+        "request": {
+            "team_id": _id(team_id, "team"),
+            "principal": target,
+            "session_id": session_id,
+            "generation": generation,
+            "expected_revision": revision,
+            "idempotency_key": _key(key),
+            "work_state": work_state,
+        }
+    }
+
+
+async def coordinator_handoff(
+    team_id: str,
+    target: str,
+    session_id: str,
+    *,
+    work_state: str = "",
+    key: str | None = None,
+    **options,
+) -> dict:
+    """Read the status once, then offer the exact listed session once."""
+    team_id = _id(team_id, "team")
+    key = _key(key)
+    if not isinstance(target, str) or NAME.fullmatch(target) is None:
+        raise KirosError("work.field", field="principal")
+    _id(session_id, "session", 256)
+    _text(work_state, "state", MAX_STATE, required=False)
+    async with coordinator.connection(**options) as invoke:
+        status = await invoke("team_coordinator_status", {"team_id": team_id})
+        if "error" in status:
+            return status
+        arguments = handoff_request(
+            team_id, status, target, session_id, work_state=work_state, key=key
+        )
+        return await _write(invoke, "team_coordinator_handoff", arguments)
+
+
+def format_status(status: dict) -> list[str]:
+    def shown(value) -> str:
+        return visible(" ".join(str(value).split()))
+
+    lines = [
+        f"coordinator {shown(status.get('coordinator') or '-')}"
+        f"  revision {shown(status.get('revision'))}"
+        f"  manage {'yes' if status.get('can_manage') is True else 'no'}"
+    ]
+    session = status.get("session")
+    if isinstance(session, dict):
+        lines.append(
+            f"  session {shown(session.get('principal'))} {shown(session.get('session_id'))}"
+            f" generation {shown(session.get('generation'))}"
+        )
+    pending = status.get("pending")
+    if isinstance(pending, dict):
+        lines.append(
+            f"  pending {shown(pending.get('principal'))} {shown(pending.get('session_id'))}"
+            f" generation {shown(pending.get('generation'))} work {shown(pending.get('work_id'))}"
+        )
+    for item in status.get("candidates") or []:
+        if isinstance(item, dict):
+            lines.append(
+                f"  candidate {shown(item.get('principal'))} {shown(item.get('session_id'))}"
+                f" generation {shown(item.get('generation'))} {shown(item.get('state'))}"
+            )
+    return lines
