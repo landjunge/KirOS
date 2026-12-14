@@ -106,6 +106,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "team.description": "Nachrichten im KiraBridge-Teamkanal senden und lesen",
         "team.empty": "Keine Nachrichten.",
         "work.help.assign": "Auftrag an ein Teammitglied vergeben (einmalig, ohne Wiederholung)",
+        "work.help.assignee_session": (
+            "Ziel für einen manuellen Auftrag (z. B. codex#2). Erst claim bestätigt die Annahme."
+        ),
+        "work.assignee_session": "Ungültiges Ziel für --assignee-session. Beispiel: codex#2.",
         "work.help.claim": "Einen manuell zugewiesenen Auftrag als erhalten melden",
         "work.help.progress": "Zwischenstand oder Blocker zu aktiver Arbeit melden",
         "work.help.blocked": "Als vorübergehenden Blocker melden (beendet nichts)",
@@ -335,6 +339,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "team.description": "Send and read messages on the KiraBridge team channel",
         "team.empty": "No messages.",
         "work.help.assign": "Assign work to a team member (sent once, never repeated)",
+        "work.help.assignee_session": (
+            "Target for manual work (e.g. codex#2). Only a successful claim confirms acceptance."
+        ),
+        "work.assignee_session": "Invalid --assignee-session target. Example: codex#2.",
         "work.help.claim": "Acknowledge manually assigned work",
         "work.help.progress": "Report progress or a blocker on active work",
         "work.help.blocked": "Report a temporary blocker (ends nothing)",

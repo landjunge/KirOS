@@ -75,20 +75,27 @@ def assign_request(
     body: str,
     *,
     parent_id: str | None = None,
+    assignee_session: str | None = None,
     key: str | None = None,
 ) -> dict:
     if not isinstance(assignee, str) or NAME.fullmatch(assignee) is None:
         raise KirosError("work.field", field="assignee")
-    return {
-        "request": {
-            "team_id": _id(team_id, "team"),
-            "assignee": assignee,
-            "title": _text(title, "title", MAX_TITLE, required=True),
-            "body": _text(body, "body", MAX_BODY, required=True),
-            "parent_id": None if parent_id is None else _id(parent_id, "parent"),
-            "idempotency_key": _key(key),
-        }
+    request = {
+        "team_id": _id(team_id, "team"),
+        "assignee": assignee,
+        "title": _text(title, "title", MAX_TITLE, required=True),
+        "body": _text(body, "body", MAX_BODY, required=True),
+        "parent_id": None if parent_id is None else _id(parent_id, "parent"),
+        "idempotency_key": _key(key),
     }
+    if assignee_session is not None:
+        if (
+            not isinstance(assignee_session, str)
+            or LOCAL_SESSION.fullmatch(assignee_session) is None
+        ):
+            raise KirosError("work.assignee_session")
+        request["assignee_session"] = assignee_session
+    return {"request": request}
 
 
 def claim_request(team_id: str, work_id: str, *, key: str | None = None) -> dict:
@@ -202,10 +209,19 @@ async def assign(
     body: str,
     *,
     parent_id: str | None = None,
+    assignee_session: str | None = None,
     key: str | None = None,
     **options,
 ) -> dict:
-    arguments = assign_request(team_id, assignee, title, body, parent_id=parent_id, key=key)
+    arguments = assign_request(
+        team_id,
+        assignee,
+        title,
+        body,
+        parent_id=parent_id,
+        assignee_session=assignee_session,
+        key=key,
+    )
     return await write("team_work_create", arguments, **options)
 
 

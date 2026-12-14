@@ -77,10 +77,57 @@ def test_assign_calls_team_work_create_once(pool, capsys):
     assert run("assign", "core", "claude", "Fix login", "Look", "at", "it", "--parent", "tw-0") == 0
     tool, request = only_call()
     assert tool == "team_work_create"
+    assert "assignee_session" not in request
     assert request["team_id"] == "core" and request["assignee"] == "claude"
     assert request["title"] == "Fix login" and request["body"] == "Look at it"
     assert request["parent_id"] == "tw-0" and request["idempotency_key"].startswith("kiros-")
     assert json.loads(capsys.readouterr().out) == {"id": "tw-1", "state": "queued"}
+
+
+TARGETED = ("assign", "core", "codex", "Review", "Check", "--assignee-session", "codex#2")
+
+
+def test_target_is_separate_from_sender_and_receipt(pool, capsys):
+    Pool.replies["session_whoami"] = {"principal": "lead", "session": "codex#1"}
+    queued = {"state": "queued_manual", "assignee_session": "codex#2", "claimed": None}
+    Pool.replies["team_work_create"] = queued
+    assert run(*TARGETED, "--principal", "lead", "--parent", "tw-0") == 0
+    assert pool["principal"] == "lead"
+    assert Pool.order == ["session_whoami", "team_work_create"]
+    _, request = only_call()
+    assert request["assignee"] == "codex" and request["assignee_session"] == "codex#2"
+    assert request["parent_id"] == "tw-0"
+    assert json.loads(capsys.readouterr().out) == queued
+
+
+@pytest.mark.parametrize("sid", ["", "codex#0", "codex#01", " codex#1", "thread", "x#12345678"])
+def test_invalid_assignment_target_never_connects(pool, capsys, sid):
+    assert run(*TARGETED[:-1], sid) == 2
+    assert "--assignee-session" in capsys.readouterr().err
+    assert not pool and not Pool.order
+
+
+def test_targeted_assignment_checks_sender_account(pool):
+    Pool.replies["session_whoami"] = {"principal": "codex", "session": "codex#2"}
+    assert run(*TARGETED, "--principal", "lead") == 2
+    assert Pool.order == ["session_whoami"]
+
+
+@pytest.mark.parametrize("outcome", ["timeout", "session_unauthorized", "invalid_response"])
+def test_targeted_assignment_never_falls_back(pool, capsys, outcome):
+    if outcome == "timeout":
+        Pool.failures["team_work_create"] = TimeoutError()
+    else:
+        Pool.replies["team_work_create"] = {"error": {"code": outcome}}
+    assert run(*TARGETED, "--key", "only-once") == 2
+    assert Pool.order == ["session_whoami", "team_work_create"]
+    _, request = only_call()
+    assert request["assignee_session"] == "codex#2" and request["idempotency_key"] == "only-once"
+    output = capsys.readouterr()
+    if outcome == "session_unauthorized":
+        assert json.loads(output.out)["error"]["code"] == outcome
+    else:
+        assert "only-once" in output.err
 
 
 def test_claim_progress_and_complete_send_their_own_tool(pool):

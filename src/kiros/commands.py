@@ -56,6 +56,9 @@ def _parser(name: str) -> argparse.ArgumentParser:
         assign.add_argument("title")
         assign.add_argument("text", nargs="+")
         assign.add_argument("--parent", default=None, metavar="WORK")
+        assign.add_argument(
+            "--assignee-session", metavar="SESSION", help=t("work.help.assignee_session")
+        )
         _write_options(assign)
         claim = actions.add_parser("claim", help=t("work.help.claim"))
         claim.add_argument("team_id")
@@ -205,6 +208,7 @@ async def _work(args: argparse.Namespace, options: dict) -> int:
             args.title,
             " ".join(args.text),
             parent_id=args.parent,
+            assignee_session=args.assignee_session,
             key=args.key,
             **options,
         )
