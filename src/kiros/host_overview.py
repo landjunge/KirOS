@@ -20,7 +20,7 @@ import re
 import subprocess
 import time
 
-from kiros import host, host_session
+from kiros import host, host_origin, host_session
 from kiros.errors import KirosError
 from kiros.text import visible
 
@@ -216,6 +216,11 @@ def profile_state(team: dict, member: dict, records: list, *, alive, age, now) -
         state, reason = "unknown", "unattributed_record"
     if state == "free":
         reason, session = None, None
+    if session is not None:
+        binding = host_origin.assess(own[0], team, running=state == "running")
+        session["binding"] = binding
+        if binding["changed"] and state == "running":
+            state, reason = "unknown", "origin_changed"
     return {
         "member_id": member["id"],
         "name": member.get("name", ""),
@@ -240,7 +245,14 @@ def _orphans(workspace: dict, records: list) -> list[dict]:
             continue
         if any(_attributed(record, team, member) for team, member in known):
             continue
-        rows.append({**_session(record), "cli": record.get("cli"), "state": "unknown"})
+        rows.append(
+            {
+                **_session(record),
+                "cli": record.get("cli"),
+                "state": "unknown",
+                "binding": host_origin.assess(record),
+            }
+        )
     return rows
 
 
@@ -292,6 +304,9 @@ def collect(
                 "id": team["id"],
                 "name": team["name"],
                 "bridge_team_id": team.get("bridgeTeamID"),
+                "thread_id": team.get("threadID")
+                if isinstance(team.get("threadID"), str)
+                else None,
                 "profiles": profiles,
             }
         )
@@ -302,10 +317,35 @@ def collect(
     }
 
 
+def _identifier(value):
+    return visible(value).replace("\n", "\\n").replace("\t", "\\t")
+
+
+def _binding_text(session):
+    info = session.get("binding")
+    if not info:
+        return ""
+    origin = info["origin"]
+    detail = f"  binding={info['status']} live=unknown"
+    if origin:
+        for field in host_origin.FIELDS:
+            value = origin.get(field)
+            detail += f"  start.{field}={_identifier(value) if value else '?'}"
+    if info["changed"]:
+        detail += "  changed=" + ",".join(info["changed"])
+    return detail
+
+
 def render(data: dict, unknown: str, empty: str) -> list[str]:
     lines = []
     for team in data["teams"]:
-        link = f"  bridge={visible(team['bridge_team_id'])}" if team["bridge_team_id"] else ""
+        link = (
+            f"  configured.bridge={visible(team['bridge_team_id'])}"
+            if team["bridge_team_id"]
+            else ""
+        )
+        if team.get("thread_id"):
+            link += f"  configured.thread={_identifier(team['thread_id'])}"
         lines.append(f"{visible(team['name'])}  {team['id']}{link}")
         if not team["profiles"]:
             lines.append("  " + empty)
@@ -317,6 +357,7 @@ def render(data: dict, unknown: str, empty: str) -> list[str]:
                     f"  {visible(str(session.get('id')))}  pid={session.get('pid')}"
                     f"  generation={visible(str(session.get('generation')))}"
                 )
+            detail += _binding_text(session)
             reason = f" ({row['reason']})" if row["reason"] else ""
             label = visible(row["name"] or row["cli"])
             state = row["state"].upper() if row["state"] == "unknown" else row["state"]
@@ -325,6 +366,7 @@ def render(data: dict, unknown: str, empty: str) -> list[str]:
         lines.append(
             f"{unknown}: {visible(str(record.get('id')))}  cli={visible(str(record.get('cli')))}"
             f"  pid={record.get('pid')}  generation={visible(str(record.get('generation')))}"
+            + _binding_text(record)
         )
     if data["registry"] != "ok":
         lines.append(f"{unknown}: registry")

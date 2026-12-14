@@ -34,6 +34,7 @@ from contextvars import ContextVar
 from pathlib import Path
 from uuid import UUID
 
+from kiros import host_origin
 from kiros.errors import KirosError
 
 READ_CHUNK = 65536
@@ -167,7 +168,7 @@ def transition_reservation(expected: dict, state: str, target: str) -> bool:
         for row in rows:
             if row.get("id") != expected["id"]:
                 continue
-            keys = ("reservation_id", "team_id", "member_id", "cli", "bridge_session")
+            keys = ("reservation_id", "team_id", "member_id", "cli", "bridge_session", "origin")
             if (
                 row.get("owner") != "python"
                 or row.get("state") != state
@@ -228,6 +229,8 @@ def register_external(record: dict, env=None, *, exclusive: bool = False) -> dic
     if ours:
         exclusive = True
         entry.update(state="starting", reservation_id=attempt["reservation_id"])
+        if "origin" in attempt:
+            entry["origin"] = attempt["origin"].copy()
     elif (
         entry["pid"] is None
         and entry["state"] == "running"
@@ -248,19 +251,35 @@ def register_external(record: dict, env=None, *, exclusive: bool = False) -> dic
             existing = find_active(records, team, member)
             if existing is not None:
                 return existing
-        for index, existing in enumerate(records):
-            if existing.get("id") == entry["id"]:
-                if existing.get("reservation_id") and existing.get("state") != "ended":
-                    raise KirosError("host.session_conflict")
-                if exclusive and not (
-                    same_workspace_id(existing.get("team_id"), entry["team_id"])
-                    and same_workspace_id(existing.get("member_id"), entry["member_id"])
-                ):
-                    raise KirosError("host.session_invalid")
-                records[index] = entry
-                break
-        else:
+        index = next((i for i, row in enumerate(records) if row.get("id") == entry["id"]), None)
+        existing = records[index] if index is not None else None
+        if existing is not None:
+            if existing.get("reservation_id") and existing.get("state") != "ended":
+                raise KirosError("host.session_conflict")
+            if exclusive and not (
+                same_workspace_id(existing.get("team_id"), entry["team_id"])
+                and same_workspace_id(existing.get("member_id"), entry["member_id"])
+            ):
+                raise KirosError("host.session_invalid")
+        if existing and existing.get("state") != "ended":
+            # Never reconstruct a legacy launch from a later registration.
+            entry.pop("origin", None)
+            if isinstance(existing.get("origin"), dict):
+                origin = existing["origin"].copy()
+                generation = existing.get("generation") or entry.get("generation")
+                if generation:
+                    origin.setdefault("generation", generation)
+                entry["origin"] = origin
+        elif "origin" not in entry and entry["state"] in ("starting", "running"):
+            entry["origin"] = host_origin.workspace_snapshot(
+                entry["team_id"], entry["member_id"], entry["cli"], env
+            )
+            if entry["generation"]:
+                entry["origin"]["generation"] = entry["generation"]
+        if index is None:
             records.append(entry)
+        else:
+            records[index] = entry
         write_registry(records, env)
         if ours:
             attempt["record"] = entry.copy()
@@ -328,6 +347,7 @@ class HostSession:
         self.generation = generation
         self.command = command
         self.owner = owner
+        self.origin = None
         self.bridge_session = bridge_session
         self.started = time.time()
         self.ended: float | None = None
@@ -348,6 +368,7 @@ class HostSession:
         env=None,
         owner="python",
         bridge_session=None,
+        origin=None,
     ) -> HostSession:
         if not command:
             raise KirosError("host.command")
@@ -361,7 +382,7 @@ class HostSession:
                 os._exit(127)
         generation = f"{pid}-{time.time_ns()}"
         os.set_blocking(master_fd, False)
-        return cls(
+        session = cls(
             session_id=session_id,
             cli=cli,
             team_id=team_id,
@@ -373,6 +394,10 @@ class HostSession:
             owner=owner,
             bridge_session=bridge_session,
         )
+
+        if origin is not None:
+            session.origin = {**origin, "generation": generation}
+        return session
 
     @property
     def running(self) -> bool:
@@ -473,6 +498,7 @@ class HostSession:
             "member_id": self.member_id,
             "owner": self.owner,
             "bridge_session": self.bridge_session,
+            **({"origin": self.origin.copy()} if self.origin is not None else {}),
             "pid": self.pid,
             "generation": self.generation,
             "state": "running" if self.running else "ended",
@@ -516,6 +542,7 @@ class SessionHost:
                 env=env,
                 owner=owner,
                 bridge_session=bridge_session,
+                origin=host_origin.workspace_snapshot(team_id, member_id, cli, self.env),
             )
             records.append(session.record())
             write_registry(records, self.env)
@@ -729,6 +756,7 @@ def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> in
         env=env,
         owner=record.get("owner", "python"),
         bridge_session=record.get("bridge_session"),
+        origin=record.get("origin"),
     )
     with _registry_lock():
         records = read_registry()
@@ -737,6 +765,7 @@ def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> in
                 item.get("id") == session.id
                 and item.get("reservation_id") == record["reservation_id"]
                 and item.get("state") == "launching"
+                and item.get("origin") == record.get("origin")
                 and item.get("owner") == "python"
                 and item.get("pid") is None
                 and item.get("generation") is None
