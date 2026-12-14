@@ -41,6 +41,8 @@ Wer Orca kennt, kennt die Ansicht mit mehreren Terminals. Bei dem Ablauf, den wi
 
 **Mitmachen:** [Offene Aufgaben und Fehler ansehen](https://github.com/landjunge/KirOS/issues).
 
+**Erste Aufgaben zum Mitmachen:** [Erststart aus dem Quellcode prüfen](https://github.com/landjunge/KirOS/issues/43) · [Bridge-Verbindung erklären](https://github.com/landjunge/KirOS/issues/44).
+
 ## Nutzen
 
 KirOS hostet sichtbare CLI-Sitzungen in der KiraBridge Family. Du kannst Sitzungen zu Teams zusammenfassen und als Tabs, Raster, Splits oder eigene Fenster anordnen. Der gebündelte Befehl `kiros` bietet außerdem OpenRouter-Chat, Teamnachrichten und Zugriff auf KiraBridges MCP-Werkzeuge.
