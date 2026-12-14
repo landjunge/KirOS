@@ -55,6 +55,27 @@ async def read(team_id: str, work_id: str, **options) -> dict:
     return _project(row)
 
 
+def _reported_activity(proof, principal, target, generation) -> str:
+    # The host validates freshness. A report can only refine a targeted receipt.
+    if (
+        target is None
+        or not isinstance(proof, dict)
+        or proof.get("stale")
+        or type(proof.get("seq")) is not int
+        or proof["seq"] <= 0
+        or proof.get("principal") != principal
+        or proof.get("worker_session") != target
+        or type(proof.get("session_generation")) is not int
+        or proof["session_generation"] != generation
+    ):
+        return "unknown"
+    if proof.get("status") == "progress":
+        return "reported_progress"
+    if proof.get("status") == "blocked":
+        return "reported_blocker"
+    return "unknown"
+
+
 def _project(row: dict) -> dict:
     state = row["state"]
     target = row.get("assignee_session")
@@ -125,6 +146,9 @@ def _project(row: dict) -> dict:
         if state != "accepted_manual" or not _timestamp(claimed) or row.get("finished") is not None:
             return result
         result["evidence_status"] = "recorded"
+        result["activity"] = _reported_activity(
+            row.get("progress_evidence"), row["assignee"], target, generation
+        )
     else:
         finished = row.get("finished")
         if (

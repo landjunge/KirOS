@@ -946,3 +946,82 @@ def test_overview_direct_no_retry(daemon, monkeypatch, capsys):
     assert commands.run("team", DETAIL) == 2
     assert FakePool.calls == [GET_WORK]
     assert "PRIVATE" not in capsys.readouterr().err
+
+
+def progress_proof(**changes):
+    return {
+        "seq": 17,
+        "principal": "codex",
+        "worker_session": "codex#2",
+        "session_generation": 0,
+        "status": "progress",
+        "summary": "PRIVATE",
+        "history": ["PRIVATE"],
+        **changes,
+    }
+
+
+@pytest.mark.parametrize(
+    ("status", "activity", "de", "en"),
+    [
+        ("progress", "reported_progress", "Fortschritt gemeldet", "Progress reported"),
+        ("blocked", "reported_blocker", "Blocker gemeldet", "Blocker reported"),
+    ],
+)
+def test_overview_direct_targeted_report(daemon, capsys, status, activity, de, en):
+    from kiros import i18n, overview_work
+
+    data = detail_json(capsys, work_row(progress_evidence=progress_proof(status=status)))
+    assert data["activity"] == activity and data["live"] == "unknown"
+    assert data["state"] == "accepted_manual" and data["acceptance"] == "recorded"
+    assert "progress_evidence" not in data
+    for language, label in (("de", de), ("en", en)):
+        i18n.set_language(language)
+        text = overview_work.render(data)
+        assert label in text and "PRIVATE" not in text
+
+
+@pytest.mark.parametrize(
+    "proof",
+    [
+        None,
+        [],
+        {},
+        progress_proof(stale=True),
+        progress_proof(principal="claude"),
+        progress_proof(worker_session="codex#1"),
+        progress_proof(worker_session=None),
+        progress_proof(session_generation=1),
+        progress_proof(session_generation=False),
+        progress_proof(session_generation=0.0),
+        progress_proof(status="completed"),
+        progress_proof(status=["blocked"]),
+        progress_proof(seq=0),
+        progress_proof(seq=-1),
+        progress_proof(seq=True),
+        progress_proof(seq="17"),
+        progress_proof(seq=1.5),
+    ],
+)
+def test_overview_direct_invalid_report_preserves_receipt(daemon, capsys, proof):
+    data = detail_json(capsys, work_row(progress_evidence=proof))
+    assert data["activity"] == data["live"] == "unknown"
+    assert data["acceptance"] == "recorded" and data["worker_session"] == "codex#2"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"assignee_session": None},
+        {"evidence": {}},
+        {"claimed": None},
+        {"state": "queued_manual"},
+        {"state": "completed"},
+        {"session_generation": 1},
+        {"assignee_session": "codex#1"},
+        {"stale": True},
+    ],
+)
+def test_overview_direct_report_needs_targeted_receipt(daemon, capsys, changes):
+    data = detail_json(capsys, work_row(progress_evidence=progress_proof(), **changes))
+    assert data["activity"] == data["live"] == "unknown"

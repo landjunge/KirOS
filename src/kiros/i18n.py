@@ -170,6 +170,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "detail.core_running": "Core-Ausführung beobachtet",
         "detail.core_completed": "Core-Abschluss beobachtet",
         "detail.worker_report": "Abschlussmeldung des Workers",
+        "detail.reported_progress": "Fortschritt gemeldet",
+        "detail.reported_blocker": "Blocker gemeldet",
         "overview.invalid": "Ungültige Teamdaten von KiraBridge.",
         "overview.unsupported": "Dieser KiraBridge-Host unterstützt die kompakte "
         "Teamübersicht nicht. Bitte aktualisieren. Kein Abruf der Vollhistorie.",
@@ -423,6 +425,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "detail.core_running": "Core execution observed",
         "detail.core_completed": "Core completion observed",
         "detail.worker_report": "Worker completion report",
+        "detail.reported_progress": "Progress reported",
+        "detail.reported_blocker": "Blocker reported",
         "overview.invalid": "Invalid team data from KiraBridge.",
         "overview.unsupported": "This KiraBridge host does not support the compact "
         "team overview. Update the host. No full history requested.",

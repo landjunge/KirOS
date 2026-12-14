@@ -95,7 +95,9 @@ Each assignment shows reported blockers, dependencies, evidence references, toke
 
 Use `kiros team overview TEAM --work-id WORK_ID` or `/overview TEAM --work-id WORK_ID` to check one assignment even outside the first 50. Supply the complete ID (`tw-` followed by 32 lowercase hexadecimal digits). KirOS calls `team_work_get` once for that team and checks both returned IDs. Text and `--json` omit titles, bodies, results, histories and credentials. This read uses existing permissions and triggers no work.
 
-The target window and the session that accepted the work are separate. A receipt proves acceptance only when the account, session, generation and claim agree. Missing or conflicting evidence stays unknown. A generation mismatch marks the evidence stale. A worker’s closing report is historical. A matching Core observation records execution without identifying a window. The response lacks current session freshness and separate progress events, so live activity stays unknown.
+The target window and the session that accepted the work are separate. A receipt proves acceptance only when the account, session, generation and claim agree. Missing or conflicting evidence stays unknown. A generation mismatch marks the evidence stale. A worker’s closing report is historical. A matching Core observation records execution without identifying a window.
+
+For targeted work in `accepted_manual`, KirOS shows **Progress reported** or **Blocker reported** when the host supplies current `progress_evidence` with a positive integer sequence number. The report’s account, session and generation must match the receipt. Without a matching report, including on older hosts, activity stays unknown. The receipt remains visible. Reports omit summaries and history and never establish live activity.
 
 `kiros team send/inbox/overview`, `/send`, `/inbox` and `kiros mcp tools/call` use the same authenticated connection to the local KiraBridge service as `kirabridge team` (`--principal`, default `kiros` once KiraBridge knows that identity, else `local`; `--bridge-config`).
 
