@@ -28,6 +28,15 @@
 </p>
 <!-- AUTO-DOWNLOADS:END -->
 
+<!-- family-discovery-v1 -->
+## Einstieg
+
+Starte eine KI-Sitzung mit der eigenständigen `kiros`-CLI oder sieh mehrere Sitzungen nebeneinander im KiraBridge-Arbeitsbereich. Einstieg sind das Quellarchiv und die Installationsanleitung unten. Ein eigener Desktop-Installer ist noch nicht verfügbar.
+
+[KiraBridge Family: Übersicht](https://github.com/landjunge/KiraBridge#the-kirabridge-family)
+
+**Mitmachen:** [Offene Aufgaben und Fehler ansehen](https://github.com/landjunge/KirOS/issues).
+
 ## Nutzen
 
 KirOS hostet sichtbare CLI-Sitzungen in der KiraBridge Family. Du kannst Sitzungen zu Teams zusammenfassen und als Tabs, Raster, Splits oder eigene Fenster anordnen. Der gebündelte Befehl `kiros` bietet außerdem OpenRouter-Chat, Teamnachrichten und Zugriff auf KiraBridges MCP-Werkzeuge.

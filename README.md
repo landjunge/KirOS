@@ -28,6 +28,15 @@
 </p>
 <!-- AUTO-DOWNLOADS:END -->
 
+<!-- family-discovery-v1 -->
+## Start here
+
+Run an AI agent session from the standalone `kiros` CLI, or see several sessions side by side in the KiraBridge workspace. Start with the source ZIP and installation guide below. The standalone desktop installer is not available yet.
+
+[KiraBridge Family overview](https://github.com/landjunge/KiraBridge#the-kirabridge-family)
+
+**Contribute:** [See open tasks and report issues](https://github.com/landjunge/KirOS/issues).
+
 ## Benefits
 
 KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in teams and arrange them in tabs, grids, splits or separate windows. The bundled `kiros` command also provides OpenRouter chat, Team messages and access to KiraBridge MCP tools.
