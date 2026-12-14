@@ -35,7 +35,10 @@ def launch(monkeypatch, capsys, tmp_path):
         start=lambda: commands.run(["session", "start", team, member]),
     )
 
+    host_config = SimpleNamespace(data_dir=tmp_path)
+
     async def daemon(tool, arguments, config):
+        assert config is host_config
         case.calls.append((tool, arguments))
         if tool == "session_issue":
             if case.stage == "issuing":
@@ -77,7 +80,7 @@ def launch(monkeypatch, capsys, tmp_path):
             SESSION_ID=re.compile(r"codex#[1-9][0-9]*"), credential_path=lambda *_: "test-file"
         ),
     )
-    monkeypatch.setattr(kiros_api, "load_bridge_config", lambda: SimpleNamespace(data_dir=tmp_path))
+    monkeypatch.setattr(kiros_api, "load_bridge_config", lambda: host_config)
     monkeypatch.setattr(commands, "_spawn_supervisor", lambda *_: pytest.fail("unexpected spawn"))
     monkeypatch.setattr(
         sessions.HostSession, "start", lambda *a, **k: pytest.fail("unexpected fork")
@@ -90,6 +93,7 @@ def launch(monkeypatch, capsys, tmp_path):
 def test_failed_preparation_releases_only_confirmed_identity(launch, stage):
     launch.stage = stage
     assert launch.start() == 2
+    assert sessions.launch_attempt.get() is None
     assert [name for name, _ in launch.calls] == ["session_issue", "session_end"]
     (row,) = sessions.read_registry()
     assert row["state"] == "ended" and row["pid"] is None

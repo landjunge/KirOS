@@ -160,6 +160,36 @@ def _print(payload: dict | list, as_json: bool) -> None:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
+def _tracked_gateway(attempt, cli):
+    """Observe issuance only for a host launch that owns a reservation."""
+    try:
+        from kirabridge.kiros_workspace import daemon
+        from kirabridge.session_identity import SESSION_ID, credential_path
+    except ImportError:
+        raise KirosError("host.prepare_failed") from None
+
+    async def gateway(tool, arguments, config):
+        if tool == "session_issue":
+            attempt["issuing"] = True
+        result = await daemon(tool, arguments, config)
+        if tool == "session_issue":
+            identity = result.get("session")
+            if (
+                not isinstance(identity, str)
+                or not SESSION_ID.fullmatch(identity)
+                or identity.split("#", 1)[0] != cli
+                or result.get("principal") != cli
+                or result.get("file") != str(credential_path(config.data_dir, identity))
+            ):
+                raise KirosError("host.identity")
+            attempt["issued"] = identity
+        if tool == "session_end" and _ended(result, arguments["session_id"]):
+            attempt["issuing"] = False
+        return result
+
+    return gateway
+
+
 def _prepare(
     team: dict, member: dict, workdir: str | None
 ) -> tuple[list[str], str, dict, str | None]:
@@ -174,33 +204,16 @@ def _prepare(
     from kirabridge.kiros_api import load_bridge_config
 
     try:
-        from kirabridge.kiros_workspace import daemon, prepare
-        from kirabridge.session_identity import SESSION_ID, credential_path
+        from kirabridge.kiros_workspace import prepare
     except ImportError:
         raise KirosError("host.prepare_failed") from None
 
     config = load_bridge_config()
     attempt = host_session.launch_attempt.get()
-    attempt["config"] = config
-
-    async def gateway(tool, arguments, config):
-        if tool == "session_issue":
-            attempt["issuing"] = True
-        result = await daemon(tool, arguments, config)
-        if tool == "session_issue":
-            identity = result.get("session")
-            if (
-                not isinstance(identity, str)
-                or not SESSION_ID.fullmatch(identity)
-                or identity.split("#", 1)[0] != member["cli"]
-                or result.get("principal") != member["cli"]
-                or result.get("file") != str(credential_path(config.data_dir, identity))
-            ):
-                raise KirosError("host.identity")
-            attempt["issued"] = identity
-        if tool == "session_end" and _ended(result, arguments["session_id"]):
-            attempt["issuing"] = False
-        return result
+    options = {}
+    if attempt is not None:
+        attempt["config"] = config
+        options["call"] = _tracked_gateway(attempt, member["cli"])
 
     bundled = str(Path(sys.executable).parent / "kiros")
     prepared = asyncio.run(
@@ -213,7 +226,7 @@ def _prepare(
             team_id=team.get("bridgeTeamID"),
             member_id=member["id"],
             owner="python",
-            call=gateway,
+            **options,
         )
     )
     command = [prepared["executable"], *prepared["arguments"]]
