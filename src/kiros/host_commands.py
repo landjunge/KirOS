@@ -70,6 +70,11 @@ def _parser() -> argparse.ArgumentParser:
     remove.add_argument("team")
     remove.add_argument("member")
 
+    overview = groups.add_parser("overview", help=t("host.overview"))
+    overview.add_argument("team", nargs="?")
+    overview.add_argument("--json", action="store_true")
+    overview.set_defaults(action="show")
+
     layout = groups.add_parser("layout", help=t("host.layout.description")).add_subparsers(
         dest="action", required=True
     )
@@ -468,6 +473,18 @@ def _dispatch(args) -> int:
     group, action = args.group, args.action
     if group == "session":
         return _session(args)
+    if group == "overview":
+        from kiros import host_overview
+
+        workspace = host.load()
+        teams = [_team(workspace, args.team)] if args.team else None
+        data = host_overview.collect(workspace, teams)
+        if args.json:
+            _print(data, True)
+        else:
+            lines = host_overview.render(data, t("host.overview.unknown"), t("host.overview.empty"))
+            _print(lines or [t("host.overview.empty")], False)
+        return 0
     if group == "team" and action == "list":
         with host.edit() as workspace:
             rows = [

@@ -1,0 +1,232 @@
+"""Read-only host overview: which saved profile has which owned session.
+
+The answer for a profile is one of four states, derived only from the saved
+workspace and the session registry (never from a draft, a layout slot or a name):
+
+``free``      no record of any holder may belong to the profile.
+``running``   one record whose team, pid and generation are all verified.
+``starting``  one record that reserves the profile before its process is reported.
+``unknown``   anything that cannot be attributed or verified. Unknown is never free.
+
+Nothing here writes, starts, stops or reconciles a session. It runs on macOS and
+Linux; the process age comes from ``ps -o etime=``, which both provide.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import time
+
+from kiros import host_session
+from kiros.errors import KirosError
+from kiros.text import visible
+
+STATES = ("free", "running", "starting", "unknown")
+RESERVING = {"starting", "launching"}
+# A live pid older than its record means the pid was reused by another process.
+AGE_TOLERANCE = 5.0
+_ETIME = re.compile(r"(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)")
+
+
+def process_age(pid: int) -> float | None:
+    """Seconds the process has lived, or None when it cannot be read."""
+    try:
+        done = subprocess.run(
+            ["ps", "-o", "etime=", "-p", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+            env={"LC_ALL": "C", "PATH": "/bin:/usr/bin"},
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = _ETIME.fullmatch(done.stdout.strip()) if done.returncode == 0 else None
+    if match is None:
+        return None
+    days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return float(((days * 24 + hours) * 60 + minutes) * 60 + seconds)
+
+
+def _positive_pid(value: object) -> bool:
+    return type(value) is int and value > 0
+
+
+def _session(record: dict) -> dict:
+    return {
+        key: record.get(key)
+        for key in (
+            "id",
+            "owner",
+            "state",
+            "pid",
+            "generation",
+            "bridge_session",
+            "detached",
+            "started",
+        )
+    }
+
+
+def _verify(record: dict, *, alive, age, now) -> tuple[str, str | None]:
+    """State and reason for one non-ended record of an attributed profile."""
+    state = record.get("state")
+    if state in RESERVING:
+        return "starting", None
+    if state != "running":
+        return "unknown", "state_unrecognized"
+    pid, generation = record.get("pid"), record.get("generation")
+    if not _positive_pid(pid):
+        return "unknown", "pid_missing"
+    if not isinstance(generation, str) or not generation:
+        return "unknown", "generation_missing"
+    owner = record.get("owner")
+    if owner == "python" and not generation.startswith(f"{pid}-"):
+        return "unknown", "generation_mismatch"
+    try:
+        present = alive(pid)
+    except OSError:
+        return "unknown", "pid_unreadable"
+    if not present:
+        # Only this host can prove its own child is gone. A foreign holder may
+        # live in a namespace this probe cannot see.
+        return ("free", "pid_gone") if owner == "python" else ("unknown", "pid_gone_foreign")
+    started = record.get("started")
+    observed = age(pid)
+    if observed is None or type(started) not in {int, float}:
+        return "unknown", "pid_identity_unverified"
+    if observed > now - started + AGE_TOLERANCE:
+        return "unknown", "pid_reused"
+    return "running", None
+
+
+def _attributed(record: dict, team: dict, member: dict) -> bool:
+    return host_session.same_workspace_id(
+        record.get("team_id"), team["id"]
+    ) and host_session.same_workspace_id(record.get("member_id"), member["id"])
+
+
+def _may_belong(record: dict, team: dict, member: dict) -> bool:
+    """A record that names no usable team or member could be anyone's of that CLI."""
+    if record.get("cli") != member["cli"]:
+        return False
+    team_id, member_id = record.get("team_id"), record.get("member_id")
+    if not isinstance(team_id, str) or not team_id:
+        return True
+    if not host_session.same_workspace_id(team_id, team["id"]):
+        return False
+    return not isinstance(member_id, str) or not member_id
+
+
+def profile_state(team: dict, member: dict, records: list, *, alive, age, now) -> dict:
+    live = [r for r in records if isinstance(r, dict) and r.get("state") != "ended"]
+    own = [r for r in live if _attributed(r, team, member)]
+    loose = [r for r in live if r not in own and _may_belong(r, team, member)]
+    state, reason, session = "free", None, None
+    if len(own) > 1:
+        state, reason = "unknown", "multiple_sessions"
+    elif own:
+        state, reason = _verify(own[0], alive=alive, age=age, now=now)
+        session = _session(own[0])
+    if state in {"free", "starting", "running"} and loose:
+        # Never report free (or a clean single session) beside a record that
+        # might be the same profile.
+        state, reason = "unknown", "unattributed_record"
+    if state == "free":
+        reason, session = None, None
+    return {
+        "member_id": member["id"],
+        "name": member.get("name", ""),
+        "cli": member["cli"],
+        "model": member.get("model"),
+        "role": member.get("role"),
+        "state": state,
+        "reason": reason,
+        "session": session,
+    }
+
+
+def _orphans(workspace: dict, records: list) -> list[dict]:
+    """Live records that match no saved profile at all."""
+    known = [(team, member) for team in workspace["teams"] for member in team["members"]]
+    rows = []
+    for record in records:
+        if not isinstance(record, dict) or record.get("state") == "ended":
+            continue
+        if any(_attributed(record, team, member) for team, member in known):
+            continue
+        rows.append({**_session(record), "cli": record.get("cli"), "state": "unknown"})
+    return rows
+
+
+def collect(
+    workspace: dict,
+    teams: list[dict] | None = None,
+    *,
+    records: list | None = None,
+    alive=host_session.pid_alive,
+    age=process_age,
+    now: float | None = None,
+) -> dict:
+    """Overview of the given teams (default: all). Never writes."""
+    unreadable = False
+    if records is None:
+        try:
+            records = host_session.read_registry()
+        except KirosError:
+            records, unreadable = [], True
+    now = time.time() if now is None else now
+    selected = workspace["teams"] if teams is None else teams
+    result = []
+    for team in selected:
+        profiles = []
+        for member in team["members"]:
+            if unreadable:
+                row = profile_state(team, member, [], alive=alive, age=age, now=now)
+                row.update(state="unknown", reason="registry_unreadable")
+            else:
+                row = profile_state(team, member, records, alive=alive, age=age, now=now)
+            profiles.append(row)
+        result.append(
+            {
+                "id": team["id"],
+                "name": team["name"],
+                "bridge_team_id": team.get("bridgeTeamID"),
+                "profiles": profiles,
+            }
+        )
+    return {
+        "teams": result,
+        "unattributed": [] if unreadable else _orphans(workspace, records),
+        "registry": "unreadable" if unreadable else "ok",
+    }
+
+
+def render(data: dict, unknown: str, empty: str) -> list[str]:
+    lines = []
+    for team in data["teams"]:
+        link = f"  bridge={visible(team['bridge_team_id'])}" if team["bridge_team_id"] else ""
+        lines.append(f"{visible(team['name'])}  {team['id']}{link}")
+        if not team["profiles"]:
+            lines.append("  " + empty)
+        for row in team["profiles"]:
+            session = row["session"] or {}
+            detail = ""
+            if session:
+                detail = (
+                    f"  {visible(str(session.get('id')))}  pid={session.get('pid')}"
+                    f"  generation={visible(str(session.get('generation')))}"
+                )
+            reason = f" ({row['reason']})" if row["reason"] else ""
+            label = visible(row["name"] or row["cli"])
+            state = row["state"].upper() if row["state"] == "unknown" else row["state"]
+            lines.append(f"  {row['member_id']}  {label}  {row['cli']}  {state}{reason}{detail}")
+    for record in data["unattributed"]:
+        lines.append(
+            f"{unknown}: {visible(str(record.get('id')))}  cli={visible(str(record.get('cli')))}"
+            f"  pid={record.get('pid')}  generation={visible(str(record.get('generation')))}"
+        )
+    if data["registry"] != "ok":
+        lines.append(f"{unknown}: registry")
+    return lines

@@ -74,6 +74,7 @@ uv run kiros host member add TEAM --cli codex --role coordinator
 uv run kiros host layout mode TEAM grid
 uv run kiros host session start TEAM codex
 uv run kiros host session list
+uv run kiros host overview [TEAM] [--json]
 ```
 
 Each turn becomes one `agent.execute` task for KiraBridge's OpenRouter agent (kind `openrouter_api`, `openrouter` preferred). Choose the model with `--model`, `model = "..."` in the config or `/model ID` from the list KiraBridge reports; without a choice the model configured there applies. `--tools`, `tools = true` or `/tools on` switches on the file tools KiraBridge granted this agent (read, list and, where allowed, write); this needs a model with tools. The tools act only inside the current working directory; KirOS refuses them in the home folder and in `/`. KirOS runs no commands. `--workdir DIR` starts the session in that folder; `--session-file FILE` (handed over by KiraBridge) makes KirOS speak as its own session, such as `kiros#2`. KirOS waits for the task to end and prints the answer and a footer with model, tokens, tool calls, reported cost and TollGate's decision. A task that needs approval prints the local approval link. Ctrl-C stops waiting; a task KiraBridge already accepted keeps running there and is never sent twice. KirOS reaches other agents only through the team channel, never through their windows.
@@ -89,6 +90,8 @@ Each assignment shows reported blockers, dependencies, evidence references, toke
 `kiros team send/inbox/overview`, `/send`, `/inbox` and `kiros mcp tools/call` use the same authenticated connection to the local KiraBridge service as `kirabridge team` (`--principal`, default `kiros` once KiraBridge knows that identity, else `local`; `--bridge-config`).
 
 `kiros host` is the portable, headless core of the session host and shares the saved workspace document with the Family surface. `team` and `member` manage saved teams and launch profiles (CLI, model, role); `layout` manages the arrangement (single, grid, horizontal/vertical splits, free, sizes, maximizing). `session start` starts an own CLI session in an owned PTY with a stable identity `<cli>#<n>`; without `--command` the launch is prepared through KiraBridge, with `--command` KirOS hosts an explicit command. `session read/write/resize/detach/attach/stop` controls the session over a local socket. Layout, team, maximize and detach changes never restart the process; the same pid and generation keep running. External Mac terminals stay with KiraBridge.
+
+`kiros host overview [TEAM] [--json]` shows one state per saved profile on macOS and Linux, read-only and without KiraBridge: `free`, `starting`, `running` or `unknown`. `running` requires a record for exactly that team and profile whose pid is positive and alive, whose generation fits the pid and whose process age fits the record. Anything unverifiable (missing or mismatched pid or generation, a reused pid, several records, a record without a usable team or profile, a foreign holder whose process is gone, an unreadable registry) is `unknown`, never `free`. Records that match no profile appear as `unattributed`.
 
 Launch preparation uses the host’s KiraBridge configuration even outside an active KirOS launch attempt. Only a KirOS-managed launch tracks the issued session ID so KirOS can release it if startup fails.
 
