@@ -158,7 +158,7 @@ async def verify_account(invoke, principal: str) -> str | None:
 
     ``session_whoami`` is a read. Its principal must be the one requested, and a session
     it names must be a well-formed local id (the server has already verified the key).
-    Returns that session id, or None when this client carries no session.
+    Returns that session id, or None for an explicit null (a client without a session).
     """
     try:
         who = await invoke("session_whoami", {})
@@ -172,9 +172,14 @@ async def verify_account(invoke, principal: str) -> str | None:
     if error is not None:
         code = error.get("code") if isinstance(error, dict) else None
         raise KirosError("work.account_refused", code=_who(code if code else "?"))
-    actual, session = who.get("principal"), who.get("session")
+    actual = who.get("principal")
     if not isinstance(actual, str) or not actual:
         raise KirosError("work.account_unreadable")
+    # A missing "session" is an unreadable answer; an explicit null is the legacy path
+    # of a client that carries no session and stays allowed.
+    if "session" not in who:
+        raise KirosError("work.account_unreadable")
+    session = who["session"]
     if actual != principal:
         raise KirosError("work.wrong_account", expected=_who(principal), actual=_who(actual))
     if session is not None and (

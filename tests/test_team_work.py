@@ -565,6 +565,7 @@ def test_the_wrong_account_message_is_english_on_request(pool, capsys):
         {"error": {"code": "session_unauthorized"}},
         {"error": "boom"},
         {},
+        {"principal": "claude"},
         {"principal": ""},
         {"principal": 7},
         {"principal": "claude", "session": 5},
@@ -612,3 +613,48 @@ def test_reads_do_not_need_the_account_check(pool):
     Pool.replies["team_coordinator_status"] = STATUS
     assert run("coordinator", "status", "core") == 0
     assert Pool.order == ["team_coordinator_status"]
+
+
+def test_a_missing_session_field_is_rejected_before_any_write(pool, capsys):
+    Pool.replies["session_whoami"] = {"principal": "claude"}
+    assert run("claim", "core", "tw-1", "--principal", "claude") == 2
+    assert Pool.order == ["session_whoami"] and Pool.calls == []
+    assert "nichts gesendet" in capsys.readouterr().err.lower()
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ("assign", "core", "claude", "t", "b"),
+        ("progress", "core", "tw-1", "x"),
+        ("complete", "core", "tw-1", "x"),
+        ("coordinator", "handoff", "core", "claude", "claude-2"),
+    ],
+)
+def test_every_write_rejects_a_missing_session_field(pool, argv):
+    Pool.replies["session_whoami"] = {"principal": "claude"}
+    Pool.replies["team_coordinator_status"] = STATUS
+    assert run(*argv, "--principal", "claude") == 2
+    assert Pool.calls == []
+
+
+def test_an_explicit_null_session_keeps_the_legacy_path(pool):
+    Pool.replies["session_whoami"] = {"principal": "claude", "session": None}
+    assert run("claim", "core", "tw-1", "--principal", "claude") == 0
+    assert [tool for tool, _ in Pool.calls] == ["team_work_claim"]
+    assert Pool.order == ["session_whoami", "team_work_claim"]
+
+
+def test_verify_account_distinguishes_missing_from_null():
+    async def ask(reply):
+        async def invoke(tool, arguments):
+            return reply
+
+        return await team_work.verify_account(invoke, "claude")
+
+    import asyncio
+
+    assert asyncio.run(ask({"principal": "claude", "session": None})) is None
+    assert asyncio.run(ask({"principal": "claude", "session": "claude#2"})) == "claude#2"
+    with pytest.raises(KirosError):
+        asyncio.run(ask({"principal": "claude"}))
