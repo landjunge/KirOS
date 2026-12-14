@@ -427,3 +427,76 @@ def test_session_id_limits_match_the_real_model(length):
         }
     )
     assert team_work._session(session) == session
+
+
+THREAD = {
+    "principal": "codex",
+    "source": "native",
+    "cli_session_id": "codex#2",
+    "provider_session_id": "provider-1",
+    "thread_id": "thread-7",
+    "generation": 0,
+    "observed_at": 123.25,
+    "work_id": "tw-01",
+    "live_state": "unknown",
+}
+
+
+def test_thread_history_is_read_once_and_never_used_for_handoff(pool, capsys):
+    status = {
+        **STATUS,
+        "codex_threads": [THREAD, dict(THREAD, source="cli", thread_id=None)],
+        "codex_threads_truncated": True,
+    }
+    Pool.replies["team_coordinator_status"] = status
+    assert run("coordinator", "status", "core") == 0
+    text = capsys.readouterr().out
+    assert "historisch, Live-Status unbekannt" in text
+    assert "codex native  cli=codex#2  provider=provider-1  thread=thread-7" in text
+    assert "gen=0  at=123.25  work=tw-01" in text
+    assert "codex cli  cli=codex#2  provider=provider-1  thread=?" in text
+    assert "gekürzt" in text
+    assert Pool.calls == [("team_coordinator_status", {"team_id": "core"})]
+    assert run("coordinator", "status", "core", "--json") == 0
+    assert json.loads(capsys.readouterr().out) == status
+    with pytest.raises(KirosError) as error:
+        team_work.handoff_request("core", status, "codex", "provider-1")
+    assert error.value.key == "work.handoff_candidate"
+
+
+def test_thread_history_distinguishes_unavailable_empty_and_partial():
+    from kiros.i18n import set_language
+
+    set_language("en")
+    assert "information unavailable" in team_work.format_status(STATUS)[-1]
+    empty = dict(STATUS, codex_threads=[], codex_threads_truncated=False)
+    assert "no observations reported" in team_work.format_status(empty)[-1]
+    partial = dict(THREAD, generation=None, observed_at=None, cli_session_id=None, thread_id=None)
+    lines = team_work.format_status(dict(STATUS, codex_threads=[partial]))
+    assert "historical, live state unknown" in lines[-3]
+    assert "cli=?  provider=provider-1  thread=?  gen=?  at=?" in lines[-2]
+    assert "completeness unknown" in lines[-1]
+
+
+def test_thread_history_bounds_rows_and_rejects_untrusted_fields():
+    bad = dict(
+        THREAD,
+        source=["cli"],
+        principal="evil\x1b[31m",
+        work_id="tw-1\nforged",
+        cli_session_id="claude#2",
+        thread_id="evil\u202e",
+        provider_session_id={"nested": "SECRET"},
+        generation=True,
+        observed_at=float("inf"),
+        live_state="running",
+        raw="SECRET",
+    )
+    rows = [bad, None] + [dict(THREAD, thread_id="x" * 255)] * 18 + [THREAD]
+    status = dict(STATUS, codex_threads=rows, codex_threads_truncated=False)
+    lines = team_work.format_status(status)[len(team_work.format_status(STATUS)) - 1 :]
+    assert len(lines) == 22
+    assert "cli=?  provider=?  thread=?  gen=?  at=?  work=?" in lines[1]
+    assert lines[2] == "  ?" and "…" in lines[3] and "gekürzt" in lines[-1]
+    for value in ("evil", "forged", "SECRET", "running", "thread-7", "\x1b", "\u202e"):
+        assert value not in "\n".join(lines)

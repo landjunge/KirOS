@@ -20,6 +20,7 @@ import uuid
 
 from kiros import coordinator
 from kiros.errors import KirosError
+from kiros.i18n import t
 from kiros.text import visible
 
 NAME = re.compile(r"[a-z][a-z0-9_-]{0,79}")
@@ -272,6 +273,50 @@ async def coordinator_handoff(
         return await _write(invoke, "team_coordinator_handoff", arguments)
 
 
+THREAD_LIMIT = 20
+CODEX_CLI = re.compile(r"codex#[1-9][0-9]{0,6}")
+
+
+def _history_id(value: object, pattern: re.Pattern = SESSION) -> str:
+    if not isinstance(value, str) or not pattern.fullmatch(value):
+        return "?"
+    return value if len(value) <= 36 else value[:23] + "…" + value[-12:]
+
+
+def _thread_history(status: dict) -> list[str]:
+    """Only historical fields from the response. Never infer a live or eligible session."""
+    rows = status.get("codex_threads")
+    if not isinstance(rows, list):
+        return [t("work.threads.unavailable")]
+    lines = [t("work.threads.header")] if rows else [t("work.threads.empty")]
+    for item in rows[:THREAD_LIMIT]:
+        if not isinstance(item, dict):
+            lines.append("  ?")
+            continue
+        source = item.get("source")
+        if source not in ("cli", "native"):
+            source = "unknown"
+        generation = item.get("generation")
+        if type(generation) is not int or not 0 <= generation <= MAX_GENERATION:
+            generation = "?"
+        at = item.get("observed_at")
+        if type(at) not in (int, float) or not 0 < at < 2**63:
+            at = "?"
+        lines.append(
+            f"  {_history_id(item.get('principal'), NAME)} {source}"
+            f"  cli={_history_id(item.get('cli_session_id'), CODEX_CLI)}"
+            f"  provider={_history_id(item.get('provider_session_id'))}"
+            f"  thread={_history_id(item.get('thread_id'))}"
+            f"  gen={generation}  at={at}  work={_history_id(item.get('work_id'))}"
+        )
+    truncated = status.get("codex_threads_truncated")
+    if truncated is True or len(rows) > THREAD_LIMIT:
+        lines.append(t("work.threads.truncated"))
+    elif truncated is not False:
+        lines.append(t("work.threads.incomplete"))
+    return lines
+
+
 def format_status(status: dict) -> list[str]:
     def shown(value) -> str:
         return visible(" ".join(str(value).split()))
@@ -299,4 +344,5 @@ def format_status(status: dict) -> list[str]:
                 f"  candidate {shown(item.get('principal'))} {shown(item.get('session_id'))}"
                 f" generation {shown(item.get('generation'))} {shown(item.get('state'))}"
             )
+    lines.extend(_thread_history(status))
     return lines
