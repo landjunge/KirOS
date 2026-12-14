@@ -316,8 +316,8 @@ wheels = [
 
 [[package]]
 name = "kirabridge"
-version = "0.8.0rc83"
-source = { git = "https://github.com/landjunge/KiraBridge.git?rev=e39b14aca6d06730c49c42bc8a9c96649d94c6cf#e39b14aca6d06730c49c42bc8a9c96649d94c6cf" }
+version = "0.8.0rc88"
+source = { git = "https://github.com/landjunge/KiraBridge.git?rev=fb6b3a52a7b9831444ab5aacf4b28d0f72ade2be#fb6b3a52a7b9831444ab5aacf4b28d0f72ade2be" }
 dependencies = [
     { name = "cryptography", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
     { name = "httpx" },
@@ -330,22 +330,18 @@ dependencies = [
 name = "kiros"
 version = "0.1.0"
 source = { editable = "." }
-dependencies = [
-    { name = "kirabridge" },
-]
 
 [package.dev-dependencies]
 dev = [
+    { name = "kirabridge" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
 ]
 
-[package.metadata]
-requires-dist = [{ name = "kirabridge", git = "https://github.com/landjunge/KiraBridge.git?rev=e39b14aca6d06730c49c42bc8a9c96649d94c6cf" }]
-
 [package.metadata.requires-dev]
 dev = [
+    { name = "kirabridge", git = "https://github.com/landjunge/KiraBridge.git?rev=fb6b3a52a7b9831444ab5aacf4b28d0f72ade2be" },
     { name = "pytest", specifier = ">=8,<10" },
     { name = "pytest-asyncio", specifier = ">=1,<2" },
     { name = "ruff", specifier = ">=0.14,<1" },

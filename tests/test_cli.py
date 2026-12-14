@@ -336,17 +336,40 @@ def test_rate_limit_is_explained_in_plain_words(bridge, capsys):
     assert "provider_rejected" in err and "Rate-Limit" in err and "Arbeitsordner" in err
 
 
-def test_session_file_makes_kiros_speak_as_its_own_session(bridge, tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("inherited", [None, "parent.json", ""])
+def test_session_file_makes_kiros_speak_as_its_own_session(
+    bridge, tmp_path, monkeypatch, capsys, inherited
+):
     import json
     import os
 
-    monkeypatch.delenv("KIRABRIDGE_SESSION_FILE", raising=False)
+    key = "KIRABRIDGE_SESSION_FILE"
+    if inherited is not None:
+        monkeypatch.setenv(key, inherited)
+    assert os.environ.get(key) == inherited
     path = tmp_path / "kiros-2.json"
     path.write_text(json.dumps({"session": "kiros#2", "key": "geheim" * 8}))
-    lines = iter(["/quit"])
-    monkeypatch.setattr(builtins, "input", lambda _p: next(lines))
-    assert main(["--session-file", str(path)]) == 0
-    assert os.environ["KIRABRIDGE_SESSION_FILE"] == str(path)
+    argv = ["--session-file", str(path)]
+
+    def quit_repl(_prompt):
+        assert os.environ[key] == str(path)
+        return "/quit"
+
+    monkeypatch.setattr(builtins, "input", quit_repl)
+    assert main(argv) == 0
+    assert os.environ.get(key) == inherited
     out = capsys.readouterr().out
     assert "Sitzung kiros#2" in out and "geheim" not in out
+    assert main([*argv, "--workdir", str(tmp_path / "missing")]) == 2
+    assert os.environ.get(key) == inherited
     assert main(["--session-file", str(tmp_path / "fehlt.json"), "x"]) == 2
+    assert os.environ.get(key) == inherited
+
+    def interrupt(_prompt):
+        assert os.environ[key] == str(path)
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(builtins, "input", interrupt)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        main(argv)
+    assert os.environ.get(key) == inherited

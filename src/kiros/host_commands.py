@@ -17,10 +17,11 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
 
 from kirabridge.bridge_core.models import BridgeError
 
-from kiros import host, host_session
+from kiros import host, host_origin, host_session
 from kiros.errors import KirosError
 from kiros.i18n import t
 
@@ -69,6 +70,11 @@ def _parser() -> argparse.ArgumentParser:
     remove.add_argument("team")
     remove.add_argument("member")
 
+    overview = groups.add_parser("overview", help=t("host.overview"))
+    overview.add_argument("team", nargs="?")
+    overview.add_argument("--json", action="store_true")
+    overview.set_defaults(action="show")
+
     layout = groups.add_parser("layout", help=t("host.layout.description")).add_subparsers(
         dest="action", required=True
     )
@@ -96,6 +102,7 @@ def _parser() -> argparse.ArgumentParser:
     start = session.add_parser("start", help=t("host.session.start"))
     start.add_argument("team")
     start.add_argument("member")
+    start.add_argument("--pane", default=None, metavar="PANE_ID")
     start.add_argument("--workdir", default=None)
     start.add_argument("--command", default=None, help="explicit command to host (shlex)")
     slist = session.add_parser("list", help=t("host.session.list"))
@@ -125,21 +132,30 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _team(workspace: dict, ref: str) -> dict:
-    for team in workspace["teams"]:
-        if host_session.same_workspace_id(team["id"], ref) or team["name"] == ref:
-            return team
-    raise KirosError("host.team_unknown", team=ref)
+def _team(workspace: dict, ref: str, *, unique=False) -> dict:
+    matches = [
+        team
+        for team in workspace["teams"]
+        if host_session.same_workspace_id(team["id"], ref) or team["name"] == ref
+    ]
+    if not matches:
+        raise KirosError("host.team_unknown", team=ref)
+    if unique and len(matches) != 1:
+        raise KirosError("host.session_conflict")
+    return matches[0]
 
 
-def _member(team: dict, ref: str) -> dict:
-    for member in team["members"]:
-        if host_session.same_workspace_id(member["id"], ref) or ref in (
-            member["name"],
-            member["cli"],
-        ):
-            return member
-    raise KirosError("host.member_unknown", member=ref)
+def _member(team: dict, ref: str, *, unique=False) -> dict:
+    matches = [
+        m
+        for m in team["members"]
+        if host_session.same_workspace_id(m["id"], ref) or ref in (m["name"], m["cli"])
+    ]
+    if not matches:
+        raise KirosError("host.member_unknown", member=ref)
+    if unique and len(matches) != 1:
+        raise KirosError("host.session_conflict")
+    return matches[0]
 
 
 def _pane(team: dict, ref: str) -> dict:
@@ -159,6 +175,36 @@ def _print(payload: dict | list, as_json: bool) -> None:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
 
 
+def _tracked_gateway(attempt, cli):
+    """Observe issuance only for a host launch that owns a reservation."""
+    try:
+        from kirabridge.kiros_workspace import daemon
+        from kirabridge.session_identity import SESSION_ID, credential_path
+    except ImportError:
+        raise KirosError("host.prepare_failed") from None
+
+    async def gateway(tool, arguments, config):
+        if tool == "session_issue":
+            attempt["issuing"] = True
+        result = await daemon(tool, arguments, config)
+        if tool == "session_issue":
+            identity = result.get("session")
+            if (
+                not isinstance(identity, str)
+                or not SESSION_ID.fullmatch(identity)
+                or identity.split("#", 1)[0] != cli
+                or result.get("principal") != cli
+                or result.get("file") != str(credential_path(config.data_dir, identity))
+            ):
+                raise KirosError("host.identity")
+            attempt["issued"] = identity
+        if tool == "session_end" and _ended(result, arguments["session_id"]):
+            attempt["issuing"] = False
+        return result
+
+    return gateway
+
+
 def _prepare(
     team: dict, member: dict, workdir: str | None
 ) -> tuple[list[str], str, dict, str | None]:
@@ -170,10 +216,20 @@ def _prepare(
     import asyncio
     from uuid import UUID
 
-    from kirabridge.bridge_core.config import load_config
-    from kirabridge.kiros_workspace import prepare
+    from kirabridge.kiros_api import load_bridge_config
 
-    config = load_config()
+    try:
+        from kirabridge.kiros_workspace import prepare
+    except ImportError:
+        raise KirosError("host.prepare_failed") from None
+
+    config = load_bridge_config()
+    attempt = host_session.launch_attempt.get()
+    options = {}
+    if attempt is not None:
+        attempt["config"] = config
+        options["call"] = _tracked_gateway(attempt, member["cli"])
+
     bundled = str(Path(sys.executable).parent / "kiros")
     prepared = asyncio.run(
         prepare(
@@ -185,6 +241,7 @@ def _prepare(
             team_id=team.get("bridgeTeamID"),
             member_id=member["id"],
             owner="python",
+            **options,
         )
     )
     command = [prepared["executable"], *prepared["arguments"]]
@@ -210,14 +267,146 @@ def _spawn_supervisor(record: dict, command: list[str], cwd: str, env: dict) -> 
     process.stdin.close()
 
 
+def _ended(result, session_id):
+    return (
+        isinstance(result, dict)
+        and result.get("session") == session_id
+        and result.get("ended") is True
+    )
+
+
+def _end_issued(config, session_id):
+    import asyncio
+
+    from kirabridge.kiros_workspace import daemon
+
+    # end() also unregisters by ID alone. Keep registry changes conditional.
+    result = asyncio.run(daemon("session_end", {"session_id": session_id}, config))
+    return _ended(result, session_id)
+
+
+def _reserve_issued(attempt, session_id):
+    return host_session.claim_external(
+        {
+            "id": session_id,
+            "cli": attempt["cli"],
+            "team_id": attempt["team_id"],
+            "member_id": attempt["member_id"],
+            "owner": "python",
+            "state": "starting",
+        }
+    )
+
+
+def _cancel_start(attempt):
+    record = attempt.get("record")
+    if record is None and attempt.get("issuing") and attempt.get("issued"):
+        # The gateway may time out between issue and registration. Reserve
+        # only this verified ID, never an incumbent returned by the claim.
+        token = host_session.launch_attempt.set(attempt)
+        try:
+            _reserve_issued(attempt, attempt["issued"])
+            record = attempt.get("record")
+        finally:
+            host_session.launch_attempt.reset(token)
+    if record is None:
+        if attempt.get("issuing"):
+            # No verified registration. Never guess which credential to revoke.
+            host_session.claim_external(
+                {
+                    "id": "pending-" + attempt["reservation_id"],
+                    "team_id": attempt["team_id"],
+                    "member_id": attempt["member_id"],
+                    "cli": attempt["cli"],
+                    "owner": "python",
+                    "state": "unconfirmed",
+                }
+            )
+        return
+    if not host_session.transition_reservation(record, "starting", "unconfirmed"):
+        return
+    if record.get("bridge_session"):
+        if attempt.get("issued") != record["id"]:
+            return
+        try:
+            if not _end_issued(attempt["config"], record["id"]):
+                return
+        except Exception:
+            # Unknown remote outcome: leave the local fence in place.
+            return
+    host_session.transition_reservation(record, "unconfirmed", "ended")
+
+
+def _confirmed(record, team, pane_id):
+    binding = host_origin.assess(record, team, requested_pane=pane_id)
+    if binding["changed"] or (pane_id is not None and not (binding["origin"] or {}).get("pane_id")):
+        raise KirosError("host.session_conflict")
+    if record.get("state") != "running":
+        raise KirosError("host.session_conflict")
+    pid = record.get("pid")
+    if record.get("owner") == "swift":
+        if pid is None and record.get("owner_confirmed") is True:
+            return record
+        if type(pid) is int and pid > 0 and host_session.pid_alive(pid):
+            return record
+        raise KirosError("host.session_conflict")
+    if (
+        record.get("owner") != "python"
+        or type(pid) is not int
+        or pid <= 0
+        or not record.get("generation")
+    ):
+        raise KirosError("host.session_conflict")
+    try:
+        status = host_session.client_request(record["id"], {"action": "status"})
+    except (OSError, KirosError):
+        raise KirosError("host.session_conflict") from None
+    keys = (
+        "id",
+        "team_id",
+        "member_id",
+        "owner",
+        "pid",
+        "generation",
+        "state",
+        "bridge_session",
+        "origin",
+    )
+    if (
+        not isinstance(status, dict)
+        or type(status.get("pid")) is not int
+        or any(status.get(k) != record.get(k) for k in keys)
+    ):
+        raise KirosError("host.session_conflict")
+    return record
+
+
 def _start_session(args) -> dict:
-    team = _team(host.load(), args.team)
-    member = _member(team, args.member)
-    # Adopt a live or starting session whichever holder owns it,
-    # instead of starting a second process under a second identity.
+    team = _team(host.load(), args.team, unique=True)
+    member = _member(team, args.member, unique=True)
+    pane_id = getattr(args, "pane", None)
+    origin = host_origin.snapshot(team, member, pane_id)
     existing = host_session.find_active(host_session.read_registry(), team["id"], member["id"])
     if existing is not None:
-        return existing
+        return _confirmed(existing, team, pane_id)
+    attempt = {
+        "origin": origin,
+        "reservation_id": uuid4().hex,
+        "team_id": team["id"],
+        "member_id": member["id"],
+        "cli": member["cli"],
+    }
+    try:
+        return _launch(args, team, member, attempt)
+    except BaseException as exc:
+        _cancel_start(attempt)
+        if isinstance(exc, OSError):
+            raise KirosError("host.prepare_failed") from None
+        raise
+
+
+def _launch(args, team, member, attempt):
+    pane_id = getattr(args, "pane", None)
     if args.workdir is not None and not Path(args.workdir).is_dir():
         raise KirosError("host.workdir", path=args.workdir)
     if args.command:
@@ -228,7 +417,7 @@ def _start_session(args) -> dict:
             records = host_session.read_registry()
             existing = host_session.find_active(records, team["id"], member["id"])
             if existing is not None:
-                return existing
+                return _confirmed(existing, team, pane_id)
             session_id = host_session.next_session_id(records, team["id"], member["cli"])
             record = {
                 "id": session_id,
@@ -245,54 +434,56 @@ def _start_session(args) -> dict:
                 "ended": None,
                 "command": command,
             }
+            record["reservation_id"] = attempt["reservation_id"]
+            record["origin"] = attempt["origin"].copy()
+            attempt["record"] = record
             records.append(record)
             host_session.write_registry(records)
     else:
+        token = host_session.launch_attempt.set(attempt)
         try:
             command, cwd, env, bridge_session = _prepare(team, member, args.workdir)
+            if not bridge_session:
+                raise KirosError("host.identity")
+            record = attempt.get("record")
+            if record is None:
+                record = _reserve_issued(attempt, bridge_session)
+            if record.get("reservation_id") != attempt["reservation_id"]:
+                return _confirmed(record, team, pane_id)
+            if (
+                record["id"] != bridge_session
+                or attempt.get("issued", bridge_session) != bridge_session
+            ):
+                raise KirosError("host.session_conflict")
+            session_id = bridge_session
+            record = {**record, "command": command}
         except BridgeError as error:
             if error.code == "session_already_running":
                 existing = host_session.find_active(
                     host_session.read_registry(), team["id"], member["id"]
                 )
                 if existing is not None:
-                    return existing
+                    return _confirmed(existing, team, pane_id)
                 raise KirosError("host.session_conflict") from None
             raise KirosError("host.prepare_failed") from None
-        if not bridge_session:
-            raise KirosError("host.identity")
-        session_id = bridge_session
-        record = next((r for r in host_session.read_registry() if r.get("id") == session_id), None)
-        if record is None:
-            record = {
-                "id": session_id,
-                "cli": member["cli"],
-                "team_id": team["id"],
-                "member_id": member["id"],
-                "owner": "python",
-                "bridge_session": bridge_session,
-                "state": "starting",
-                "pid": None,
-                "generation": None,
-            }
-            record = host_session.claim_external(record)
-        if not (
-            host_session.same_workspace_id(record.get("team_id"), team["id"])
-            and host_session.same_workspace_id(record.get("member_id"), member["id"])
-        ):
-            raise KirosError("host.session_conflict")
-        if record.get("owner") != "python" or record.get("bridge_session") != bridge_session:
-            return record
-        record = {**record, "command": command}
+        finally:
+            host_session.launch_attempt.reset(token)
     if not Path(cwd).is_dir():
         raise KirosError("host.workdir", path=cwd)
     _spawn_supervisor(record, command, cwd, env)
     deadline = time.monotonic() + SUPERVISOR_START_TIMEOUT
     while time.monotonic() < deadline:
         if host_session.socket_path(session_id).exists():
-            status = host_session.client_request(session_id, {"action": "status"})
-            if status.get("state") == "running":
-                return status
+            current = host_session.find_active(
+                host_session.read_registry(), team["id"], member["id"]
+            )
+            if (
+                current
+                and current["id"] == session_id
+                and current.get("reservation_id") == attempt["reservation_id"]
+                and current.get("state") == "running"
+            ):
+                return _confirmed(current, team, pane_id)
         time.sleep(0.1)
     raise KirosError("host.start_timeout", session=session_id)
 
@@ -310,6 +501,18 @@ def _dispatch(args) -> int:
     group, action = args.group, args.action
     if group == "session":
         return _session(args)
+    if group == "overview":
+        from kiros import host_overview
+
+        workspace = host.load()
+        teams = [_team(workspace, args.team)] if args.team else None
+        data = host_overview.collect(workspace, teams)
+        if args.json:
+            _print(data, True)
+        else:
+            lines = host_overview.render(data, t("host.overview.unknown"), t("host.overview.empty"))
+            _print(lines or [t("host.overview.empty")], False)
+        return 0
     if group == "team" and action == "list":
         with host.edit() as workspace:
             rows = [
@@ -453,8 +656,8 @@ def _session(args) -> int:
         return 0
     if action == "register":
         with host.edit() as workspace:
-            team = _team(workspace, args.team)
-            member = _member(team, args.member)
+            team = _team(workspace, args.team, unique=True)
+            member = _member(team, args.member, unique=True)
         record = host_session.register_external(
             {
                 "id": args.id,

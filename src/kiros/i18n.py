@@ -63,6 +63,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "  /new           Gesprächskontext löschen\n"
         "  /send TEAM EMPFÄNGER TEXT  Nachricht im KiraBridge-Teamkanal\n"
         "  /inbox [TEAM]  Posteingang oder Teamprotokoll lesen\n"
+        "  /overview TEAM [--work-id WORK_ID]  Teamübersicht mit Aufgaben und Sitzungen\n"
         "  /help          diese Hilfe\n"
         "  /quit          beenden",
         "repl.new": "Gesprächskontext gelöscht.",
@@ -74,6 +75,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "codex.thread_missing": "Codex hat keinen Gesprächsfaden geliefert.",
         "team.help.codex_once": "Einen Auftrag an diese KirOS-Sitzung mit Codex bearbeiten",
         "codex.team_paths": "Gib den Codex-Pfad und einen eigenen Arbeitsordner an.",
+        "codex.team_claim": "Kein neuer Auftrag bestätigt. Codex wurde nicht gestartet.",
         "codex.team_request": "Teamauftrag für diese Sitzung nicht vollständig bestätigt.",
         "codex.team_busy": "Ein anderer Codex-Auftrag belegt das Auftragsbuch.",
         "codex.team_unconfirmed": "Status unklar. Prüfe den ursprünglichen Teamauftrag.",
@@ -103,6 +105,89 @@ _CATALOG: dict[str, dict[str, str]] = {
         "wird erneut gesendet.",
         "team.description": "Nachrichten im KiraBridge-Teamkanal senden und lesen",
         "team.empty": "Keine Nachrichten.",
+        "work.help.assign": "Auftrag an ein Teammitglied vergeben (einmalig, ohne Wiederholung)",
+        "work.help.assignee_session": (
+            "Ziel für einen manuellen Auftrag (z. B. codex#2). Erst claim bestätigt die Annahme."
+        ),
+        "work.assignee_session": "Ungültiges Ziel für --assignee-session. Beispiel: codex#2.",
+        "work.help.claim": "Einen manuell zugewiesenen Auftrag als erhalten melden",
+        "work.help.progress": "Zwischenstand oder Blocker zu aktiver Arbeit melden",
+        "work.help.blocked": "Als vorübergehenden Blocker melden (beendet nichts)",
+        "work.help.complete": "Ergebnis eines manuell zugewiesenen Auftrags melden",
+        "work.help.failed": "Als fehlgeschlagen melden statt als erfolgreich",
+        "work.help.coordinator": "Koordination lesen oder die Koordinatorrolle anbieten",
+        "work.help.status": "Koordinator, Kandidaten, Übergabe und Codex-Verlauf zeigen",
+        "work.threads.header": "Codex-Threads (historisch, Live-Status unbekannt)",
+        "work.threads.unavailable": "Codex-Threads: keine Auskunft verfügbar",
+        "work.threads.empty": "Codex-Threads: keine Beobachtungen gemeldet",
+        "work.threads.truncated": "Weitere Codex-Beobachtungen gekürzt.",
+        "work.threads.incomplete": "Vollständigkeit der Liste unbekannt.",
+        "work.help.handoff": "Eine gelistete Sitzung als Koordinator anbieten (einmalig)",
+        "work.help.state": "Arbeitsstand für die Übergabe (Text)",
+        "work.help.key": "Idempotenzschlüssel; nur für bewusste Wiederholung nach unklarem Ausgang",
+        "work.field": "Ungültiger Wert für {field}.",
+        "work.key": "Der Schlüssel darf nur Buchstaben, Ziffern und . _ : - enthalten.",
+        "work.session": (
+            "Die Sitzungskennung darf nur Buchstaben, Ziffern und . _ : - enthalten und muss "
+            "mit einem Buchstaben oder einer Ziffer beginnen (kein #; höchstens 256 Zeichen)."
+        ),
+        "work.unconfirmed": (
+            "Ergebnis unklar: KiraBridge hat die Anfrage möglicherweise angenommen. "
+            "Nichts wurde erneut gesendet. Bewusste Wiederholung nur mit --key {key}."
+        ),
+        "work.handoff_denied": "Dieser Zugang darf die Koordination nicht verwalten.",
+        "work.handoff_pending": "Eine Übergabe wartet noch auf Bestätigung.",
+        "work.handoff_unreadable": "Der Koordinationsstand von KiraBridge ist nicht lesbar.",
+        "work.handoff_candidate": "Diese Sitzung ist kein eindeutiger Kandidat in KiraBridge.",
+        "work.sender_unsupported": (
+            "Unterstützung für expected_sender unklar. KiraBridge prüfen. Nichts gesendet."
+        ),
+        "work.sender_mismatch": (
+            "KiraBridge bestätigt die Absendersitzung nicht. Es wurde nichts gesendet."
+        ),
+        "work.wrong_account": (
+            "Falsches Konto: KiraBridge kennt diesen Zugang als {actual}, angefordert war "
+            "{expected}. Es wurde nichts gesendet."
+        ),
+        "work.account_unreadable": (
+            "Das Konto ist bei KiraBridge nicht prüfbar (session_whoami). Es wurde nichts gesendet."
+        ),
+        "work.account_refused": (
+            "KiraBridge verweigert die Kontoprüfung ({code}). Es wurde nichts gesendet."
+        ),
+        "team.help.overview": "Teamübersicht mit Aufgaben und Sitzungen",
+        "detail.help": "Einen Auftrag im angegebenen Team direkt und nur lesend prüfen",
+        "detail.target": "Zielsitzung",
+        "detail.acceptance": "Annahme",
+        "detail.worker": "Belegte Sitzung",
+        "detail.activity": "Arbeit",
+        "detail.unknown": "unbekannt",
+        "detail.recorded": "belegt",
+        "detail.missing": "fehlt",
+        "detail.inconsistent": "widersprüchlich",
+        "detail.stale": "veraltet",
+        "detail.historical": "historisch",
+        "detail.core_running": "Core-Ausführung beobachtet",
+        "detail.core_completed": "Core-Abschluss beobachtet",
+        "detail.worker_report": "Abschlussmeldung des Workers",
+        "detail.reported_progress": "Fortschritt gemeldet",
+        "detail.reported_blocker": "Blocker gemeldet",
+        "overview.invalid": "Ungültige Teamdaten von KiraBridge.",
+        "overview.unsupported": "Dieser KiraBridge-Host unterstützt die kompakte "
+        "Teamübersicht nicht. Bitte aktualisieren. Kein Abruf der Vollhistorie.",
+        "overview.truncated": "Aufgabenauszug. Weitere Aufgaben wurden nicht geladen.",
+        "overview.not_shown": "Keine Aufgabe im Auszug",
+        "overview.usage": "Verbrauch",
+        "overview.unknown": "unbekannt",
+        "overview.session": "Sitzung",
+        "overview.own": "nur eigene Sitzung sichtbar",
+        "overview.task": "Aufgabe",
+        "overview.blocker": "Blocker",
+        "overview.parent": "Übergeordnet",
+        "overview.evidence": "Beleg",
+        "overview.empty": "Keine Aufgaben",
+        "overview.coordinator": "Koordination",
+        "overview.dependencies": "Abhängigkeiten",
         "team.help.inbox": "Eigenen Posteingang (ohne Team) oder ein Teamprotokoll lesen",
         "team.help.send": "Nachricht an ein Teammitglied oder 'coordinator' senden",
         "team.help.to_session": "Gezielt an eine aktive Sitzung senden (z. B. kiros#2)",
@@ -138,6 +223,9 @@ _CATALOG: dict[str, dict[str, str]] = {
         "host.session.register": "Fremd gehaltene Sitzung unter kanonischer Kennung registrieren",
         "host.session.unregister": "Sitzungsregistrierung aufheben (Besitzer hat sie freigegeben)",
         "host.session.empty": "Keine Sitzungen.",
+        "host.overview": "Je Profil Sitzung, PID, Generation und Zustand zeigen (nur lesend)",
+        "host.overview.unknown": "Unbekannt",
+        "host.overview.empty": "Keine Profile.",
         "host.session_conflict": "Die bereits belegte Sitzung konnte nicht bestätigt werden.",
         "host.prepare_failed": "KiraBridge konnte den Sitzungsstart nicht vorbereiten.",
         "host.owner": "Owner muss python oder swift sein.",
@@ -232,6 +320,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "  /new           clear the conversation context\n"
         "  /send TEAM RECIPIENT TEXT  message in the KiraBridge team channel\n"
         "  /inbox [TEAM]  read the inbox or a team log\n"
+        "  /overview TEAM [--work-id WORK_ID]  Team overview with assignments and sessions\n"
         "  /help          this help\n"
         "  /quit          exit",
         "repl.new": "Conversation context cleared.",
@@ -243,6 +332,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "codex.thread_missing": "Codex returned no thread.",
         "team.help.codex_once": "Run one request addressed to this KirOS session with Codex",
         "codex.team_paths": "Specify a Codex executable and a dedicated working directory.",
+        "codex.team_claim": "KiraBridge did not confirm a new request. Codex was not started.",
         "codex.team_request": "This Team request could not be verified in full for this session.",
         "codex.team_busy": "Another Codex request is using the task ledger.",
         "codex.team_unconfirmed": "Unconfirmed state. Check the original Team request.",
@@ -270,6 +360,89 @@ _CATALOG: dict[str, dict[str, str]] = {
         "send.unconfirmed": "Outcome unknown: task {task} has not finished. Nothing is sent again.",
         "team.description": "Send and read messages on the KiraBridge team channel",
         "team.empty": "No messages.",
+        "work.help.assign": "Assign work to a team member (sent once, never repeated)",
+        "work.help.assignee_session": (
+            "Target for manual work (e.g. codex#2). Only a successful claim confirms acceptance."
+        ),
+        "work.assignee_session": "Invalid --assignee-session target. Example: codex#2.",
+        "work.help.claim": "Acknowledge manually assigned work",
+        "work.help.progress": "Report progress or a blocker on active work",
+        "work.help.blocked": "Report a temporary blocker (ends nothing)",
+        "work.help.complete": "Report the result of manually assigned work",
+        "work.help.failed": "Report failure instead of success",
+        "work.help.coordinator": "Read coordination or offer the coordinator role",
+        "work.help.status": "Show coordinator, candidates, handoff and Codex history",
+        "work.threads.header": "Codex threads (historical, live state unknown)",
+        "work.threads.unavailable": "Codex threads: information unavailable",
+        "work.threads.empty": "Codex threads: no observations reported",
+        "work.threads.truncated": "Additional Codex observations omitted.",
+        "work.threads.incomplete": "List completeness unknown.",
+        "work.help.handoff": "Offer a listed session the coordinator role (once)",
+        "work.help.state": "Working state for the handoff (text)",
+        "work.help.key": "Idempotency key; only to repeat on purpose after an unclear outcome",
+        "work.field": "Invalid value for {field}.",
+        "work.key": "The key may contain only letters, digits and . _ : - (at most 128).",
+        "work.session": (
+            "The session id may contain only letters, digits and . _ : - and must start with "
+            "a letter or digit (no #; at most 256 characters)."
+        ),
+        "work.unconfirmed": (
+            "Outcome unknown: KiraBridge may have accepted the request. "
+            "Nothing was sent again. Repeat on purpose only with --key {key}."
+        ),
+        "work.handoff_denied": "This identity may not manage coordination.",
+        "work.handoff_pending": "A handoff is still awaiting confirmation.",
+        "work.handoff_unreadable": "KiraBridge's coordination state is unreadable.",
+        "work.handoff_candidate": "This session is not a unique candidate in KiraBridge.",
+        "work.sender_unsupported": (
+            "Cannot verify expected_sender support. Check the KiraBridge version. Nothing was sent."
+        ),
+        "work.sender_mismatch": (
+            "KiraBridge could not confirm the sender session. Nothing was sent."
+        ),
+        "work.wrong_account": (
+            "Wrong account: KiraBridge knows this access as {actual}, but {expected} was "
+            "requested. Nothing was sent."
+        ),
+        "work.account_unreadable": (
+            "The account cannot be checked with KiraBridge (session_whoami). Nothing was sent."
+        ),
+        "work.account_refused": (
+            "KiraBridge refused the account check ({code}). Nothing was sent."
+        ),
+        "team.help.overview": "Team overview with assignments and sessions",
+        "detail.help": "Read one assignment directly in the specified team",
+        "detail.target": "Target session",
+        "detail.acceptance": "Acceptance",
+        "detail.worker": "Evidenced session",
+        "detail.activity": "Work",
+        "detail.unknown": "unknown",
+        "detail.recorded": "recorded",
+        "detail.missing": "missing",
+        "detail.inconsistent": "inconsistent",
+        "detail.stale": "stale",
+        "detail.historical": "historical",
+        "detail.core_running": "Core execution observed",
+        "detail.core_completed": "Core completion observed",
+        "detail.worker_report": "Worker completion report",
+        "detail.reported_progress": "Progress reported",
+        "detail.reported_blocker": "Blocker reported",
+        "overview.invalid": "Invalid team data from KiraBridge.",
+        "overview.unsupported": "This KiraBridge host does not support the compact "
+        "team overview. Update the host. No full history requested.",
+        "overview.truncated": "Partial assignment list. More assignments were not loaded.",
+        "overview.not_shown": "No assignment in this excerpt",
+        "overview.usage": "Usage",
+        "overview.unknown": "unknown",
+        "overview.session": "Session",
+        "overview.own": "only own session visible",
+        "overview.task": "Task",
+        "overview.blocker": "Blocker",
+        "overview.parent": "Parent",
+        "overview.evidence": "Evidence",
+        "overview.empty": "No assignments",
+        "overview.coordinator": "Coordinator",
+        "overview.dependencies": "Dependencies",
         "team.help.inbox": "Read your own inbox (no team) or a team log",
         "team.help.send": "Send a message to a team member or 'coordinator'",
         "team.help.to_session": "Address one active session (for example, kiros#2)",
@@ -305,6 +478,9 @@ _CATALOG: dict[str, dict[str, str]] = {
         "host.session.register": "Register an external session under its canonical identity",
         "host.session.unregister": "Drop a session registration (its owner released it)",
         "host.session.empty": "No sessions.",
+        "host.overview": "Show session, pid, generation and state per profile (read-only)",
+        "host.overview.unknown": "Unknown",
+        "host.overview.empty": "No profiles.",
         "host.session_conflict": "The existing session could not be verified.",
         "host.prepare_failed": "KiraBridge could not prepare the session launch.",
         "host.owner": "Owner must be python or swift.",

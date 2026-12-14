@@ -329,12 +329,16 @@ def main(argv: list[str] | None = None) -> int:
     set_language(cli_lang or config.language or "de")
 
     rest = [a for i, a in enumerate(args) if a != "--lang" and (i == 0 or args[i - 1] != "--lang")]
+    if len(rest) >= 3 and rest[0] == "--session-file" and rest[2] in ("team", "mcp"):
+        return commands.run(rest[2], rest[3:], session_file=rest[1])
+    if len(rest) >= 2 and rest[0].startswith("--session-file=") and rest[1] in ("team", "mcp"):
+        return commands.run(rest[1], rest[2:], session_file=rest[0].partition("=")[2])
     if rest and rest[0] in commands.SUBCOMMANDS:
         return commands.run(rest[0], rest[1:])
     return _run(_parser().parse_args(args), config)
 
 
-SESSION_ENVIRONMENT = "KIRABRIDGE_SESSION_FILE"
+SESSION_ENVIRONMENT = coordinator.SESSION_ENVIRONMENT
 
 
 def _session_name(path: str) -> str | None:
@@ -348,12 +352,14 @@ def _session_name(path: str) -> str | None:
 
 
 def _run(parsed: argparse.Namespace, config: Config) -> int:
-    if parsed.session_file is not None:
-        if _session_name(parsed.session_file) is None:
-            print(t("err.session_file"), file=sys.stderr)
-            return 2
-        # KiraBridge's local client sends this session with every call (X-KiraBridge-Session).
-        os.environ[SESSION_ENVIRONMENT] = str(Path(parsed.session_file).absolute())
+    if parsed.session_file is not None and _session_name(parsed.session_file) is None:
+        print(t("err.session_file"), file=sys.stderr)
+        return 2
+    with commands.session_file_override(parsed.session_file):
+        return _run_session(parsed, config)
+
+
+def _run_session(parsed: argparse.Namespace, config: Config) -> int:
     if parsed.workdir is not None:
         folder = Path(parsed.workdir).expanduser()
         if not folder.is_dir():

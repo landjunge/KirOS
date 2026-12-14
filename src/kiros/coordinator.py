@@ -21,12 +21,13 @@ import re
 import sqlite3
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from kirabridge import kiros_api
 from kirabridge.kiros_api import MCPClientPool, load_bridge_config, local_peer
 
 from kiros.errors import KirosError
@@ -58,15 +59,62 @@ def _structured(response: Any) -> dict:
     return {"error": {"code": "invalid_response"}}
 
 
-async def call(
-    tool: str,
-    arguments: dict,
+SESSION_ENVIRONMENT = "KIRABRIDGE_SESSION_FILE"
+SENDER_TOOLS = frozenset(
+    {
+        "team_work_create",
+        "team_work_claim",
+        "team_work_progress",
+        "team_work_complete",
+        "team_coordinator_handoff",
+    }
+)
+
+
+def _expected_session(peer) -> str | None:
+    """Pin only the public ID from the exact peer about to connect. Never reopen the file."""
+    from kiros.team_work import LOCAL_SESSION
+
+    header = getattr(peer, "session", None)
+    if header is None and not os.environ.get(SESSION_ENVIRONMENT):
+        return None
+    if not isinstance(header, str):
+        raise KirosError("work.sender_mismatch")
+    identity, _, credential = header.partition(":")
+    if not LOCAL_SESSION.fullmatch(identity) or not credential:
+        raise KirosError("work.sender_mismatch")
+    return identity
+
+
+@dataclass(frozen=True, repr=False)
+class _Invocation:
+    pool: Any
+    expected_session: str | None
+
+    async def __call__(self, tool: str, arguments: dict) -> dict:
+        return _structured(await self.pool.call("daemon", tool, arguments))
+
+    async def verified_sender(self, principal: str) -> dict:
+        from kiros.team_work import verify_account
+
+        session = await verify_account(self, principal, require_sender_v1=True)
+        return {"principal": principal, "session": session}
+
+    async def verify_bound(self, principal: str) -> None:
+        if self.expected_session is not None:
+            from kiros.team_work import verify_account
+
+            await verify_account(self, principal)
+
+
+@asynccontextmanager
+async def connection(
     *,
     principal: str = "local",
     config_path: str | None = None,
     pool_factory=None,
-) -> dict:
-    """One daemon MCP tool call; errors come back as ``{"error": {...}}``."""
+):
+    """Share one authenticated daemon connection across related reads."""
     try:
         config = load_bridge_config(config_path)
         peer = local_peer(config, principal)
@@ -74,12 +122,27 @@ async def call(
         raise _bridge_error(exc) from None
     try:
         async with (pool_factory or MCPClientPool)(call_timeout=CALL_TIMEOUT) as pool:
+            invoke = _Invocation(pool, _expected_session(peer))
             await pool.connect(peer)
-            return _structured(await pool.call("daemon", tool, arguments))
+            yield invoke
     except KirosError:
         raise
     except Exception as exc:
         raise _bridge_error(exc, default="coord.unreachable") from None
+
+
+async def call(tool: str, arguments: dict, **options) -> dict:
+    """One daemon MCP tool call; errors come back as ``{"error": {...}}``."""
+    async with connection(**options) as invoke:
+        # Generic MCP calls may write, including message sends and acknowledgements.
+        if tool in SENDER_TOOLS:
+            sender = await invoke.verified_sender(options.get("principal", "local"))
+            if "expected_sender" in arguments and arguments["expected_sender"] != sender:
+                raise KirosError("work.sender_mismatch")
+            arguments = {**arguments, "expected_sender": sender}
+        elif tool not in {"session_whoami", "team_coordinator_status", "agent_inventory"}:
+            await invoke.verify_bound(options.get("principal", "local"))
+        return await invoke(tool, arguments)
 
 
 RECEIVER = "kiros"
@@ -117,6 +180,42 @@ def _reserve_codex_ledger(path: Path):
         connection.close()
 
 
+def _team_entry_available(entry: dict) -> bool:
+    """Check availability only. Neither host format proves a new delivery."""
+    if any(entry.get(key, False) is not None for key in ("hold", "withdrawal", "archive")):
+        return False
+    # Older hosts track pending mail. Direct hosts track only the in-flight
+    # transfer, which must not race the explicitly requested local turn.
+    active = entry.get("delivery_active")
+    pending = entry.get("counts_toward_pending")
+    awaiting = entry.get("awaiting_ack")
+    return (active is True and pending is True and awaiting is True) or (
+        active is False and pending is False and awaiting is False
+    )
+
+
+async def _claim_new_team_turn(pool, message: dict, revision: str) -> None:
+    """Require a single-use host claim. Never infer freshness from queue flags."""
+    claim = getattr(kiros_api, "claim_team_turn", None)
+    if not callable(claim) or not isinstance(revision, str) or not revision.strip():
+        raise KirosError("codex.team_claim")
+    binding = {
+        "team_id": message["team_id"],
+        "message_id": message["id"],
+        "sender_session": message["sender_session"],
+        "recipient_session": message["recipient_session"],
+        "body_sha256": hashlib.sha256(message["body"].encode("utf-8")).hexdigest(),
+        "revision": revision,
+        "nonce": uuid.uuid4().hex,
+    }
+    try:
+        proof = await claim(pool, **binding)
+    except Exception:
+        raise KirosError("codex.team_claim") from None
+    if not isinstance(proof, dict) or proof != {**binding, "state": "newly_claimed"}:
+        raise KirosError("codex.team_claim")
+
+
 async def codex_team_once(
     team_id: str,
     message_id: str,
@@ -134,6 +233,7 @@ async def codex_team_once(
     try:
         config = load_bridge_config(config_path)
         peer = local_peer(config, RECEIVER)
+        expected = _expected_session(peer)
         async with MCPClientPool(call_timeout=CALL_TIMEOUT) as pool:
             await pool.connect(peer)
 
@@ -144,6 +244,7 @@ async def codex_team_once(
             session = identity.get("session")
             if (
                 identity.get("principal") != RECEIVER
+                or (expected is not None and session != expected)
                 or not isinstance(session, str)
                 or not re.fullmatch(r"kiros#[1-9][0-9]{0,6}", session)
             ):
@@ -179,8 +280,7 @@ async def codex_team_once(
             if message.get("acknowledged") is not None:
                 return {"message_id": message_id, "state": "already_acknowledged"}
 
-            # Context also contains retained history. The queue's existing metadata
-            # distinguishes an active delivery from a held or withdrawn request.
+            # The command names one request. A context read alone never starts work.
             queue_entry = await tool(
                 "queue_entry", {"queue_id": "team-messages", "item_id": message_id, "max_chars": 1}
             )
@@ -188,9 +288,7 @@ async def codex_team_once(
                 queue_entry.get("id") != message_id
                 or queue_entry.get("target") != RECEIVER
                 or queue_entry.get("state") != "queued"
-                or queue_entry.get("delivery_active") is not True
-                or queue_entry.get("hold") is not None
-                or queue_entry.get("withdrawal") is not None
+                or not _team_entry_available(queue_entry)
             ):
                 raise KirosError("codex.team_request")
 
@@ -200,6 +298,7 @@ async def codex_team_once(
                 try:
                     drained = False
                     if ledger.get(message_id) is None:
+                        await _claim_new_team_turn(pool, message, queue_entry.get("revision"))
                         server = await AppServer.start(str(executable), cwd)
                         try:
                             host = await CodexHost.open(server, ledger, cwd, session=session)
@@ -462,31 +561,21 @@ async def ask(
     tools: tuple[str, ...] = (),
 ) -> dict:
     """One KirOS turn through KiraBridge; returns the final task (never resent)."""
-    try:
-        config = load_bridge_config(config_path)
-        peer = local_peer(config, principal)
-    except Exception as exc:
-        raise _bridge_error(exc) from None
     arguments = turn_request(agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools)
     task_id = arguments["request"]["task_id"]
     deadline = clock() + timeout + 60
-    try:
-        async with (pool_factory or MCPClientPool)(call_timeout=CALL_TIMEOUT) as pool:
-            await pool.connect(peer)
-            task = _structured(await pool.call("daemon", "task_request", arguments))
-            if task.get("approval_required") and on_approval is not None:
-                on_approval(task.get("local_approval_url") or "")
-            while not task.get("error") and task.get("state") not in TERMINAL_STATES:
-                if clock() >= deadline:
-                    raise KirosError("send.unconfirmed", task=task_id)
-                await sleep(POLL_INTERVAL)
-                task = _structured(await pool.call("daemon", "task_get", {"task_id": task_id}))
-    except KirosError:
-        raise
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        raise _bridge_error(exc, default="coord.unreachable") from None
+    async with connection(
+        principal=principal, config_path=config_path, pool_factory=pool_factory
+    ) as invoke:
+        await invoke.verify_bound(principal)
+        task = await invoke("task_request", arguments)
+        if task.get("approval_required") and on_approval is not None:
+            on_approval(task.get("local_approval_url") or "")
+        while not task.get("error") and task.get("state") not in TERMINAL_STATES:
+            if clock() >= deadline:
+                raise KirosError("send.unconfirmed", task=task_id)
+            await sleep(POLL_INTERVAL)
+            task = await invoke("task_get", {"task_id": task_id})
     return {**task, "id": task.get("id") or task_id}
 
 

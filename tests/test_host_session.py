@@ -363,7 +363,7 @@ def test_cli_lists_and_adopts_gateway_native_uuid_spellings(capsys, monkeypatch)
     assert host.workspace_path().read_bytes() == before
 
 
-@pytest.mark.parametrize("winner", [True, False])
+@pytest.mark.parametrize("winner", ["running", "starting", None])
 def test_gateway_start_conflict_rechecks_the_registry(capsys, monkeypatch, winner):
     assert host_commands.run(["team", "create", "Alpha"]) == 0
     team = capsys.readouterr().out.strip()
@@ -378,7 +378,7 @@ def test_gateway_start_conflict_rechecks_the_registry(capsys, monkeypatch, winne
                     "owner": "swift",
                     "team_id": team.lower(),
                     "member_id": member.lower(),
-                    "state": "starting",
+                    "state": winner,
                 }
             )
         raise BridgeError("session_already_running", "Synthetic gateway conflict")
@@ -389,13 +389,13 @@ def test_gateway_start_conflict_rechecks_the_registry(capsys, monkeypatch, winne
     )
     result = host_commands.run(["session", "start", team, member])
     output = capsys.readouterr()
-    if winner:
+    if winner == "running":
         assert result == 0
         assert json_loads(output.out) == host_session.read_registry()[0]
-        assert json_loads(output.out)["state"] == "starting"
+        assert json_loads(output.out)["state"] == "running"
     else:
         assert result == 2 and "konnte nicht bestätigt" in output.err
-        assert host_session.read_registry() == []
+        assert [r["state"] for r in host_session.read_registry()] == ([winner] if winner else [])
 
 
 def test_explicit_command_checks_for_winner_again_under_lock(capsys, monkeypatch):

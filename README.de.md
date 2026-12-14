@@ -1,6 +1,6 @@
 <!-- readme-header-v1: Kopf nach ThreadDesk docs/contracts/readme-header-v1.md. Nicht von Hand umgestalten; scripts/readme_header.py apply/check verwenden. -->
 
-[English](README.md) · **Deutsch**
+<p align="center"><a href="README.md">English</a> &nbsp;|&nbsp; <strong>Deutsch</strong></p>
 
 <p align="center">
   <img src="assets/readme/normalized/KirOS-large.svg" alt="KirOS" width="256" height="256">
@@ -9,15 +9,15 @@
 <p align="center">
   <a href="https://github.com/landjunge/KiraBridge/blob/main/README.de.md" title="KiraBridge"><img src="assets/readme/normalized/KiraBridge-small.svg" alt="KiraBridge" width="48" height="48"></a>
   &nbsp;
-  <a href="https://github.com/landjunge/ThreadDesk#readme" title="ThreadDesk"><img src="assets/readme/normalized/ThreadDesk-small.svg" alt="ThreadDesk" width="48" height="48"></a>
+  <a href="https://github.com/landjunge/ThreadDesk/blob/main/README.de.md" title="ThreadDesk"><img src="assets/readme/normalized/ThreadDesk-small.svg" alt="ThreadDesk" width="48" height="48"></a>
   &nbsp;
-  <a href="https://github.com/landjunge/4AllPass#readme" title="4AllPass"><img src="assets/readme/normalized/4AllPass-small.svg" alt="4AllPass" width="48" height="48"></a>
+  <a href="https://github.com/landjunge/4AllPass/blob/main/README.de.md" title="4AllPass"><img src="assets/readme/normalized/4AllPass-small.svg" alt="4AllPass" width="48" height="48"></a>
   &nbsp;
   <a href="https://github.com/landjunge/TollGate/blob/main/README.de.md" title="TollGate"><img src="assets/readme/normalized/TollGate-small.svg" alt="TollGate" width="48" height="48"></a>
   &nbsp;
-  <a href="https://github.com/landjunge/AgentAuthority#readme" title="Agent Authority"><img src="assets/readme/normalized/Agent-Authority-small.svg" alt="Agent Authority" width="48" height="48"></a>
+  <a href="https://github.com/landjunge/AgentAuthority/blob/master/README.de.md" title="Agent Authority"><img src="assets/readme/normalized/Agent-Authority-small.svg" alt="Agent Authority" width="48" height="48"></a>
   &nbsp;
-  <a href="https://github.com/landjunge/BlockDesign#readme" title="BlockDesign"><img src="assets/readme/normalized/BlockDesign-small.svg" alt="BlockDesign" width="48" height="48"></a>
+  <a href="https://github.com/landjunge/BlockDesign/blob/main/README.de.md" title="BlockDesign"><img src="assets/readme/normalized/BlockDesign-small.svg" alt="BlockDesign" width="48" height="48"></a>
 </p>
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/design/wordmarks/KirOS-dark.svg"><img src="assets/design/wordmarks/KirOS-light.svg" alt="KirOS" width="160"></picture></p>
@@ -28,8 +28,16 @@
 </p>
 <!-- AUTO-DOWNLOADS:END -->
 
+### So startest du
+
+**Für die Teamansicht auf einem Intel-Mac reicht KiraBridge.**
+
+1. Hast du KiraBridge mit KirOS schon eingerichtet? Öffne **KirOS** in deinen Programmen.
+2. Fehlt KirOS, folge der [Anleitung für das gemeinsame Paket](https://github.com/landjunge/KiraBridge/blob/main/docs/INSTALL-DE.md).
+3. Öffne die Teamansicht und wähle dein Team. Für die Ansicht brauchst du den Quellcode oben nicht herunterzuladen.
+
 <!-- family-discovery-v1 -->
-## Einstieg
+### Einstieg
 
 **Stell ein Team aus verschiedenen KI-CLIs zusammen und wähle, wer einen gemeinsamen Auftrag koordiniert.**
 
@@ -58,6 +66,13 @@ KirOS hostet sichtbare CLI-Sitzungen in der KiraBridge Family. Du kannst Sitzung
 | Setzt KiraBridge voraus | Der OpenRouter-Chat verwendet den lokalen KiraBridge-Dienst. Dieser stellt Schlüssel, Modellliste, Dateiwerkzeuge und Freigaben bereit und fragt vor dem Start TollGate ab. |
 | Mit einem früheren Entwicklungspaket geprüft | Der gebündelte KirOS-Stand `3078399` lief auf macOS Intel. Die aktuelle Bündelung folgt dem in KiraBridge hinterlegten KirOS-Quellstand. |
 
+Das macOS-Paket von KiraBridge enthält eine eigene `KirOS.app`. Der Magnet in der Titelleiste richtet teilnehmende Family-Fenster aneinander aus. Für den Wechsel zu KirOS über das Family-Dock der Tauri-Konsole muss KirOS als Ziel registriert sein. [Desktop-Arbeitsfläche](docs/UI-SCHEMA.md#desktop-workspace)
+
+**Übergabe prüfen.** In diesem Quellstand verfolgst du mit `kiros team overview TEAM --work-id WORK_ID` einen einzelnen Auftrag. Bei unklarem Status prüfe vor einem erneuten Senden den Beleg der vorgesehenen Sitzung. Die installierte Desktop-App nutzt die mit KiraBridge ausgelieferte KirOS-Version.
+
+<details>
+<summary>Hinweise zu Downloads und Einrichtung</summary>
+
 ## Downloads
 
 Nutze das Quellcode-ZIP oben. Ein eigener öffentlicher KirOS-Installer steht noch aus. [KiraBridge-Paketierung im Quellcode](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
@@ -65,6 +80,10 @@ Nutze das Quellcode-ZIP oben. Ein eigener öffentlicher KirOS-Installer steht no
 ## Installation
 
 Installiere Python ab 3.11 und uv. Öffne den entpackten Quellcode-Ordner und installiere die Abhängigkeiten aus der Lockdatei. Chat, Team-Befehle und MCP-Werkzeuge brauchen eine angemeldete Verbindung zum lokalen KiraBridge-Dienst.
+
+Im Paket nutzt KirOS die Python-Umgebung des Hosts und dessen KiraBridge-Adapter. KirOS installiert selbst keine zweite Bridge. Für den Start aus dem Quellcode lass die Standardgruppe `dev` aktiviert. Sie enthält [KiraBridge 0.8.0rc88 (fb6b3a52)](https://github.com/landjunge/KiraBridge/commit/fb6b3a52a7b9831444ab5aacf4b28d0f72ade2be).
+
+Für einen neuen Durchlauf mit `kiros team codex-once` muss KiraBridge einen neuen Auftrag einmalig bestätigen. Den geprüften Hosts (`fb6b3a52` und `97e65059`) fehlt diese Funktion. KirOS lässt die Nachricht unquittiert und startet Codex nicht. Eine bereits geprüfte und gespeicherte Antwort für dieselbe Sitzung und Nachricht kann KirOS weiterhin ohne neuen Durchlauf verwenden.
 
 ```sh
 uv sync --locked
@@ -75,6 +94,13 @@ uv run kiros --tools "Lege eine README für diesen Ordner an"
 uv run kiros team send TEAM codex "Status: erledigt" --kind result
 uv run kiros team send TEAM kiros --kind question --to-session 'kiros#2' -- "Status?"
 uv run kiros team inbox [TEAM]
+uv run kiros team overview TEAM [--work-id WORK_ID] [--json]
+uv run kiros team assign TEAM claude "Title" "Text"
+uv run kiros team claim TEAM WORK --principal claude
+uv run kiros team progress TEAM WORK "Status" [--blocked]
+uv run kiros team complete TEAM WORK "Result" [--failed]
+uv run kiros team coordinator status TEAM [--json]
+uv run kiros team coordinator handoff TEAM claude claude-2
 uv run kiros mcp tools
 uv run kiros host team create "Mein Team"
 uv run kiros host member roles
@@ -82,19 +108,52 @@ uv run kiros host member add TEAM --cli codex --role coordinator
 uv run kiros host layout mode TEAM grid
 uv run kiros host session start TEAM codex
 uv run kiros host session list
+uv run kiros host overview [TEAM] [--json]
 ```
 
 Jeder Zug wird ein Auftrag `agent.execute` an den OpenRouter-Agenten von KiraBridge (Art `openrouter_api`, bevorzugt `openrouter`). Das Modell wählst du mit `--model`, `model = "..."` in der Konfiguration oder `/model ID` aus der Liste, die KiraBridge meldet; ohne Wahl gilt das dort eingestellte Modell. `--tools`, `tools = true` oder `/tools on` schaltet die Dateiwerkzeuge ein, die KiraBridge für diesen Agenten freigegeben hat (Lesen, Auflisten und, wenn erlaubt, Schreiben). Dafür braucht es ein Modell mit Werkzeugen. Die Werkzeuge wirken nur im aktuellen Arbeitsordner; im Home-Ordner und in `/` verweigert KirOS sie. Befehle führt KirOS nicht aus. `--workdir ORDNER` startet die Sitzung in diesem Ordner; mit `--session-file DATEI` (von KiraBridge übergeben) spricht KirOS als eigene Sitzung, etwa `kiros#2`. KirOS wartet, bis der Auftrag endet, und zeigt die Antwort und eine Fußzeile mit Modell, Tokens, Werkzeugaufrufen, gemeldeten Kosten und der Entscheidung von TollGate. Braucht ein Auftrag eine Freigabe, zeigt KirOS den lokalen Freigabe-Link. Strg-C beendet das Warten; ein schon angenommener Auftrag läuft in KiraBridge weiter und wird nie doppelt gesendet. Andere Agenten erreicht KirOS nur über den Teamkanal, nie über deren Fenster.
 
 KirOS nimmt auch Aufträge in seiner sichtbaren Sitzung an. Stellt KiraBridge einen Auftrag an den Agenten `kiros` zu, erscheint der Text am Prompt `kiros>`, und KirOS bearbeitet ihn wie eine getippte Zeile. Nach Return zeigt KirOS eine Arbeitszeile; KiraBridge liest sie als Nachweis, dass die Zeile angekommen ist. Danach bestätigt KirOS den passenden Auftrag und schickt die Antwort an den Absender zurück: als Antwortnachricht, bei einer Teamnachricht als Antwort im Team. KiraBridge tippt nur in einen leeren Prompt, nie in eine laufende KirOS-Sitzung. Zugestellte Aufträge sind eine einfache Zeile mit höchstens 2000 Zeichen und ohne führenden Schrägstrich.
 
-Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/help` und `/quit`. Sie hält die letzten acht Züge im Arbeitsspeicher und sendet sie mit jedem Prompt. KiraBridge führt Dateioperationen über die freigegebenen Werkzeuge aus.
+Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/overview TEAM`, `/help` und `/quit`. Sie hält die letzten acht Züge im Arbeitsspeicher und sendet sie mit jedem Prompt. KiraBridge führt Dateioperationen über die freigegebenen Werkzeuge aus.
 
-`kiros team send/inbox`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `kiros`, sobald KiraBridge diese Identität kennt, sonst `local`; `--bridge-config`).
+`kiros team overview TEAM` oder `/overview TEAM` zeigt den Sitzungsstatus und bis zu 50 Aufgaben pro Team. KirOS ruft die kompakte Liste einmal ab. Aktive Aufgaben kommen zuerst, innerhalb jeder Gruppe die neuesten zuerst. Ein Hinweis und `truncated: true` in der JSON-Ausgabe kennzeichnen einen Ausschnitt. Bei älteren Hosts endet die Abfrage mit einem Aktualisierungshinweis und Exitcode 2. KirOS lädt weder weitere Seiten noch die Vollhistorie.
+
+Je Aufgabe zeigt KirOS gemeldete Blocker, Abhängigkeiten, Belegreferenzen sowie belegten Tokenverbrauch und Budgetwerte in Token oder USD. Übergeordnete Aufgaben zeigen die Delegation. Fehlende Angaben bleiben unbekannt, auch bei den Teamsummen. Lange Texte werden für das Terminal gekürzt. `--json` liefert die gleiche Auswahl mit vollständigen Referenzen und `null` für unbekannte Werte. Ohne teamweiten Sitzungszugriff sieht man nur die eigene Sitzung. Die Abfrage liest kein Postfach und quittiert keine Nachrichten.
+
+Mit `kiros team overview TEAM --work-id WORK_ID` oder `/overview TEAM --work-id WORK_ID` lässt sich ein einzelner Auftrag auch außerhalb der ersten 50 prüfen. Die vollständige ID besteht aus `tw-` und 32 kleinen Hexadezimalzeichen. KirOS ruft `team_work_get` einmal für dieses Team auf und prüft beide zurückgegebenen IDs. Text und `--json` lassen Titel, Inhalte, Ergebnisse, Verläufe und Zugangsdaten aus. Die Abfrage nutzt bestehende Rechte und löst keine Arbeit aus.
+
+Zielfenster und annehmende Sitzung erscheinen getrennt. Eine Quittung belegt die Annahme nur bei passendem Konto, passender Sitzung, Generation und Annahmezeit. Bei fehlenden oder widersprüchlichen Belegen bleibt die Zuordnung unbekannt. Eine abweichende Generation kennzeichnet den Beleg als veraltet. Eine Abschlussmeldung des Workers ist historisch. Eine passende Core-Beobachtung belegt Ausführung ohne Fensterzuordnung.
+
+Bei gezielten Aufträgen im Zustand `accepted_manual` zeigt KirOS **Fortschritt gemeldet** oder **Blocker gemeldet**, wenn der Host einen aktuellen Beleg (`progress_evidence`) mit positiver ganzzahliger Sequenznummer liefert und Konto, Sitzung und Generation zur Annahme passen. Ohne passenden Beleg bleibt die Aktivität unbekannt, auch bei älteren Hosts. Die Annahme bleibt sichtbar. Die Anzeige enthält keine Zusammenfassung und keinen Verlauf. Eine Meldung belegt keine Live-Aktivität.
+
+`kiros team send/inbox/overview`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `kiros`, sobald KiraBridge diese Identität kennt, sonst `local`; `--bridge-config`).
+
+In diesem Quellstand adressiert `kiros team assign TEAM codex "Prüfung" "Änderungen prüfen" --assignee-session 'codex#2'` einen manuellen Auftrag an eine aktive lokale KiraBridge-Sitzung. Dafür muss die Bridge `assignee_session` unterstützen. Absenderkonto und Teamrollen bleiben unverändert. `assignee_session` bezeichnet das Ziel. Erst ein erfolgreicher `claim` belegt die Annahme in `evidence.worker_session`. Bei Ablehnung oder Zeitüberschreitung wiederholt KirOS den Auftrag nicht ohne Ziel. Ohne die Option bleibt die bisherige Zuweisung erhalten.
+
+Mit `kiros team claim TEAM WORK --session-file DATEI` wählst du die Absendersitzung für einen Befehl. Die Option kann auch vor `team` oder `mcp` stehen. Eine explizite Datei hat für diesen Befehl Vorrang vor der geerbten `KIRABRIDGE_SESSION_FILE`. Vor dem Schreiben prüft KirOS die Absenderkennung aus der Verbindungskonfiguration mit `session_whoami` auf derselben Verbindung. Das gilt auch vor der Koordinatorübergabe. Bei einem anderen Fenster desselben Kontos oder fehlender Sitzungsbestätigung bricht KirOS ohne Schreibversuch und ohne Wiederholung ab. Nur ein ungebundener Client akzeptiert `session: null`. Die Absendersitzung und das Auftragsziel (`--assignee-session`) sind unabhängig.
+
+**Bridge-Kompatibilität dieses Quellstands.** Bei `assign`, `claim`, `progress`, `complete` und der Koordinatorübergabe `handoff` verlangt KirOS in der bestehenden Antwort auf `session_whoami` den booleschen Wert `team_expected_sender_v1: true`. Eine zusätzliche Abfrage entfällt. Neben `request` sendet es `expected_sender` mit dem geprüften `principal` und der geprüften `session` (bei ungebundenen Clients ausdrücklich `null`). KiraBridge prüft beides beim Schreiben erneut. So erkennt sie auch einen erst nach der Vorprüfung ausgetauschten oder verlorenen Sitzungsheader. Ältere Versionen wie `245a7094` können unbekannte Argumente ignorieren. Fehlt das Merkmal oder hat es einen anderen Wert, bricht KirOS vor dem Schreiben ab. Das gilt auch für direkte Aufrufe dieser Werkzeuge mit `mcp call`. KirOS wiederholt den Auftrag nie ohne diese Prüfung.
+
+`kiros team assign|claim|progress|complete` und `kiros team coordinator status|handoff` nutzen die vorhandenen KiraBridge-Werkzeuge `team_work_create`, `team_work_claim`, `team_work_progress`, `team_work_complete`, `team_coordinator_status` und `team_coordinator_handoff` unter macOS und Linux, ohne neues Protokoll. Vor jedem Schreibaufruf fragt KirOS auf derselben Verbindung `session_whoami` bei KiraBridge ab. Kennt KiraBridge den Zugang unter einem anderen Principal als dem angeforderten (`--principal`) oder ist die Antwort leer, verweigert oder fehlerhaft (auch ein fehlendes Feld `session`; ein ausdrückliches `null` bleibt für einen Zugang ohne Sitzung erlaubt), meldet KirOS das falsche Konto und sendet nichts. Danach wird jeder Schreibaufruf einmal mit einem Idempotenzschlüssel gesendet und von KirOS nie wiederholt. Bei unklarem Ausgang sagt KirOS das und nennt den Schlüssel. Nur mit `--key SCHLÜSSEL` lässt sich genau diese Anfrage bewusst wiederholen; KiraBridge antwortet dann aus der eigenen Aufzeichnung. `handoff` liest zuerst den Status und bietet nur eine dort gelistete Sitzung an, mit der in diesem Moment gelesenen Generation und Revision. Die Sitzungskennung stammt aus `coordinator status`; sie darf nur Buchstaben, Ziffern und `. _ : -` enthalten, muss mit Buchstabe oder Ziffer beginnen und kein `#` enthalten, die lokale Identität `claude#2` wird also nicht angenommen. `--failed` und `--blocked` stehen hinter dem Text.
+
+Teameigentümer und aktuelle Koordinatoren sehen mit `kiros team coordinator status TEAM` bis zu 20 historische Codex-Beobachtungen, die neuesten zuerst. Jede Zeile trennt CLI-, Anbieter- und Thread-ID und zeigt Mitglied, Quelle, Generation, Beobachtungszeit (`at` in Unix-Sekunden) und Auftrags-ID. `?` kennzeichnet fehlende oder ungültige Werte. Die CLI unterscheidet eine fehlende Auskunft von einer leeren Liste und weist auf ausgelassene Zeilen hin. `--json` liefert mit `…` gekürzte IDs in voller Länge. Der Live-Status bleibt unbekannt. Nur Einträge mit `candidate` kommen für eine Übergabe infrage.
 
 `kiros host` ist der portable, headless nutzbare Kern des Sitzungshosts und teilt das gespeicherte Arbeitsflächen-Dokument mit der Family-Oberfläche. `team` und `member` verwalten gespeicherte Teams und Startprofile (CLI, Modell, Rolle), `layout` die Anordnung (Einzelansicht, Raster, horizontale/vertikale Splits, frei, Größen, Maximieren). `session start` startet eine eigene CLI-Sitzung in einer eigenen PTY mit fester Kennung `<cli>#<n>`; ohne `--command` wird der Start über KiraBridge vorbereitet, mit `--command` hostet KirOS einen expliziten Befehl. `session read/write/resize/detach/attach/stop` steuert die Sitzung über einen lokalen Socket. Layout-, Team-, Maximieren- und Auskoppelwechsel starten den Prozess nie neu; dieselbe PID und Generation laufen weiter. Externe Mac-Terminals bleiben KiraBridge.
 
+`kiros host overview [TEAM] [--json]` zeigt unter macOS und Linux je gespeichertem Profil genau einen Zustand, nur lesend und ohne KiraBridge: `free`, `starting`, `running` oder `unknown`. `running` verlangt einen Eintrag für genau dieses Team und Profil mit gültiger, lebender PID, dazu passender Generation und einem Prozessalter, das innerhalb von 5 Sekunden zum Eintrag passt, zu alt wie zu jung. Alles, was sich nicht belegen lässt (fehlende, unzulässige oder unpassende PID oder Generation, wiederverwendete PID, nicht endliche oder zukünftige Startzeit oder Prozessalter, andere CLI, unbekannter Besitzer, fehlerhafte Kennung, eine Bridge-Sitzung, die von der Kennung abweicht, eine doppelt beanspruchte Identität, mehrere Einträge, ein Eintrag ohne brauchbares Team oder Profil, eine defekte Zeile, ein fremder Halter mit beendetem Prozess, ein unlesbares Register), ist `unknown` und nie `free`. Einträge ohne passendes Profil erscheinen als `unattributed`.
+
+**Wo wurde die Sitzung gestartet?** `kiros host overview --json` trennt die aktuelle Konfiguration von der Herkunft unter `profiles[].session.binding`. Dort stehen die lokalen Team-, Mitglieds- und Pane-IDs, das Bridge-Team, der ThreadDesk-Thread und die Prozessgeneration. Bei mehreren Panes desselben Mitglieds kannst du mit `kiros host session start TEAM MEMBER --pane PANE_ID` die Pane festlegen. Ohne eindeutige Wahl bleibt sie offen. Verwende bei gleichen Namen oder CLIs die jeweiligen IDs.
+
+Nach einer neuen Verknüpfung zeigt `changed` die abweichenden Felder. KirOS übernimmt die alte Sitzung dann nicht erneut. `legacy` und `incomplete` kennzeichnen fehlende Startdaten. Bei nativen Starts stammt der Kontext aus dem gespeicherten Workspace zur Reservierung und bleibt unbestätigt. Auch `matching` belegt nur, dass die gespeicherten Angaben übereinstimmen. Ob die PTY gerade mit diesem Thread verbunden ist, bleibt unbekannt (`live_state=unknown`).
+
+Die Startvorbereitung verwendet die KiraBridge-Konfiguration des Hosts auch ohne aktiven KirOS-Startversuch. Nur während eines von KirOS verwalteten Starts verfolgt KirOS die Ausgabe der Sitzungskennung für eine mögliche Freigabe nach einem Fehler.
+
+**Sitzungsstart nach einem Timeout.** Mit `kiros host session list --json` lässt sich der Zustand prüfen. `starting` reserviert das Mitglied. Sobald der Supervisor den Start übernimmt, steht dort `launching`. Bei einem Abbruch vor dieser Übernahme sperrt KirOS den alten Startversuch und gibt eine ausgestellte KiraBridge-Kennung erst nach bestätigtem Sitzungsende frei. Bei `unconfirmed` oder einem ungeklärten `launching` bleibt ein weiterer Start gesperrt (Exitcode 2). Prüfe den Zustand beim jeweiligen Besitzer, bevor du eine Registrierung aufhebst. Eine fehlende PID oder ein abgelaufener Timer allein belegt kein Prozessende. Ältere native Einträge ohne PID bleiben reserviert, bis der Besitzer den Lauf bestätigt oder die Sitzung freigibt.
+
 `kiros host member roles` zeigt die auswählbaren Teamprofile aus KiraBridge. Mit `--bridge-config DATEI` erscheinen auch produktspezifische Referenzen aus der Betreiberkonfiguration. Ältere Adapter bieten weiterhin die IDs `coordinator` und `worker` an und melden, dass die Profildetails fehlen.
+
+</details>
 
 ## Dokumentation
 
