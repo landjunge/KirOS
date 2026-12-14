@@ -28,6 +28,19 @@
 </p>
 <!-- AUTO-DOWNLOADS:END -->
 
+<!-- family-discovery-v1 -->
+## Start here
+
+**Run several AI CLIs side by side and choose one to coordinate a shared task.**
+
+We built KirOS because several open terminals are hard to keep apart. With Codex in one and Claude in another, a window title alone doesn't tell you which session has accepted which task. KirOS manages the sessions it hosts, identifies them separately and lets you see them in one workspace.
+
+If you know Orca, the side-by-side terminal view is familiar. The workflow we're building around it is provider-independent: choose a coordinator CLI and let it divide one task among other CLIs, even from different providers. [ThreadDesk](https://github.com/landjunge/ThreadDesk) keeps the shared work context, and [KiraBridge](https://github.com/landjunge/KiraBridge) gives you a voice and text entry point. The CLI and workspace are available from source; reliable handoffs across all supported CLIs are still being tested.
+
+[KiraBridge Family overview](https://github.com/landjunge/KiraBridge#the-kirabridge-family)
+
+**Contribute:** [See open tasks and report issues](https://github.com/landjunge/KirOS/issues).
+
 ## Benefits
 
 KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in teams and arrange them in tabs, grids, splits or separate windows. The bundled `kiros` command also provides OpenRouter chat, Team messages and access to KiraBridge MCP tools.

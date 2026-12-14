@@ -28,6 +28,19 @@
 </p>
 <!-- AUTO-DOWNLOADS:END -->
 
+<!-- family-discovery-v1 -->
+## Einstieg
+
+**Stell ein Team aus verschiedenen KI-CLIs zusammen und wähle, wer einen gemeinsamen Auftrag koordiniert.**
+
+Wir haben KirOS gebaut, weil mehrere offene Terminals schwer auseinanderzuhalten sind. Wenn in einem Codex und im anderen Claude läuft, sagt dir der Fenstertitel nicht, welche Sitzung welchen Auftrag angenommen hat. KirOS verwaltet die Sitzungen, die es selbst startet, hält sie auseinander und zeigt sie in einem Arbeitsbereich nebeneinander.
+
+Wer Orca kennt, kennt die Ansicht mit mehreren Terminals. Bei dem Ablauf, den wir darauf aufbauen, wählst du eine CLI als Koordinator. Sie kann einen Auftrag auf andere CLIs verteilen, auch wenn sie von anderen Anbietern kommen. [ThreadDesk](https://github.com/landjunge/ThreadDesk) hält den gemeinsamen Arbeitsstand fest. Über [KiraBridge](https://github.com/landjunge/KiraBridge) kannst du den Auftrag sprechen oder schreiben. CLI und Arbeitsbereich sind im Quellcode verfügbar; die zuverlässige Übergabe zwischen den verschiedenen CLIs wird weiter getestet.
+
+[KiraBridge Family: Übersicht](https://github.com/landjunge/KiraBridge#the-kirabridge-family)
+
+**Mitmachen:** [Offene Aufgaben und Fehler ansehen](https://github.com/landjunge/KirOS/issues).
+
 ## Nutzen
 
 KirOS hostet sichtbare CLI-Sitzungen in der KiraBridge Family. Du kannst Sitzungen zu Teams zusammenfassen und als Tabs, Raster, Splits oder eigene Fenster anordnen. Der gebündelte Befehl `kiros` bietet außerdem OpenRouter-Chat, Teamnachrichten und Zugriff auf KiraBridges MCP-Werkzeuge.
