@@ -34,20 +34,15 @@ class Pool:
         if Pool.connect_error is not None:
             raise Pool.connect_error
 
-    async def list_tools(self, peer_id):
-        assert peer_id == "daemon"
-        schema = {
-            "properties": {"expected_sender": {"$ref": "#/$defs/ExpectedSender"}},
-            "$defs": {"ExpectedSender": {"type": "object", "required": ["principal", "session"]}},
-        }
-        return [SimpleNamespace(name=name, inputSchema=schema) for name in coordinator.SENDER_TOOLS]
-
     async def call(self, peer_id, tool, arguments):
         Pool.order.append(tool)
         if tool == "session_whoami":
             if tool in Pool.failures:
                 raise Pool.failures[tool]
-            reply = Pool.replies.get(tool, {"principal": Pool.principal, "session": None})
+            reply = Pool.replies.get(
+                tool,
+                {"principal": Pool.principal, "session": None, "team_expected_sender_v1": True},
+            )
             return SimpleNamespace(structuredContent=reply)
         Pool.calls.append((tool, arguments))
         if tool in Pool.failures:
@@ -97,7 +92,11 @@ TARGETED = ("assign", "core", "codex", "Review", "Check", "--assignee-session", 
 
 
 def test_target_is_separate_from_sender_and_receipt(pool, capsys):
-    Pool.replies["session_whoami"] = {"principal": "lead", "session": "codex#1"}
+    Pool.replies["session_whoami"] = {
+        "principal": "lead",
+        "session": "codex#1",
+        "team_expected_sender_v1": True,
+    }
     queued = {"state": "queued_manual", "assignee_session": "codex#2", "claimed": None}
     Pool.replies["team_work_create"] = queued
     assert run(*TARGETED, "--principal", "lead", "--parent", "tw-0") == 0
@@ -653,7 +652,11 @@ def test_a_whoami_transport_failure_sends_nothing_and_is_not_unconfirmed(pool, c
 
 
 def test_a_valid_local_session_passes_and_the_write_follows(pool):
-    Pool.replies["session_whoami"] = {"principal": "claude", "session": "claude#2"}
+    Pool.replies["session_whoami"] = {
+        "principal": "claude",
+        "session": "claude#2",
+        "team_expected_sender_v1": True,
+    }
     assert run("claim", "core", "tw-1", "--principal", "claude") == 0
     assert [tool for tool, _ in Pool.calls] == ["team_work_claim"]
 
@@ -695,7 +698,11 @@ def test_every_write_rejects_a_missing_session_field(pool, argv):
 
 
 def test_an_explicit_null_session_keeps_the_legacy_path(pool):
-    Pool.replies["session_whoami"] = {"principal": "claude", "session": None}
+    Pool.replies["session_whoami"] = {
+        "principal": "claude",
+        "session": None,
+        "team_expected_sender_v1": True,
+    }
     assert run("claim", "core", "tw-1", "--principal", "claude") == 0
     assert [tool for tool, _ in Pool.calls] == ["team_work_claim"]
     assert Pool.order == ["session_whoami", "team_work_claim"]
@@ -765,7 +772,11 @@ def test_configured_file_never_degrades_to_unbound(pool, monkeypatch, capsys, he
 def test_handoff_uses_original_peer_identity_once(pool, monkeypatch):
     peer = SimpleNamespace(principal="local", session="kiros#1:private-key")
     monkeypatch.setattr(coordinator, "local_peer", lambda *_: peer)
-    Pool.replies["session_whoami"] = {"principal": "local", "session": "kiros#1"}
+    Pool.replies["session_whoami"] = {
+        "principal": "local",
+        "session": "kiros#1",
+        "team_expected_sender_v1": True,
+    }
     Pool.replies["team_coordinator_status"] = STATUS
     assert run("coordinator", "handoff", "core", "claude", "claude-2") == 0
     assert Pool.order == ["session_whoami", "team_coordinator_status", "team_coordinator_handoff"]
@@ -784,7 +795,12 @@ WRITE_ROUTES = [
 @pytest.mark.parametrize("argv,tool", WRITE_ROUTES)
 @pytest.mark.parametrize("session", [None, "kiros#1"])
 def test_writes_pin_the_verified_sender_beside_request(pool, capsys, argv, tool, session):
-    Pool.replies["session_whoami"] = {"principal": "lead", "session": session, "extra": "private"}
+    Pool.replies["session_whoami"] = {
+        "principal": "lead",
+        "session": session,
+        "extra": "private",
+        "team_expected_sender_v1": True,
+    }
     Pool.replies["team_coordinator_status"] = STATUS
     Pool.replies[tool] = {"error": {"code": "session_unauthorized"}}
     assert run(*argv, "--principal", "lead") == 2
@@ -800,18 +816,19 @@ def test_writes_pin_the_verified_sender_beside_request(pool, capsys, argv, tool,
 
 
 @pytest.mark.parametrize("argv,tool", WRITE_ROUTES)
-@pytest.mark.parametrize("mode", ["legacy", "timeout", "incomplete"])
-def test_no_write_without_sender_contract(pool, monkeypatch, capsys, argv, tool, mode):
-    async def catalog(self, peer_id):
-        if mode == "timeout":
-            raise TimeoutError("private")
-        fields = {"request": {}}
-        if mode == "incomplete":
-            fields["expected_sender"] = {"type": "object", "required": ["principal"]}
-        return [SimpleNamespace(name=tool, inputSchema={"properties": fields})]
-
-    monkeypatch.setattr(Pool, "list_tools", catalog)
+@pytest.mark.parametrize(
+    "marker",
+    [
+        {},
+        *[
+            {"team_expected_sender_v1": value}
+            for value in (False, None, 1, "true", [True], {"v": True})
+        ],
+    ],
+)
+def test_no_write_without_sender_contract(pool, capsys, argv, tool, marker):
+    Pool.replies["session_whoami"] = {"principal": "local", "session": None, **marker}
     assert run(*argv) == 2
     assert Pool.order == ["session_whoami"] and not Pool.calls
     err = capsys.readouterr().err
-    assert "expected_sender" in err and "private" not in err and "--key" not in err
+    assert "expected_sender" in err and "--key" not in err

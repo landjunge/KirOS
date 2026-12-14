@@ -160,7 +160,7 @@ def _who(value: object) -> str:
     return visible(" ".join(str(value).split()))[:80]
 
 
-async def verify_account(invoke, principal: str) -> str | None:
+async def verify_account(invoke, principal: str, *, require_sender_v1: bool = False) -> str | None:
     """Ask KiraBridge who this connection is before any write; nothing is sent otherwise.
 
     ``session_whoami`` is a read. Its principal must be the one requested, and a session
@@ -198,12 +198,15 @@ async def verify_account(invoke, principal: str) -> str | None:
         not isinstance(session, str) or LOCAL_SESSION.fullmatch(session) is None
     ):
         raise KirosError("work.account_unreadable")
+    # Older FastMCP servers may ignore unknown top-level arguments and still write.
+    if require_sender_v1 and who.get("team_expected_sender_v1") is not True:
+        raise KirosError("work.sender_unsupported")
     return session
 
 
 async def write(tool: str, arguments: dict, **options) -> dict:
     async with coordinator.connection(**options) as invoke:
-        sender = await invoke.verified_sender(tool, options.get("principal", "local"))
+        sender = await invoke.verified_sender(options.get("principal", "local"))
         return await _write(invoke, tool, arguments, sender)
 
 
@@ -330,7 +333,7 @@ async def coordinator_handoff(
     _text(work_state, "state", MAX_STATE, required=False)
     async with coordinator.connection(**options) as invoke:
         tool = "team_coordinator_handoff"
-        sender = await invoke.verified_sender(tool, options.get("principal", "local"))
+        sender = await invoke.verified_sender(options.get("principal", "local"))
         status = await invoke("team_coordinator_status", {"team_id": team_id})
         if "error" in status:
             return status

@@ -116,7 +116,7 @@ def test_inbox_prefers_exact_session_addresses(daemon, capsys):
     assert capsys.readouterr().out == "[answer] codex#2 -> kiros#7: one answer\n"
 
 
-def test_mcp_tools_and_call_reach_every_granted_daemon_tool(daemon, capsys, monkeypatch):
+def test_mcp_tools_and_call_reach_every_granted_daemon_tool(daemon, capsys):
     assert commands.run("mcp", ["tools", "--bridge-config", "/tmp/kb.toml"]) == 0
     assert capsys.readouterr().out == "bridge_health\nteam_messages\n"
     assert daemon["config_path"] == "/tmp/kb.toml"
@@ -126,12 +126,7 @@ def test_mcp_tools_and_call_reach_every_granted_daemon_tool(daemon, capsys, monk
     assert commands.run("mcp", argv) == 2
     assert FakePool.calls == [("session_whoami", {})]
 
-    async def catalog(self, peer_id):
-        field = {"type": "object", "required": ["principal", "session"]}
-        schema = {"properties": {"expected_sender": field}}
-        return [SimpleNamespace(name="team_work_create", inputSchema=schema)]
-
-    monkeypatch.setattr(FakePool, "list_tools", catalog)
+    FakePool.by_tool["session_whoami"]["team_expected_sender_v1"] = True
     assert commands.run("mcp", argv) == 0
     sender = {"principal": "local", "session": None}
     assert FakePool.calls[-1] == ("team_work_create", {**work, "expected_sender": sender})
@@ -765,3 +760,11 @@ async def test_bound_connection_refuses_another_window_before_dispatch(
             await coordinator.call(tool, {}, principal="kiros")
     assert error.value.key in {"work.sender_mismatch", "codex.session_invalid"}
     assert FakePool.calls == [("session_whoami", {})]
+
+
+async def test_other_bound_tools_do_not_require_team_sender_support(daemon, monkeypatch):
+    peer = SimpleNamespace(session="kiros#1:private-key")
+    monkeypatch.setattr(coordinator, "local_peer", lambda *_: peer)
+    FakePool.by_tool["session_whoami"] = {"principal": "local", "session": "kiros#1"}
+    assert await coordinator.call("message_ack", {"message_id": "test"}) == {"ok": True}
+    assert FakePool.calls == [("session_whoami", {}), ("message_ack", {"message_id": "test"})]
