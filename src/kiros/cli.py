@@ -352,12 +352,14 @@ def _session_name(path: str) -> str | None:
 
 
 def _run(parsed: argparse.Namespace, config: Config) -> int:
-    if parsed.session_file is not None:
-        if _session_name(parsed.session_file) is None:
-            print(t("err.session_file"), file=sys.stderr)
-            return 2
-        # KiraBridge's local client sends this session with every call (X-KiraBridge-Session).
-        os.environ[SESSION_ENVIRONMENT] = str(Path(parsed.session_file).absolute())
+    if parsed.session_file is not None and _session_name(parsed.session_file) is None:
+        print(t("err.session_file"), file=sys.stderr)
+        return 2
+    with commands.session_file_override(parsed.session_file):
+        return _run_session(parsed, config)
+
+
+def _run_session(parsed: argparse.Namespace, config: Config) -> int:
     if parsed.workdir is not None:
         folder = Path(parsed.workdir).expanduser()
         if not folder.is_dir():

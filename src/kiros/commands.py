@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 from kiros import coordinator
@@ -106,35 +107,44 @@ def _parser(name: str) -> argparse.ArgumentParser:
     return parser
 
 
+@contextmanager
+def session_file_override(path: str | None):
+    """Keep the CLI's explicit sender for this invocation, including the entire REPL."""
+    if path is None:
+        yield
+        return
+    if not path:
+        raise KirosError("err.session_file")
+    key = coordinator.SESSION_ENVIRONMENT
+    previous = os.environ.get(key)
+    os.environ[key] = str(Path(path).absolute())
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = previous
+
+
 def run(name: str, argv: list[str], *, session_file: str | None = None) -> int:
     if name == "host":
         from kiros import host_commands
 
         return host_commands.run(argv)
     args = _parser(name).parse_args(argv)
-    # local_peer resolves the credential once. Scope an explicit override to this CLI call.
     path = args.session_file if session_file is None else session_file
-    previous = os.environ.get(coordinator.SESSION_ENVIRONMENT) if path is not None else None
     try:
         if session_file is not None and args.session_file is not None:
             raise KirosError("err.session_file")
-        if path is not None:
-            if not path:
-                raise KirosError("err.session_file")
-            os.environ[coordinator.SESSION_ENVIRONMENT] = str(Path(path).absolute())
-        return asyncio.run(_coordinate(name, args))
+        with session_file_override(path):
+            return asyncio.run(_coordinate(name, args))
     except KirosError as exc:
         print(str(exc), file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print("\n" + t("send.cancelled"), file=sys.stderr)
         return 130
-    finally:
-        if path is not None:
-            if previous is None:
-                os.environ.pop(coordinator.SESSION_ENVIRONMENT, None)
-            else:
-                os.environ[coordinator.SESSION_ENVIRONMENT] = previous
 
 
 async def _coordinate(name: str, args: argparse.Namespace) -> int:
