@@ -494,7 +494,8 @@ def overview_data():
             ]
         },
         "team_work_list": {
-            "next_cursor": 7,
+            "compact": True,
+            "truncated": False,
             "work": [
                 {
                     "team_id": "core",
@@ -543,7 +544,7 @@ def test_overview_reads_only_team_data_and_keeps_states_separate(daemon, capsys)
     assert FakePool.calls == [
         ("team_get", {"team_id": "core"}),
         ("team_session_get", {"team_id": "core", "member": "*"}),
-        ("team_work_list", {"team_id": "core", "after": 0, "limit": 50}),
+        ("team_work_list", {"team_id": "core", "compact": True, "limit": 50}),
     ]
     text = capsys.readouterr().out
     assert "Coordinator alice" in text and "alice · Session unknown" in text
@@ -551,48 +552,102 @@ def test_overview_reads_only_team_data_and_keeps_states_separate(daemon, capsys)
     assert r"[blocked] tw-1 Check links\u001b[2J" in text
     assert "Blocker missing_input" in text and "Parent tw-0" in text
     assert "Dependencies unknown" in text and "Evidence core_task_observation, task-1" in text
-    assert "Tokens unknown · Budget unknown" in text
+    assert "Usage unknown · Budget unknown" in text
     assert "PRIVATE" not in text and "\x1b" not in text
 
 
-def test_overview_json_paginates_and_retains_only_public_references(daemon, capsys):
+@pytest.mark.parametrize("as_json", [True, False])
+def test_overview_one_compact_page_even_with_more_work(daemon, capsys, as_json):
     overview_data()
-    rows = [
-        {
-            "team_id": "core",
-            "assignee": "bob",
-            "id": f"tw-{i}",
-            "seq": i,
-            "state": "completed",
-            "title": "Done",
-        }
-        for i in range(1, 51)
-    ]
-    last = {
-        "team_id": "core",
-        "assignee": "bob",
-        "id": "tw-60",
-        "seq": 60,
-        "state": "queued",
-        "depends_on": ["tw-1"],
-        "body": "PRIVATE",
-        "evidence": {"result_sha256": "a" * 64, "raw": "PRIVATE"},
-    }
-    FakePool.by_tool["team_work_list"] = [
-        {"work": rows, "next_cursor": 50},
-        {"work": [last], "next_cursor": 60},
-    ]
-    assert commands.run("team", ["overview", "core", "--json"]) == 0
+    page = FakePool.by_tool["team_work_list"]
+    first = page["work"][0]
+    page.update(truncated=True, next_cursor=50, work=[dict(first, id=f"tw-{i}") for i in range(50)])
+    argv = ["overview", "core"] + (["--json"] if as_json else [])
+    assert commands.run("team", argv) == 0
     raw = capsys.readouterr().out
     assert "PRIVATE" not in raw
-    data = json.loads(raw)
-    assert data["tokens"] is None and data["budget"] is None
-    assert data["session_scope"] == "team"
-    assert data["members"]["bob"]["session"]["session_id"] == "s1"
-    work = data["members"]["bob"]["work"]
-    assert len(work) == 51 and work[-1]["depends_on"] == ["tw-1"]
-    assert work[-1]["evidence"] == {"result_sha256": "a" * 64}
-    assert FakePool.calls[-1][1]["after"] == 50
+    assert [args for tool, args in FakePool.calls if tool == "team_work_list"] == [
+        {"team_id": "core", "compact": True, "limit": 50}
+    ]
+    if as_json:
+        data = json.loads(raw)
+        assert data["truncated"] is True
+        assert data["tokens"] is None and data["budget"] is None
+        assert data["session_scope"] == "team"
+        assert data["members"]["bob"]["session"]["session_id"] == "s1"
+        assert len(data["members"]["bob"]["work"]) == 50
+    else:
+        assert "Weitere Aufgaben wurden nicht geladen" in raw
+        assert "Keine Aufgabe im Auszug" in raw and "Keine Aufgaben" not in raw
+
+
+@pytest.mark.parametrize(
+    "legacy",
+    [
+        {"work": [{"body": "PRIVATE"}], "next_cursor": 1},
+        {"error": {"code": "invalid_arguments"}},
+        {
+            "error": {
+                "code": "tool_error",
+                "message": "unexpected keyword argument 'compact' PRIVATE",
+            }
+        },
+    ],
+)
+def test_overview_old_host_never_retries_or_displays_history(daemon, capsys, legacy):
+    overview_data()
+    FakePool.by_tool["team_work_list"] = legacy
+    assert commands.run("team", ["overview", "core", "--json"]) == 2
+    output = capsys.readouterr()
+    assert not output.out and "kompakte Teamübersicht" in output.err
+    assert "PRIVATE" not in output.err
+    assert [tool for tool, _ in FakePool.calls].count("team_work_list") == 1
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_overview_evidenced_figures_and_bounded_display(daemon, capsys, as_json):
+    overview_data()
+    page = FakePool.by_tool["team_work_list"]
+    row = page["work"][0]
+    row.update(
+        usage={
+            "input_tokens": 42,
+            "output_tokens": False,
+            "prompt_tokens": -3,
+            "completion_tokens": 0,
+            "secret": "PRIVATE",
+        },
+        budget={
+            "remaining_usd": 0,
+            "spent_usd": float("nan"),
+            "limit_usd": 20.25,
+            "remaining_tokens": 9,
+            "limit_tokens": 100,
+            "raw": "PRIVATE",
+        },
+        title="a" * 200 + "END",
+        error="x" * 256 + "END",
+        depends_on=["d" * 160] * 20,
+    )
+    argv = ["overview", "core"] + (["--json"] if as_json else [])
+    assert commands.run("team", argv) == 0
+    raw = capsys.readouterr().out
+    assert "PRIVATE" not in raw and "NaN" not in raw
+    if as_json:
+        data = json.loads(raw)
+        assert data["tokens"] is None and data["budget"] is None
+        task = data["members"]["bob"]["work"][0]
+        assert task["usage"] == {"input_tokens": 42, "completion_tokens": 0}
+        assert task["budget"] == {
+            "remaining_usd": 0,
+            "limit_usd": 20.25,
+            "remaining_tokens": 9,
+            "limit_tokens": 100,
+        }
+    else:
+        assert "completion_tokens=0" in raw and "limit_usd=20.25" in raw
+        assert "input_tokens=42" in raw and "remaining_usd=0" in raw
+        assert "output_tokens" not in raw and "END" not in raw and "…" in raw
 
 
 def test_overview_repl_restricted_member_sees_only_own_session(daemon, capsys):
@@ -612,9 +667,10 @@ def test_overview_repl_restricted_member_sees_only_own_session(daemon, capsys):
     "bad",
     [
         {"error": {"code": "forbidden", "message": "PRIVATE"}},
-        {"work": [{"team_id": "foreign", "id": "PRIVATE"}], "next_cursor": 1},
-        {"work": [{"team_id": "core", "id": "PRIVATE"}], "next_cursor": 0},
-        {"work": "PRIVATE"},
+        {"work": [{"team_id": "foreign", "id": "PRIVATE"}], "truncated": False},
+        {"work": [], "truncated": "false"},
+        {"work": [{"team_id": "core", "assignee": "bob", "id": "tw"}] * 51, "truncated": True},
+        {"work": "PRIVATE", "truncated": False},
     ],
 )
 def test_overview_fails_without_partial_or_raw_output(daemon, capsys, bad):
@@ -625,7 +681,7 @@ def test_overview_fails_without_partial_or_raw_output(daemon, capsys, bad):
     assert not out.out and out.err and "PRIVATE" not in out.err
 
 
-def test_overview_compacts_history_without_losing_blocked_or_bound_work(daemon, capsys):
+def test_overview_preserves_compact_host_selection(daemon, capsys):
     overview_data()
     page = FakePool.by_tool["team_work_list"]
     first = page["work"][0]
@@ -659,7 +715,7 @@ def test_overview_compacts_history_without_losing_blocked_or_bound_work(daemon, 
     )
     assert commands.run("team", ["overview", "core"]) == 0
     text = capsys.readouterr().out
-    assert "[completed] tw-1" in text and "tw-2" not in text
+    assert "[completed] tw-1" in text and "tw-2" in text
     assert "[blocked] tw-3" in text and "Blocker session_not_available" in text
     assert "[running] tw-4" in text and "Abhängigkeiten tw-3" in text
     assert "[completed] tw-5" in text and "assignee_report, result_sha256=aaaaaaaaaaaa…" in text
@@ -668,7 +724,7 @@ def test_overview_compacts_history_without_losing_blocked_or_bound_work(daemon, 
 def test_overview_empty_board_and_no_session_are_not_zero_usage(daemon, capsys):
     overview_data()
     FakePool.by_tool["team_session_get"] = {"sessions": []}
-    FakePool.by_tool["team_work_list"] = {"work": [], "next_cursor": 0}
+    FakePool.by_tool["team_work_list"] = {"work": [], "truncated": False}
     assert commands.run("team", ["overview", "core"]) == 0
     text = capsys.readouterr().out
     assert text.count("Keine Aufgaben") == 2 and text.count("Sitzung unbekannt") == 2

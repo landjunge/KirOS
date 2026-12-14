@@ -107,6 +107,11 @@ _CATALOG: dict[str, dict[str, str]] = {
         "team.empty": "Keine Nachrichten.",
         "team.help.overview": "Teamübersicht mit Aufgaben und Sitzungen",
         "overview.invalid": "Ungültige Teamdaten von KiraBridge.",
+        "overview.unsupported": "Dieser KiraBridge-Host unterstützt die kompakte "
+        "Teamübersicht nicht. Bitte aktualisieren. Kein Abruf der Vollhistorie.",
+        "overview.truncated": "Aufgabenauszug. Weitere Aufgaben wurden nicht geladen.",
+        "overview.not_shown": "Keine Aufgabe im Auszug",
+        "overview.usage": "Verbrauch",
         "overview.unknown": "unbekannt",
         "overview.session": "Sitzung",
         "overview.own": "nur eigene Sitzung sichtbar",
@@ -288,6 +293,11 @@ _CATALOG: dict[str, dict[str, str]] = {
         "team.empty": "No messages.",
         "team.help.overview": "Team overview with assignments and sessions",
         "overview.invalid": "Invalid team data from KiraBridge.",
+        "overview.unsupported": "This KiraBridge host does not support the compact "
+        "team overview. Update the host. No full history requested.",
+        "overview.truncated": "Partial assignment list. More assignments were not loaded.",
+        "overview.not_shown": "No assignment in this excerpt",
+        "overview.usage": "Usage",
         "overview.unknown": "unknown",
         "overview.session": "Session",
         "overview.own": "only own session visible",

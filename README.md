@@ -82,7 +82,9 @@ KirOS also takes work in its visible session. When KiraBridge delivers a request
 
 The REPL supports `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/overview TEAM`, `/help`, and `/quit`. It keeps the last eight turns in memory and sends them with each prompt. KiraBridge performs file operations through the granted tools.
 
-Use `kiros team overview TEAM` or `/overview TEAM` to see session status and open, blocked, most recently created or session-linked assignments per member. The overview includes reported errors, dependencies and evidence references. A parent assignment shows delegation and does not by itself imply a wait. Members without team-wide session access see only their own session. Unreported values such as token usage and budget stay unknown. Use `--json` for all assignments, full evidence references and `null` for unknown values. This query never reads the inbox or acknowledges messages.
+Use `kiros team overview TEAM` or `/overview TEAM` to see session status and up to 50 assignments per team. KirOS requests one compact list with active work first and newest first within each group. A notice and `truncated: true` in JSON flag a partial list. Older hosts produce an update message and exit code 2. KirOS never fetches more pages or falls back to full history.
+
+Each assignment shows reported blockers, dependencies, evidence references, token usage and budgets in tokens or USD where available. A parent assignment indicates delegation. Missing figures stay unknown, including team totals. Long text is shortened for terminal display. Use `--json` for the same selection with full references and `null` for unknown values. Members without team-wide session access see only their own session. This query never reads the inbox or acknowledges messages.
 
 `kiros team send/inbox/overview`, `/send`, `/inbox` and `kiros mcp tools/call` use the same authenticated connection to the local KiraBridge service as `kirabridge team` (`--principal`, default `kiros` once KiraBridge knows that identity, else `local`; `--bridge-config`).
 
