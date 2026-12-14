@@ -31,7 +31,11 @@
 <!-- family-discovery-v1 -->
 ## Start here
 
-Run an AI agent session from the standalone `kiros` CLI, or see several sessions side by side in the KiraBridge workspace. Start with the source ZIP and installation guide below. The standalone desktop installer is not available yet.
+**Run several AI CLIs side by side and choose one to coordinate a shared task.**
+
+We built KirOS because several open terminals are hard to keep apart. With Codex in one and Claude in another, a window title alone doesn't tell you which session has accepted which task. KirOS manages the sessions it hosts, identifies them separately and lets you see them in one workspace.
+
+If you know Orca, the side-by-side terminal view is familiar. The workflow we're building around it is provider-independent: choose a coordinator CLI and let it divide one task among other CLIs, even from different providers. [ThreadDesk](https://github.com/landjunge/ThreadDesk) keeps the shared work context, and [KiraBridge](https://github.com/landjunge/KiraBridge) gives you a voice and text entry point. The CLI and workspace are available from source; reliable handoffs across all supported CLIs are still being tested.
 
 [KiraBridge Family overview](https://github.com/landjunge/KiraBridge#the-kirabridge-family)
 
