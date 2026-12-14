@@ -44,8 +44,9 @@ def _parser(name: str) -> argparse.ArgumentParser:
         send.add_argument("--reply-to", default=None)
         send.add_argument("--to-session", metavar="SESSION", help=t("team.help.to_session"))
         _bridge_options(send)
-        overview = actions.add_parser("overview", help=t("team.help.overview"))
+        overview = actions.add_parser("overview", help=t("team.help.overview"), allow_abbrev=False)
         overview.add_argument("team_id")
+        overview.add_argument("--work-id", metavar="WORK_ID", help=t("detail.help"))
         overview.add_argument("--json", action="store_true")
         _bridge_options(overview)
         inbox = actions.add_parser("inbox", help=t("team.help.inbox"))
@@ -180,6 +181,12 @@ async def _coordinate(name: str, args: argparse.Namespace) -> int:
         if not isinstance(arguments, dict):
             raise KirosError("mcp.arguments")
         result = await coordinator.call(args.tool, arguments, **options)
+    elif args.action == "overview" and args.work_id is not None:
+        from kiros import overview_work
+
+        result = await overview_work.read(args.team_id, args.work_id, **options)
+        print(json.dumps(result, indent=2) if args.json else overview_work.render(result))
+        return 0
     elif args.action == "overview":
         from kiros import overview
 

@@ -768,3 +768,181 @@ async def test_other_bound_tools_do_not_require_team_sender_support(daemon, monk
     FakePool.by_tool["session_whoami"] = {"principal": "local", "session": "kiros#1"}
     assert await coordinator.call("message_ack", {"message_id": "test"}) == {"ok": True}
     assert FakePool.calls == [("session_whoami", {}), ("message_ack", {"message_id": "test"})]
+
+
+WORK_ID = "tw-" + "0a" * 16
+DETAIL = ["overview", "core", "--work-id", WORK_ID, "--json"]
+GET_WORK = ("team_work_get", {"team_id": "core", "work_id": WORK_ID})
+
+
+def work_row(**changes):
+    return {
+        "team_id": "core",
+        "id": WORK_ID,
+        "state": "accepted_manual",
+        "assignee": "codex",
+        "assignee_session": "codex#2",
+        "claimed": 10.0,
+        "session_generation": 0,
+        "error": None,
+        "title": "PRIVATE",
+        "result": "PRIVATE",
+        "body": "PRIVATE",
+        "progress": {"summary": "PRIVATE"},
+        "evidence": {
+            "kind": "assignee_receipt",
+            "principal": "codex",
+            "worker_session": "codex#2",
+            "session_generation": 0,
+            "native_evidence": {"token": "PRIVATE"},
+        },
+        **changes,
+    }
+
+
+def detail_json(capsys, row):
+    FakePool.by_tool = {"team_work_get": row}
+    assert commands.run("team", DETAIL) == 0
+    assert FakePool.calls == [GET_WORK]
+    captured = capsys.readouterr()
+    assert "PRIVATE" not in captured.out + captured.err
+    return json.loads(captured.out)
+
+
+def test_overview_direct_outside_page(daemon, capsys):
+    assert detail_json(capsys, work_row()) == {
+        "team_id": "core",
+        "work_id": WORK_ID,
+        "state": "accepted_manual",
+        "assignee_session": "codex#2",
+        "worker_session": "codex#2",
+        "session_generation": 0,
+        "acceptance": "recorded",
+        "activity": "unknown",
+        "live": "unknown",
+        "evidence_status": "recorded",
+    }
+
+
+def test_overview_direct_repl_target_only(daemon, capsys):
+    FakePool.by_tool["team_work_get"] = work_row(state="queued_manual", claimed=None, evidence={})
+    assert commands.repl_command("/overview", f"core --work-id {WORK_ID}")
+    assert FakePool.calls == [GET_WORK]
+    out = capsys.readouterr().out
+    assert out.count("codex#2") == 1 and WORK_ID in out and "PRIVATE" not in out
+    assert "Annahme  unbekannt" in out and "Arbeit  unbekannt" in out
+
+
+@pytest.mark.parametrize(
+    ("proof", "status"),
+    [
+        ({"worker_session": "codex#1"}, "inconsistent"),
+        ({"principal": "claude"}, "inconsistent"),
+        ({"session_generation": False}, "inconsistent"),
+        ({"worker_session": None}, "missing"),
+        ({"session_generation": None}, "missing"),
+        ({"session_generation": 1}, "stale"),
+        ({"stale": True}, "stale"),
+    ],
+)
+def test_overview_direct_unproved_worker(daemon, capsys, proof, status):
+    row = work_row()
+    row["evidence"].update(proof)
+    data = detail_json(capsys, row)
+    assert data["assignee_session"] == "codex#2"
+    assert data["worker_session"] is data["session_generation"] is None
+    assert data["acceptance"] == data["activity"] == data["live"] == "unknown"
+    assert data["evidence_status"] == status
+
+
+def test_overview_direct_role_only(daemon, capsys):
+    data = detail_json(capsys, work_row(assignee_session=None, evidence={}, started=8))
+    assert data["worker_session"] is data["assignee_session"] is None
+    assert data["activity"] == data["acceptance"] == "unknown"
+
+
+@pytest.mark.parametrize("claimed", [10, None, 21])
+def test_overview_direct_terminal_report(daemon, capsys, claimed):
+    row = work_row(state="failed", finished=20, claimed=claimed, error="PRIVATE")
+    row["evidence"].update(kind="assignee_report", project_completion_verified=False)
+    data = detail_json(capsys, row)
+    assert data["live"] == "unknown"
+    assert data["activity"] == ("worker_report" if claimed == 10 else "unknown")
+    assert data["evidence_status"] == ("historical" if claimed == 10 else "inconsistent")
+
+
+@pytest.mark.parametrize(
+    ("state", "core", "activity"),
+    [
+        ("running", "team-" + WORK_ID, "core_running"),
+        ("running", "PRIVATE", "unknown"),
+        ("accepted", "team-" + WORK_ID, "unknown"),
+        ("processing_result", "team-" + WORK_ID, "core_completed"),
+    ],
+)
+def test_overview_direct_core(daemon, capsys, state, core, activity):
+    row = work_row(
+        state=state,
+        assignee_session=None,
+        claimed=None,
+        started=1,
+        core_task_id="team-" + WORK_ID,
+        evidence={
+            "kind": "core_task_observation",
+            "core_task_id": core,
+            "core_state": "completed" if state == "processing_result" else state,
+        },
+    )
+    data = detail_json(capsys, row)
+    assert data["worker_session"] is None and data["activity"] == activity
+    assert data["live"] == "unknown"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"team_id": "other"},
+        {"id": "tw-" + "b" * 32},
+        {"state": "PRIVATE"},
+        {"error": {"message": "PRIVATE"}},
+    ],
+)
+def test_overview_direct_bad_response(daemon, capsys, changes):
+    FakePool.by_tool["team_work_get"] = work_row(**changes)
+    assert commands.run("team", DETAIL) == 2
+    assert FakePool.calls == [GET_WORK]
+    captured = capsys.readouterr()
+    assert not captured.out and "PRIVATE" not in captured.err
+
+
+@pytest.mark.parametrize("value", ["", "tw-abc", WORK_ID + "0", "tw-" + "A" * 32])
+def test_overview_direct_invalid_id(daemon, value):
+    assert commands.run("team", ["overview", "core", "--work-id", value]) == 2
+    assert not FakePool.peers
+
+
+@pytest.mark.parametrize("session", ["codex#1", "codex#2", None])
+def test_overview_direct_bound_reader(daemon, monkeypatch, session, capsys):
+    monkeypatch.setattr(
+        coordinator, "local_peer", lambda *_: SimpleNamespace(session="codex#1:PRIVATE")
+    )
+    FakePool.by_tool = {
+        "session_whoami": {"principal": "local", "session": session},
+        "team_work_get": work_row(),
+    }
+    ok = session == "codex#1"
+    assert commands.run("team", [*DETAIL, "--principal", "local"]) == (0 if ok else 2)
+    assert FakePool.calls == [("session_whoami", {})] + ([GET_WORK] if ok else [])
+    captured = capsys.readouterr()
+    assert "PRIVATE" not in captured.out + captured.err
+
+
+def test_overview_direct_no_retry(daemon, monkeypatch, capsys):
+    async def lost(self, peer, tool, arguments):
+        FakePool.calls.append((tool, arguments))
+        raise TimeoutError("PRIVATE")
+
+    monkeypatch.setattr(FakePool, "call", lost)
+    assert commands.run("team", DETAIL) == 2
+    assert FakePool.calls == [GET_WORK]
+    assert "PRIVATE" not in capsys.readouterr().err

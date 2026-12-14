@@ -66,7 +66,7 @@ uv run kiros --tools "Write a README for this directory"
 uv run kiros team send TEAM codex "Status: done" --kind result
 uv run kiros team send TEAM kiros --kind question --to-session 'kiros#2' -- "Status?"
 uv run kiros team inbox [TEAM]
-uv run kiros team overview TEAM [--json]
+uv run kiros team overview TEAM [--work-id WORK_ID] [--json]
 uv run kiros team assign TEAM claude "Title" "Text"
 uv run kiros team claim TEAM WORK --principal claude
 uv run kiros team progress TEAM WORK "Status" [--blocked]
@@ -92,6 +92,10 @@ The REPL supports `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/
 Use `kiros team overview TEAM` or `/overview TEAM` to see session status and up to 50 assignments per team. KirOS requests one compact list with active work first and newest first within each group. A notice and `truncated: true` in JSON flag a partial list. Older hosts produce an update message and exit code 2. KirOS never fetches more pages or falls back to full history.
 
 Each assignment shows reported blockers, dependencies, evidence references, token usage and budgets in tokens or USD where available. A parent assignment indicates delegation. Missing figures stay unknown, including team totals. Long text is shortened for terminal display. Use `--json` for the same selection with full references and `null` for unknown values. Members without team-wide session access see only their own session. This query never reads the inbox or acknowledges messages.
+
+Use `kiros team overview TEAM --work-id WORK_ID` or `/overview TEAM --work-id WORK_ID` to check one assignment even outside the first 50. Supply the complete ID (`tw-` followed by 32 lowercase hexadecimal digits). KirOS calls `team_work_get` once for that team and checks both returned IDs. Text and `--json` omit titles, bodies, results, histories and credentials. This read uses existing permissions and triggers no work.
+
+The target window and the session that accepted the work are separate. A receipt proves acceptance only when the account, session, generation and claim agree. Missing or conflicting evidence stays unknown. A generation mismatch marks the evidence stale. A worker’s closing report is historical. A matching Core observation records execution without identifying a window. The response lacks current session freshness and separate progress events, so live activity stays unknown.
 
 `kiros team send/inbox/overview`, `/send`, `/inbox` and `kiros mcp tools/call` use the same authenticated connection to the local KiraBridge service as `kirabridge team` (`--principal`, default `kiros` once KiraBridge knows that identity, else `local`; `--bridge-config`).
 

@@ -66,7 +66,7 @@ uv run kiros --tools "Lege eine README für diesen Ordner an"
 uv run kiros team send TEAM codex "Status: erledigt" --kind result
 uv run kiros team send TEAM kiros --kind question --to-session 'kiros#2' -- "Status?"
 uv run kiros team inbox [TEAM]
-uv run kiros team overview TEAM [--json]
+uv run kiros team overview TEAM [--work-id WORK_ID] [--json]
 uv run kiros team assign TEAM claude "Title" "Text"
 uv run kiros team claim TEAM WORK --principal claude
 uv run kiros team progress TEAM WORK "Status" [--blocked]
@@ -92,6 +92,10 @@ Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`
 `kiros team overview TEAM` oder `/overview TEAM` zeigt den Sitzungsstatus und bis zu 50 Aufgaben pro Team. KirOS ruft die kompakte Liste einmal ab. Aktive Aufgaben kommen zuerst, innerhalb jeder Gruppe die neuesten zuerst. Ein Hinweis und `truncated: true` in der JSON-Ausgabe kennzeichnen einen Ausschnitt. Bei älteren Hosts endet die Abfrage mit einem Aktualisierungshinweis und Exitcode 2. KirOS lädt weder weitere Seiten noch die Vollhistorie.
 
 Je Aufgabe zeigt KirOS gemeldete Blocker, Abhängigkeiten, Belegreferenzen sowie belegten Tokenverbrauch und Budgetwerte in Token oder USD. Übergeordnete Aufgaben zeigen die Delegation. Fehlende Angaben bleiben unbekannt, auch bei den Teamsummen. Lange Texte werden für das Terminal gekürzt. `--json` liefert die gleiche Auswahl mit vollständigen Referenzen und `null` für unbekannte Werte. Ohne teamweiten Sitzungszugriff sieht man nur die eigene Sitzung. Die Abfrage liest kein Postfach und quittiert keine Nachrichten.
+
+Mit `kiros team overview TEAM --work-id WORK_ID` oder `/overview TEAM --work-id WORK_ID` lässt sich ein einzelner Auftrag auch außerhalb der ersten 50 prüfen. Die vollständige ID besteht aus `tw-` und 32 kleinen Hexadezimalzeichen. KirOS ruft `team_work_get` einmal für dieses Team auf und prüft beide zurückgegebenen IDs. Text und `--json` lassen Titel, Inhalte, Ergebnisse, Verläufe und Zugangsdaten aus. Die Abfrage nutzt bestehende Rechte und löst keine Arbeit aus.
+
+Zielfenster und annehmende Sitzung erscheinen getrennt. Eine Quittung belegt die Annahme nur bei passendem Konto, passender Sitzung, Generation und Annahmezeit. Bei fehlenden oder widersprüchlichen Belegen bleibt die Zuordnung unbekannt. Eine abweichende Generation kennzeichnet den Beleg als veraltet. Eine Abschlussmeldung des Workers ist historisch. Eine passende Core-Beobachtung belegt Ausführung ohne Fensterzuordnung. Die Antwort enthält weder einen aktuellen Sitzungsnachweis noch die separaten Fortschrittsereignisse. Die Live-Aktivität bleibt deshalb unbekannt.
 
 `kiros team send/inbox/overview`, `/send`, `/inbox` und `kiros mcp tools/call` nutzen dieselbe angemeldete Verbindung zum lokalen KiraBridge-Dienst wie `kirabridge team` (`--principal`, Standard `kiros`, sobald KiraBridge diese Identität kennt, sonst `local`; `--bridge-config`).
 

@@ -63,7 +63,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "  /new           Gesprächskontext löschen\n"
         "  /send TEAM EMPFÄNGER TEXT  Nachricht im KiraBridge-Teamkanal\n"
         "  /inbox [TEAM]  Posteingang oder Teamprotokoll lesen\n"
-        "  /overview TEAM  Teamübersicht mit Aufgaben und Sitzungen\n"
+        "  /overview TEAM [--work-id WORK_ID]  Teamübersicht mit Aufgaben und Sitzungen\n"
         "  /help          diese Hilfe\n"
         "  /quit          beenden",
         "repl.new": "Gesprächskontext gelöscht.",
@@ -156,6 +156,20 @@ _CATALOG: dict[str, dict[str, str]] = {
             "KiraBridge verweigert die Kontoprüfung ({code}). Es wurde nichts gesendet."
         ),
         "team.help.overview": "Teamübersicht mit Aufgaben und Sitzungen",
+        "detail.help": "Einen Auftrag im angegebenen Team direkt und nur lesend prüfen",
+        "detail.target": "Zielsitzung",
+        "detail.acceptance": "Annahme",
+        "detail.worker": "Belegte Sitzung",
+        "detail.activity": "Arbeit",
+        "detail.unknown": "unbekannt",
+        "detail.recorded": "belegt",
+        "detail.missing": "fehlt",
+        "detail.inconsistent": "widersprüchlich",
+        "detail.stale": "veraltet",
+        "detail.historical": "historisch",
+        "detail.core_running": "Core-Ausführung beobachtet",
+        "detail.core_completed": "Core-Abschluss beobachtet",
+        "detail.worker_report": "Abschlussmeldung des Workers",
         "overview.invalid": "Ungültige Teamdaten von KiraBridge.",
         "overview.unsupported": "Dieser KiraBridge-Host unterstützt die kompakte "
         "Teamübersicht nicht. Bitte aktualisieren. Kein Abruf der Vollhistorie.",
@@ -304,7 +318,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "  /new           clear the conversation context\n"
         "  /send TEAM RECIPIENT TEXT  message in the KiraBridge team channel\n"
         "  /inbox [TEAM]  read the inbox or a team log\n"
-        "  /overview TEAM  Team overview with assignments and sessions\n"
+        "  /overview TEAM [--work-id WORK_ID]  Team overview with assignments and sessions\n"
         "  /help          this help\n"
         "  /quit          exit",
         "repl.new": "Conversation context cleared.",
@@ -395,6 +409,20 @@ _CATALOG: dict[str, dict[str, str]] = {
             "KiraBridge refused the account check ({code}). Nothing was sent."
         ),
         "team.help.overview": "Team overview with assignments and sessions",
+        "detail.help": "Read one assignment directly in the specified team",
+        "detail.target": "Target session",
+        "detail.acceptance": "Acceptance",
+        "detail.worker": "Evidenced session",
+        "detail.activity": "Work",
+        "detail.unknown": "unknown",
+        "detail.recorded": "recorded",
+        "detail.missing": "missing",
+        "detail.inconsistent": "inconsistent",
+        "detail.stale": "stale",
+        "detail.historical": "historical",
+        "detail.core_running": "Core execution observed",
+        "detail.core_completed": "Core completion observed",
+        "detail.worker_report": "Worker completion report",
         "overview.invalid": "Invalid team data from KiraBridge.",
         "overview.unsupported": "This KiraBridge host does not support the compact "
         "team overview. Update the host. No full history requested.",
