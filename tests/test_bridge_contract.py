@@ -243,6 +243,19 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
                 assert "assistant: Teil A bestätigt." in dispatched[1][2]
                 for task_id, _, _ in dispatched:
                     assert bridge.task("kiros", task_id)["state"] == "completed"
+                if with_speech:
+                    recovered = tmp_path / "recovered.mp3"
+                    args = [
+                        "--principal",
+                        "kiros",
+                        "--recover-speech",
+                        dispatched[2][0],
+                        "--speech-file",
+                        str(recovered),
+                    ]
+                    assert await asyncio.to_thread(cli.main, args) == 0
+                    assert recovered.read_bytes() == mp3
+                    assert len(used_credentials) == 2
             finally:
                 server.should_exit = True
                 await serving

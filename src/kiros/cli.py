@@ -46,6 +46,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--instructions-file", metavar="FILE", help=t("help.instructions_file"))
     parser.add_argument("--order-profile", metavar="PROFILE", help=t("help.order_profile"))
     parser.add_argument("--speech-file", metavar="MP3", help=t("help.speech_file"))
+    parser.add_argument("--recover-speech", metavar="TASK_ID", help=t("speech.recover_help"))
     parser.add_argument(
         "--allow-tool", action="append", metavar="OPERATION", help=t("help.allow_tool")
     )
@@ -262,6 +263,8 @@ async def _send(
         print(str(result.detail), file=sys.stderr)
     if result.hint:
         print(result.hint, file=sys.stderr)
+    if speech_file and result.state == "completed" and not result.success and result.task_id:
+        print(t("speech.recover_task", task=visible(result.task_id)), file=sys.stderr)
     if result.answer is not None:
         session.record(text, result.answer, result.evidence)
         print(visible(result.answer))
@@ -707,7 +710,57 @@ def _run(parsed: argparse.Namespace, config: Config) -> int:
         return _run_session(parsed, config)
 
 
+def _recover_speech(parsed: argparse.Namespace) -> int:
+    task_id = parsed.recover_speech
+    if (
+        not ORDER_ID.fullmatch(task_id)
+        or not parsed.speech_file
+        or parsed.prompt
+        or parsed.order_id is not None
+        or parsed.order_profile is not None
+        or parsed.instructions_file is not None
+        or parsed.allow_tool
+        or parsed.tools
+        or parsed.model is not None
+        or parsed.api is not None
+        or parsed.workdir is not None
+    ):
+        print(t("speech.recover_usage"), file=sys.stderr)
+        return 2
+    try:
+        path = speech.destination(parsed.speech_file)
+        principal = parsed.principal or coordinator.default_principal(parsed.bridge_config)
+        task = asyncio.run(
+            coordinator.call(
+                "task_get",
+                {"task_id": task_id},
+                principal=principal,
+                config_path=parsed.bridge_config,
+            )
+        )
+        result = task.get("result")
+        if (
+            task.get("id") != task_id
+            or task.get("state") != "completed"
+            or task.get("error")
+            or not isinstance(result, dict)
+            or not isinstance(result.get("evidence"), dict)
+            or result["evidence"].get("output") != "speech"
+        ):
+            raise KirosError("speech.unconfirmed")
+        speech.save(path, result, result["evidence"])
+    except KirosError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        return 130
+    print(t("speech.saved", path=visible(str(path))))
+    return 0
+
+
 def _run_session(parsed: argparse.Namespace, config: Config) -> int:
+    if parsed.recover_speech is not None:
+        return _recover_speech(parsed)
     if parsed.order_id is not None:
         if not ORDER_ID.fullmatch(parsed.order_id) or not parsed.principal or parsed.tools:
             print(t("order.usage"), file=sys.stderr)

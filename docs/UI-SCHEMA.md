@@ -90,6 +90,10 @@ optionally a literal `prompt`. Without a prompt, KirOS speaks only the preceding
 /chain [{"api":"openrouter","prompt":"Write one sentence about the project."},{"api":"openrouter-speech","speech_file":"report.mp3"}]
 ```
 
+Use `kiros --recover-speech TASK_ID --speech-file NEW.mp3` to save a completed
+speech result from KiraBridge after an export failure. This reads the existing
+task using the current principal and makes no provider request.
+
 The audio bytes stay out of subsequent text prompts. Both surfaces use the existing
 `agent.execute` task and its result. A speech step takes no file tools.
 
