@@ -402,6 +402,11 @@ def format_status(status: dict) -> list[str]:
             f"  session {shown(session.get('principal'))} {shown(session.get('session_id'))}"
             f" generation {shown(session.get('generation'))}"
         )
+    selected = status.get("kiros_coordinator")
+    if isinstance(selected, dict) and selected.get("addressing") == "recipient_session":
+        selected_id = selected.get("session_id")
+        if isinstance(selected_id, str) and LOCAL_SESSION.fullmatch(selected_id):
+            lines.append("  " + t("work.kiros_coordinator", session=selected_id))
     pending = status.get("pending")
     if isinstance(pending, dict):
         lines.append(
