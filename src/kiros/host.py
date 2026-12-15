@@ -44,7 +44,13 @@ def new_id() -> str:
 
 
 def workspace_path(env=None) -> Path:
-    env = os.environ if env is None else env
+    if env is None:
+        env = os.environ
+        if not env.get("KIROS_WORKSPACE_FILE"):
+            from kirabridge import paths
+
+            if paths.layout_active() or not env.get("XDG_CONFIG_HOME"):
+                return paths.config_dir() / "kiros-workspace.json"
     if env.get("KIROS_WORKSPACE_FILE"):
         return Path(env["KIROS_WORKSPACE_FILE"])
     base = env.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
