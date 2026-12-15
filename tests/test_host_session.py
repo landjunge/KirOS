@@ -56,6 +56,7 @@ def test_session_host_start_read_write_and_identity(fake_cli, tmp_path):
             fake_cli.split(), cli="codex", team_id="team-a", member_id="m1", cwd=str(tmp_path)
         )
         assert session.id == "codex#1" and session.running
+        assert session.record()["cwd"] == str(tmp_path.resolve())
         pid, generation = session.pid, session.generation
         read_until(lambda: session.read(0.1).decode("utf-8", "replace"), "FAKE-CLI-READY")
         session.write(b"hello\n")
@@ -136,6 +137,24 @@ def test_cli_supervisor_start_read_write_detach_stop(fake_cli, tmp_path, capsys)
     status = json_loads(capsys.readouterr().out)
     session_id = status["id"]
     assert status["state"] == "running" and status["pid"]
+    bounded = host_session.client_request(
+        session_id, {"action": "status"}, max_response_bytes=8192, timeout=1
+    )
+    assert bounded["cwd"] == status["cwd"]
+    assert host_session.read_registry(private=True)[0]["id"] == session_id
+    if sys.platform == "linux":
+        with open(f"/proc/{status['pid']}/stat") as proc:
+            parent = int(proc.read().rsplit(")", 1)[1].split()[1])
+        assert (
+            host_session.client_request(session_id, {"action": "status"}, owner_pid=parent)["pid"]
+            == status["pid"]
+        )
+        with pytest.raises(KirosError):
+            host_session.client_request(session_id, {"action": "status"}, owner_pid=os.getpid())
+    with pytest.raises(KirosError):
+        host_session.client_request(
+            session_id, {"action": "status"}, max_response_bytes=1, timeout=1
+        )
     pid, generation = status["pid"], status["generation"]
 
     def read_output():

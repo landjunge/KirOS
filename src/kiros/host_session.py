@@ -26,6 +26,7 @@ import os
 import pty
 import select
 import signal
+import stat
 import struct
 import termios
 import time
@@ -91,10 +92,28 @@ def _registry_lock(env=None):
         os.close(fd)
 
 
-def read_registry(env=None) -> list[dict]:
+def read_registry(env=None, *, private: bool = False) -> list[dict]:
     path = registry_path(env)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        if private:
+            maximum = 2 * 1024 * 1024
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as handle:
+                before = os.fstat(handle.fileno())
+                if (
+                    not stat.S_ISREG(before.st_mode)
+                    or before.st_uid != os.getuid()
+                    or before.st_mode & 0o077
+                    or before.st_size > maximum
+                ):
+                    raise KirosError("host.registry_unreadable")
+                raw = handle.read(maximum + 1)
+                after = os.fstat(handle.fileno())
+                if len(raw) != before.st_size or before.st_mtime_ns != after.st_mtime_ns:
+                    raise KirosError("host.registry_unreadable")
+            data = json.loads(raw)
+        else:
+            data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return []
     except (OSError, ValueError):
@@ -337,6 +356,7 @@ class HostSession:
         command,
         owner="python",
         bridge_session=None,
+        cwd=None,
     ):
         self.id = session_id
         self.cli = cli
@@ -346,6 +366,7 @@ class HostSession:
         self.master_fd = master_fd
         self.generation = generation
         self.command = command
+        self.cwd = cwd
         self.owner = owner
         self.origin = None
         self.bridge_session = bridge_session
@@ -373,6 +394,7 @@ class HostSession:
         if not command:
             raise KirosError("host.command")
         environment = dict(os.environ if env is None else env)
+        cwd = os.path.realpath(cwd)
         pid, master_fd = pty.fork()
         if pid == 0:  # child: own session, controlling tty, then exec the CLI
             try:
@@ -393,6 +415,7 @@ class HostSession:
             command=list(command),
             owner=owner,
             bridge_session=bridge_session,
+            cwd=cwd,
         )
 
         if origin is not None:
@@ -507,6 +530,7 @@ class HostSession:
             "ended": self.ended,
             "returncode": self.returncode,
             "command": self.command,
+            **({"cwd": self.cwd} if self.cwd is not None else {}),
         }
 
 
@@ -787,7 +811,15 @@ def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> in
     return 0
 
 
-def client_request(session_id: str, request: dict, env=None) -> dict:
+def client_request(
+    session_id: str,
+    request: dict,
+    env=None,
+    *,
+    max_response_bytes: int | None = None,
+    timeout: float = SESSION_SOCKET_TIMEOUT,
+    owner_pid: int | None = None,
+) -> dict:
     """Send one JSON request to a running session's supervisor socket."""
     import socket
 
@@ -795,18 +827,32 @@ def client_request(session_id: str, request: dict, env=None) -> dict:
     if not path.exists():
         raise KirosError("host.session_offline", session=session_id)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-        connection.settimeout(SESSION_SOCKET_TIMEOUT)
+        deadline = time.monotonic() + timeout
+        connection.settimeout(timeout)
         try:
             connection.connect(str(path))
-        except OSError:
+            if owner_pid is not None:
+                size = struct.calcsize("3i")
+                peer = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, size)
+                pid, uid, _ = struct.unpack("3i", peer)
+                if pid != owner_pid or uid != os.getuid():
+                    raise KirosError("host.session_offline", session=session_id)
+        except (OSError, AttributeError):
             raise KirosError("host.session_offline", session=session_id) from None
         connection.sendall(json.dumps(request).encode() + b"\n")
         buffer = b""
         while not buffer.endswith(b"\n"):
+            if max_response_bytes is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise KirosError("host.session_offline", session=session_id)
+                connection.settimeout(remaining)
             chunk = connection.recv(READ_CHUNK)
             if not chunk:
                 break
             buffer += chunk
+            if max_response_bytes is not None and len(buffer) > max_response_bytes:
+                raise KirosError("host.session_offline", session=session_id)
     try:
         return json.loads(buffer)
     except ValueError:
