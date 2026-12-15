@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import builtins
+import json
 
 import pytest
 
 from kiros import cli, coordinator
 from kiros.cli import main
-from kiros.config import load_config
+from kiros.config import config_path, load_config
 from kiros.errors import KirosError
 
 
@@ -52,6 +53,35 @@ def bridge(monkeypatch):
     return calls, replies
 
 
+def test_macos_config_location_keeps_existing_preferences_and_respects_overrides(
+    monkeypatch, tmp_path
+):
+    from pathlib import Path
+
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    current = tmp_path / "Library/Application Support/KiraBridge Family/KirOS/config.toml"
+    legacy = tmp_path / ".config/kiros/config.toml"
+    assert config_path({}) == current
+    assert not current.parent.exists()
+
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("tools = true\n")
+    assert config_path({}) == legacy
+    assert load_config({}).tools is True
+
+    current.parent.mkdir(parents=True)
+    current.write_text("tools = false\n")
+    assert config_path({}) == current
+    assert load_config({}).tools is False
+    assert config_path({"KIROS_CONFIG_HOME": str(tmp_path / "custom")}) == (
+        tmp_path / "custom/config.toml"
+    )
+    assert config_path({"XDG_CONFIG_HOME": str(tmp_path / "xdg")}) == (
+        tmp_path / "xdg/kiros/config.toml"
+    )
+
+
 def test_single_prompt_runs_kiros_on_the_bridge_engine(bridge, capsys):
     calls, _ = bridge
     assert main(["Hallo"]) == 0
@@ -64,6 +94,103 @@ def test_single_prompt_runs_kiros_on_the_bridge_engine(bridge, capsys):
     assert out.startswith("answer\n")
     assert "KirOS · particle-ai/particle-1:free · Prompt 4 + Antwort 2 Tokens" in out
     assert "$0.000000 USD · TollGate: allow" in out
+
+
+@pytest.mark.parametrize("override", [None, "explicit-api"])
+@pytest.mark.parametrize("order", [False, True])
+def test_configured_text_api_and_explicit_override(bridge, monkeypatch, tmp_path, override, order):
+    from dataclasses import replace
+
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.toml").write_text('[api_defaults]\ntext = "configured-api"\n')
+
+    async def engine(*, agent, **options):
+        return replace(ENGINE, agent=agent)
+
+    monkeypatch.setattr(coordinator, "engine", engine)
+    args = ["--order-id", "api-default", "--principal", "kiros"] if order else []
+    if override is not None:
+        args.extend(("--api", override))
+    calls, _ = bridge
+    assert main([*args, "Auftrag"]) == 0
+    assert calls[0]["agent"] == (override or "configured-api")
+
+
+def test_order_uses_shared_turn_with_stable_identity_and_explicit_tools(bridge, capsys):
+    calls, replies = bridge
+    task_id = cli.order_task_id("job-1", "hausmeister")
+    replies.extend(dict(done(), id=task_id) for _ in range(2))
+    order = ["--order-id", "job-1", "--principal", "hausmeister", "--allow-tool", "file.read"]
+    for _ in range(2):
+        assert main([*order, "Auftrag"]) == 0
+        receipt = json.loads(capsys.readouterr().out)
+        assert receipt["order_id"] == "job-1"
+        assert receipt["task_id"] == task_id
+        assert receipt["success"] is True and receipt["text"] == "answer"
+        assert receipt["evidence"]["selected_model"] == ENGINE.configured_model
+        assert receipt["evidence"]["reported_cost_usd"] == "0"
+    first, second = calls
+    assert first["agent"] == second["agent"] == ENGINE.agent
+    assert first["principal"] == second["principal"] == "hausmeister"
+    assert first["prompt"] == second["prompt"] == "Auftrag"
+    assert first["task_id"] == second["task_id"]
+    assert first["wait_for_approval"] is False
+    assert first["tools"] == second["tools"] == ("file.read",)
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [[], ["--tools"], ["--allow-tool", "not.granted"]],
+)
+def test_order_rejects_missing_principal_or_broader_tool_scope(bridge, capsys, flags):
+    calls, _ = bridge
+    principal = ["--principal", "hausmeister"] if flags else []
+    assert main(["--order-id", "job-1", *principal, *flags, "Auftrag"]) == 2
+    assert calls == []
+    if flags[:1] == ["--allow-tool"]:
+        result = json.loads(capsys.readouterr().out)
+        assert result["error"] == "order.tool_unavailable"
+        assert result["success"] is False
+
+
+def test_order_without_tool_flags_does_not_inherit_chat_tool_setting(bridge, tmp_path, capsys):
+    calls, _ = bridge
+    path = tmp_path / "config" / "config.toml"
+    path.parent.mkdir()
+    path.write_text("tools = true\n")
+    path.chmod(0o600)
+    assert main(["--order-id", "job-1", "--principal", "hausmeister", "Auftrag"]) == 0
+    assert calls[0]["tools"] == ()
+    assert json.loads(capsys.readouterr().out)["success"] is True
+
+
+def test_order_profile_reuses_saved_instructions_and_tool_policy(bridge, tmp_path, capsys):
+    calls, _ = bridge
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.toml").write_text(
+        '[order_profiles.hausmeister]\ninstructions_file = "hausmeister.txt"\n'
+        'allow_tools = ["file.read"]\n'
+    )
+    (config_dir / "hausmeister.txt").write_text("Prüfe auf Widersprüche.", encoding="utf-8")
+    arguments = [
+        "--order-id",
+        "profile-1",
+        "--principal",
+        "kiros",
+        "--order-profile",
+        "hausmeister",
+    ]
+    assert main([*arguments, "Projekt Zeder"]) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["success"]
+    assert calls[0]["prompt"] == "Prüfe auf Widersprüche.\n\nProjekt Zeder"
+    assert calls[0]["tools"] == ("file.read",)
+    calls.clear()
+    assert main([*arguments, "--allow-tool", "file.not_granted", "Projekt Zeder"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"] == "order.tool_unavailable"
+    assert calls == []
 
 
 def test_model_and_tools_flags_and_config(bridge, tmp_path, capsys):
@@ -373,3 +500,316 @@ def test_session_file_makes_kiros_speak_as_its_own_session(
     with pytest.raises(RuntimeError, match="interrupted"):
         main(argv)
     assert os.environ.get(key) == inherited
+
+
+def test_repl_switches_between_authorized_api_profiles(bridge, monkeypatch, capsys):
+    from dataclasses import replace
+
+    calls, _ = bridge
+    key_profile = replace(ENGINE, agent="openrouter-project")
+    groq = coordinator.Engine("groq", "groq-model", (), (), "groq_api")
+
+    async def engines(**_):
+        return ENGINE, key_profile, groq
+
+    monkeypatch.setattr(coordinator, "engines", engines)
+    lines = iter(
+        [
+            "/api",
+            "/model nvidia/x:free",
+            "first",
+            "/api openrouter-project",
+            "second",
+            "/api unknown",
+            "third",
+            "/api groq",
+            "/model",
+            "fourth",
+            "/quit",
+        ]
+    )
+    monkeypatch.setattr(builtins, "input", lambda _prompt: next(lines))
+    assert main([]) == 0
+    assert [turn["agent"] for turn in calls] == [
+        "openrouter",
+        "openrouter-project",
+        "openrouter-project",
+        "groq",
+    ]
+    assert [turn["model"] for turn in calls] == ["nvidia/x:free", None, None, None]
+    assert "user: first" in calls[1]["prompt"]
+    assert "user: third" in calls[3]["prompt"]
+    out = capsys.readouterr()
+    assert "* openrouter (openrouter_api)" in out.out
+    assert "groq (groq_api)" in out.out and "konfigurierte Modell groq-model" in out.out
+    assert "API-Profil nicht verfügbar" in out.err and "unknown" not in out.err
+
+
+def test_headless_order_can_pin_an_api_profile(bridge, monkeypatch, capsys):
+    calls, _ = bridge
+    groq = coordinator.Engine("groq", "groq-model", (), (), "groq_api")
+
+    async def engine(*, agent, **_):
+        assert agent == groq.agent
+        return groq
+
+    monkeypatch.setattr(coordinator, "engine", engine)
+    task_id = cli.order_task_id("groq-job", "hausmeister")
+    bridge[1].append(dict(done(), id=task_id))
+    assert main(["--order-id", "groq-job", "--principal", "hausmeister", "--api", "groq", "x"]) == 0
+    assert calls[0]["agent"] == "groq" and calls[0]["task_id"] == task_id
+    assert calls[0]["tools"] == () and calls[0]["model"] is None
+    assert json.loads(capsys.readouterr().out)["task_id"] == task_id
+
+
+@pytest.mark.parametrize("prompt", ["", "Prüfe die Liste"])
+def test_order_uses_saved_instructions_and_stable_task_id(bridge, tmp_path, capsys, prompt):
+    path = tmp_path / "SKILL.md"
+    path.write_text("Ordne die Einträge.\nSchreibrechte gelten wie vorgegeben.", encoding="utf-8")
+    calls, replies = bridge
+    task_id = cli.order_task_id("saved-1", "hausmeister")
+    args = [
+        "--order-id",
+        "saved-1",
+        "--principal",
+        "hausmeister",
+        "--instructions-file",
+        str(path),
+        "--allow-tool",
+        "file.read",
+        *([prompt] if prompt else []),
+    ]
+    replies.extend(dict(done(), id=task_id) for _ in range(2))
+    for _ in range(2):
+        assert main(args) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert result["task_id"] == task_id and result["success"]
+    expected = path.read_text(encoding="utf-8") + ("\n\n" + prompt if prompt else "")
+    assert [turn["prompt"] for turn in calls] == [expected, expected]
+    assert [turn["tools"] for turn in calls] == [("file.read",), ("file.read",)]
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        (None, "order.instructions_unreadable"),
+        (b"\xff", "order.instructions_not_text"),
+        (b"\x00 unsafe", "order.instructions_not_text"),
+        (b"  \n", "order.instructions_not_text"),
+        (b"a" * (cli.MAX_PROMPT_BYTES + 1), "err.prompt_too_big"),
+        (b"a" * cli.MAX_PROMPT_BYTES, "failed"),
+    ],
+)
+def test_invalid_or_oversized_saved_instructions_stop_before_dispatch(
+    bridge, tmp_path, capsys, body, error
+):
+    path = tmp_path / "instructions.txt"
+    if body is not None:
+        path.write_bytes(body)
+    assert (
+        main(
+            [
+                "--order-id",
+                "saved-1",
+                "--principal",
+                "hausmeister",
+                "--instructions-file",
+                str(path),
+                "Arbeit",
+            ]
+        )
+        == 2
+    )
+    assert bridge[0] == []
+    receipt = json.loads(capsys.readouterr().out)
+    assert not receipt["success"] and receipt["error"] == error
+
+
+def test_instructions_file_requires_order(bridge, tmp_path, capsys):
+    path = tmp_path / "unneeded.txt"
+    assert main(["--instructions-file", str(path), "x"]) == 2
+    assert bridge[0] == []
+    assert "--instructions-file" in capsys.readouterr().err
+
+
+def test_order_rejects_nonregular_instructions_without_waiting(bridge, tmp_path, capsys):
+    import os
+
+    path = tmp_path / "instructions"
+    os.mkfifo(path)
+    assert (
+        main(
+            [
+                "--order-id",
+                "saved-1",
+                "--principal",
+                "hausmeister",
+                "--instructions-file",
+                str(path),
+            ]
+        )
+        == 2
+    )
+    assert bridge[0] == []
+    assert json.loads(capsys.readouterr().out)["error"] == "order.instructions_unreadable"
+
+
+def test_headless_order_reports_public_provider_failure_evidence(bridge, capsys):
+    _, replies = bridge
+    replies.append(
+        {
+            "state": "unknown",
+            "error": {"code": "provider_rejected"},
+            "evidence": {
+                "provider_error": {
+                    "provider": "openrouter",
+                    "http_status": 401,
+                    "category": "authentication",
+                    "message": "secret provider detail",
+                }
+            },
+        }
+    )
+    assert main(["--order-id", "failed-1", "--principal", "kiros", "Auftrag"]) == 2
+    output = capsys.readouterr().out
+    assert "secret provider detail" not in output
+    receipt = json.loads(output)
+    assert receipt["state"] == "unknown"
+    assert receipt["evidence"]["provider_error"] == {
+        "provider": "openrouter",
+        "http_status": 401,
+        "category": "authentication",
+    }
+
+
+@pytest.mark.parametrize("second_profile", ["groq", "unapproved"])
+def test_chain_uses_explicit_api_profiles_and_reuses_completed_outputs(
+    bridge, monkeypatch, capsys, second_profile
+):
+    calls, replies = bridge
+    groq = coordinator.Engine("groq", "groq-model", (), (), "groq_api")
+
+    async def engines(**_):
+        return ENGINE, groq
+
+    monkeypatch.setattr(coordinator, "engines", engines)
+    replies.extend([done(text="Ergebnis A"), done(text="Ergebnis B")])
+    steps = [
+        {"prompt": "Fasse das Projekt zusammen."},
+        {"api": second_profile, "prompt": "Prüfe die Zusammenfassung."},
+    ]
+    lines = iter([f"/chain-default text {ENGINE.agent}", "/chain " + json.dumps(steps), "/quit"])
+    monkeypatch.setattr(builtins, "input", lambda _: next(lines))
+    assert main([]) == 0
+    captured = capsys.readouterr()
+    if second_profile == "unapproved":
+        assert not calls
+        return
+    assert [turn["agent"] for turn in calls] == [ENGINE.agent, "groq"]
+    assert calls[0]["prompt"] == steps[0]["prompt"]
+    assert "assistant: Ergebnis A" in calls[1]["prompt"]
+    assert calls[1]["prompt"].endswith("user: Prüfe die Zusammenfassung.\nassistant:")
+    assert "Ergebnis A" in captured.out
+    assert "Ergebnis B" in captured.out
+
+
+@pytest.mark.parametrize("budget_pause", [False, True])
+def test_chain_resumes_only_a_predispatch_budget_stop(bridge, monkeypatch, capsys, budget_pause):
+    calls, replies = bridge
+    groq = coordinator.Engine("groq", "groq-model", (), (), "groq_api")
+
+    async def engines(**_):
+        return ENGINE, groq
+
+    monkeypatch.setattr(coordinator, "engines", engines)
+    replies.extend(
+        [
+            done(text="Fertiger Teil"),
+            (
+                {"state": "failed", "error": {"code": "tollgate_budget_reached"}}
+                if budget_pause
+                else {"state": "unknown", "error": {"code": "provider_unknown"}}
+            ),
+            done(text="Fortsetzung"),
+        ]
+    )
+    steps = [
+        {"api": ENGINE.agent, "prompt": "Erster"},
+        {"api": "groq", "prompt": "Zweiter"},
+        {"api": ENGINE.agent, "prompt": "Dritter"},
+    ]
+    tail = [] if budget_pause else ["Führe den fertigen Teil aus."]
+    lines = iter(["/chain " + json.dumps(steps), "/chain-resume", *tail, "/quit"])
+    monkeypatch.setattr(builtins, "input", lambda _: next(lines))
+    assert main([]) == 0
+    if budget_pause:
+        assert [turn["agent"] for turn in calls] == [ENGINE.agent, "groq", "groq", ENGINE.agent]
+        assert calls[1]["prompt"] == calls[2]["prompt"]
+        assert "assistant: Fertiger Teil" in calls[2]["prompt"]
+        assert calls[-1]["prompt"].endswith("user: Dritter\nassistant:")
+        assert "Schritt 2 pausiert" in capsys.readouterr().err
+        return
+    assert [turn["agent"] for turn in calls] == [ENGINE.agent, "groq", ENGINE.agent]
+    assert [turn["prompt"].split("user: ")[-1] for turn in calls] == [
+        "Erster",
+        "Zweiter\nassistant:",
+        "Führe den fertigen Teil aus.\nassistant:",
+    ]
+    assert "assistant: Fertiger Teil" in calls[-1]["prompt"]
+    assert "angehalten" in capsys.readouterr().err
+
+
+def test_chain_saves_speech_for_only_the_previous_answer(bridge, monkeypatch, tmp_path, capsys):
+    from base64 import b64encode
+    from dataclasses import replace
+    from hashlib import sha256
+
+    calls, replies = bridge
+    api = replace(ENGINE, agent="openrouter-speech", speech_model="fish-audio/s3-pro:free")
+
+    async def engines(**_):
+        return ENGINE, api
+
+    monkeypatch.setattr(coordinator, "engines", engines)
+    audio = b"ID3synthetic-mp3"
+    ready = done(
+        "Audio bereit",
+        mime_type="audio/mpeg",
+        audio_bytes=len(audio),
+        audio_sha256=sha256(audio).hexdigest(),
+    )
+    ready["result"]["audio_b64"] = b64encode(audio).decode("ascii")
+    replies.extend((done("Sprich diesen Satz."), ready))
+    target = tmp_path / "output.mp3"
+    steps = [
+        {"api": ENGINE.agent, "prompt": "Gib einen Satz aus."},
+        {"speech_file": str(target)},
+    ]
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.toml").write_text(f'[api_defaults]\nspeech = "{api.agent}"\n')
+    lines = iter(["/chain " + json.dumps(steps), "/quit"])
+    monkeypatch.setattr(builtins, "input", lambda _: next(lines))
+    assert main(["--tools"]) == 0
+    assert target.read_bytes() == audio
+    assert calls[1]["prompt"] == "Sprich diesen Satz."
+    assert calls[1]["output"] == "speech"
+    assert calls[0]["tools"] == ENGINE.tool_operations
+    assert calls[1]["tools"] == ()
+    assert "Sprachausgabe gespeichert unter" in capsys.readouterr().out
+
+
+def test_speech_order_preserves_an_existing_file(bridge, tmp_path, capsys):
+    calls, _ = bridge
+    target = tmp_path / "report.mp3"
+    target.write_bytes(b"existing file")
+    assert (
+        main(
+            ["--order-id", "speech-1", "--principal", "kiros", "--speech-file", str(target), "Text"]
+        )
+        == 2
+    )
+    assert target.read_bytes() == b"existing file"
+    assert calls == []
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["error"] == "speech.destination"

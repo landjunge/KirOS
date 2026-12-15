@@ -2,8 +2,8 @@
 
 KirOS opens the same authenticated MCP connection ``kirabridge team`` uses
 (``load_bridge_config`` -> ``local_peer`` -> ``MCPClientPool``). KirOS is its own CLI
-agent; its model calls run through KiraBridge's OpenRouter agent (kind
-``openrouter_api``): one ``agent.execute`` task per turn (``task_request``, then
+agent; its model calls run through a KiraBridge API profile: one
+``agent.execute`` task per turn (``task_request``, then
 ``task_get`` until it ends), with the chosen model and, when switched on, KiraBridge's
 reviewed file tools. KiraBridge holds keys, model list, approvals and the TollGate
 budget check. KirOS never forwards prompts to other agents' windows; it reaches them
@@ -30,6 +30,7 @@ from typing import Any
 from kirabridge import kiros_api
 from kirabridge.kiros_api import MCPClientPool, load_bridge_config, local_peer
 
+from kiros.config import API_PROFILE_ID
 from kiros.errors import KirosError
 from kiros.text import visible
 
@@ -100,8 +101,8 @@ class _Invocation:
         session = await verify_account(self, principal, require_sender_v1=True)
         return {"principal": principal, "session": session}
 
-    async def verify_bound(self, principal: str) -> None:
-        if self.expected_session is not None:
+    async def verify_bound(self, principal: str, *, require_account: bool = False) -> None:
+        if require_account or self.expected_session is not None:
             from kiros.team_work import verify_account
 
             await verify_account(self, principal)
@@ -526,11 +527,15 @@ def turn_request(
     timeout: float,
     model: str | None = None,
     tools: tuple[str, ...] = (),
+    output: str | None = None,
+    task_id: str | None = None,
 ) -> dict:
-    task_id = "kiros-" + uuid.uuid4().hex
+    task_id = task_id or "kiros-" + uuid.uuid4().hex
     arguments: dict[str, Any] = {"agent": agent, "prompt": prompt, "cwd": cwd, "timeout": timeout}
     if model:
         arguments["model"] = model
+    if output:
+        arguments["output"] = output
     if tools:
         arguments["mcp_operations"] = list(tools)
         # Writes need KiraBridge's explicit local-tools scope; reads do not.
@@ -559,23 +564,40 @@ async def ask(
     sleep=asyncio.sleep,
     model: str | None = None,
     tools: tuple[str, ...] = (),
+    output: str | None = None,
+    task_id: str | None = None,
+    wait_for_approval: bool = True,
 ) -> dict:
     """One KirOS turn through KiraBridge; returns the final task (never resent)."""
-    arguments = turn_request(agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools)
+    fixed_task_id = task_id
+    arguments = turn_request(
+        agent,
+        prompt,
+        cwd=cwd,
+        timeout=timeout,
+        model=model,
+        tools=tools,
+        output=output,
+        task_id=task_id,
+    )
     task_id = arguments["request"]["task_id"]
     deadline = clock() + timeout + 60
     async with connection(
         principal=principal, config_path=config_path, pool_factory=pool_factory
     ) as invoke:
-        await invoke.verify_bound(principal)
+        await invoke.verify_bound(principal, require_account=fixed_task_id is not None)
         task = await invoke("task_request", arguments)
         if task.get("approval_required") and on_approval is not None:
             on_approval(task.get("local_approval_url") or "")
         while not task.get("error") and task.get("state") not in TERMINAL_STATES:
+            if task.get("approval_required") and not wait_for_approval:
+                break
             if clock() >= deadline:
                 raise KirosError("send.unconfirmed", task=task_id)
             await sleep(POLL_INTERVAL)
             task = await invoke("task_get", {"task_id": task_id})
+    if fixed_task_id is not None and task.get("id") not in (None, fixed_task_id):
+        raise KirosError("send.unconfirmed", task=task_id)
     return {**task, "id": task.get("id") or task_id}
 
 
@@ -588,53 +610,97 @@ class Model:
 
 @dataclass(frozen=True)
 class Engine:
-    """KiraBridge's OpenRouter agent that runs KirOS turns, and what it offers."""
+    """An API profile granted by the KiraBridge agent inventory."""
 
     agent: str
     configured_model: str | None
     models: tuple[Model, ...]
     tool_operations: tuple[str, ...]
+    kind: str = "openrouter_api"
+    speech_model: str | None = None
 
     def model(self, model_id: str) -> Model | None:
         return next((m for m in self.models if m.id == model_id), None)
 
 
-async def engine(**options) -> Engine:
-    """The permitted ``openrouter_api`` agent (``openrouter`` first) from the inventory."""
+_API_KINDS = frozenset({"openrouter_api", "groq_api"})
+
+
+async def engines(**options) -> tuple[Engine, ...]:
+    """Read granted API aliases. KiraBridge retains endpoint and credential selection."""
     result = await call("agent_inventory", {}, **options)
     if result.get("error"):
         raise _bridge_error(SimpleNamespace(code=result["error"].get("code")))
     candidates = []
+    missing_models = False
     for item in result.get("agents") or []:
-        if not isinstance(item, dict) or item.get("kind") != "openrouter_api":
+        if not isinstance(item, dict):
+            continue
+        agent, kind = item.get("id"), item.get("kind")
+        if not (
+            isinstance(agent, str)
+            and API_PROFILE_ID.fullmatch(agent)
+            and isinstance(kind, str)
+            and kind in _API_KINDS
+        ):
             continue
         handoff = item.get("visible_handoff")
         permission = handoff.get("permission") if isinstance(handoff, dict) else None
         if not isinstance(permission, dict) or permission.get("authorized") is not True:
             continue
-        if isinstance(item.get("id"), str):
-            candidates.append(item)
+        configured = item.get("configured_model")
+        configured = configured if isinstance(configured, str) else None
+        if kind == "groq_api":
+            # The Groq inventory reports its configured model, with no list of choices.
+            if configured:
+                candidates.append(Engine(agent, configured, (), (), kind))
+            continue
+        rows = item.get("selectable_models")
+        if not isinstance(rows, list):
+            missing_models = True
+            continue
+        models = tuple(
+            Model(visible(row["id"])[:128], row.get("paid") is True, row.get("tools") is True)
+            for row in rows
+            if isinstance(row, dict) and isinstance(row.get("id"), str)
+        )
+        operations = tuple(
+            op for op in item.get("tool_operations") or [] if isinstance(op, str) and op.isascii()
+        )
+        speech_model = item.get("speech_model")
+        candidates.append(
+            Engine(
+                agent,
+                configured,
+                models,
+                operations,
+                kind,
+                speech_model if isinstance(speech_model, str) else None,
+            )
+        )
     if not candidates:
-        raise KirosError("engine.missing")
-    item = min(candidates, key=lambda c: (c["id"] != "openrouter", c["id"]))
-    rows = item.get("selectable_models")
-    if not isinstance(rows, list):
-        raise KirosError("engine.old")
-    models = tuple(
-        Model(visible(row["id"])[:128], row.get("paid") is True, row.get("tools") is True)
-        for row in rows
-        if isinstance(row, dict) and isinstance(row.get("id"), str)
+        raise KirosError("engine.old" if missing_models else "engine.missing")
+    return tuple(
+        sorted(
+            candidates, key=lambda e: (e.kind != "openrouter_api", e.agent != "openrouter", e.agent)
+        )
     )
-    operations = tuple(
-        op for op in item.get("tool_operations") or [] if isinstance(op, str) and op.isascii()
-    )
-    configured = item.get("configured_model")
-    return Engine(
-        agent=item["id"],
-        configured_model=configured if isinstance(configured, str) else None,
-        models=models,
-        tool_operations=operations,
-    )
+
+
+def default_engine(offered: tuple[Engine, ...]) -> Engine | None:
+    return next((profile for profile in offered if profile.kind == "openrouter_api"), None)
+
+
+async def engine(*, agent: str | None = None, **options) -> Engine:
+    """Choose an exact authorized alias or the existing OpenRouter default."""
+    offered = await engines(**options)
+    if agent is None:
+        selected = default_engine(offered)
+    else:
+        selected = next((profile for profile in offered if profile.agent == agent), None)
+    if selected is None:
+        raise KirosError("engine.missing" if agent is None else "repl.api_unknown")
+    return selected
 
 
 async def list_tools(

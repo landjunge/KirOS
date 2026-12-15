@@ -832,3 +832,14 @@ def test_no_write_without_sender_contract(pool, capsys, argv, tool, marker):
     assert Pool.order == ["session_whoami"] and not Pool.calls
     err = capsys.readouterr().err
     assert "expected_sender" in err and "--key" not in err
+
+
+def test_coordinator_status_prints_exact_kiros_direct_session():
+    selected = {"session_id": "codex#15", "addressing": "recipient_session"}
+    result = team_work.format_status(dict(STATUS, session=None, kiros_coordinator=selected))
+    direct = [line.strip() for line in result if "codex#15" in line]
+    assert len(direct) == 1
+    assert direct[0] in {
+        "KirOS session for direct messages · codex#15",
+        "KirOS-Sitzung für direkte Nachrichten · codex#15",
+    }

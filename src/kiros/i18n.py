@@ -7,16 +7,20 @@ _language = "de"
 
 _CATALOG: dict[str, dict[str, str]] = {
     "de": {
-        "engine.missing": "KiraBridge stellt KirOS keinen freigegebenen OpenRouter-Agenten bereit.",
+        "engine.missing": "KiraBridge stellt KirOS kein freigegebenes API-Profil bereit.",
         "engine.old": "Diese KiraBridge-Version nennt noch keine wählbaren Modelle; "
         "bitte aktualisieren.",
         "footer.tool_calls": "Werkzeuge: {calls}",
+        "help.api": "Freigegebenes KiraBridge-API-Profil (/api zeigt die Profile)",
         "help.model": "Modell aus der geprüften KiraBridge-Liste (/model zeigt sie)",
         "help.tools": "Dateiwerkzeuge von KiraBridge einschalten (Lesen, Schreiben nach Freigabe)",
         "model.free": "kostenlos",
         "model.paid": "kostenpflichtig",
         "model.tools": "Werkzeuge",
         "model.unknown": "Modell {model} steht nicht auf der KiraBridge-Liste; /model zeigt sie.",
+        "repl.api_unknown": "API-Profil nicht verfügbar. /api zeigt freigegebene Profile.",
+        "repl.api_selected": "API-Profil {agent} · Modell {model}",
+        "repl.model_fixed": "Dieses API-Profil verwendet das konfigurierte Modell {model}.",
         "repl.model": "Modell: {model}",
         "repl.tools_off": "Werkzeuge aus.",
         "repl.tools_on": "Werkzeuge an.",
@@ -51,12 +55,47 @@ _CATALOG: dict[str, dict[str, str]] = {
         "repl.session": "KirOS · Sitzung {session}",
         "err.workdir": "Arbeitsordner nicht gefunden: {path}",
         "help.prompt": "Einzelner Prompt; ohne Prompt startet die Sitzung",
+        "help.order_id": "Vorhandene Auftrags-ID für einen Einzelauftrag mit JSON-Ausgabe",
+        "help.instructions_file": "Gespeicherte UTF-8-Anweisungen für einen Einzelauftrag",
+        "help.order_profile": "Gespeichertes Auftragsprofil auswählen",
+        "help.speech_file": "Gesprochene Ausgabe in eine neue MP3-Datei schreiben",
+        "speech.destination": "Der MP3-Zielpfad ist nicht verfügbar.",
+        "speech.unavailable": "Für dieses API-Profil ist keine Sprachausgabe freigegeben.",
+        "speech.tools": "Sprachausgabe verarbeitet Text ohne Werkzeuge.",
+        "speech.model": "Das gewählte Modell entspricht nicht dem freigegebenen Sprachmodell.",
+        "speech.unconfirmed": "Die Audiodatei aus dem Auftrag konnte nicht bestätigt werden.",
+        "speech.recover_help": "Sprachausgabe eines abgeschlossenen Auftrags erneut speichern",
+        "speech.recover_usage": "Verwendung mit --recover-speech TASK_ID und --speech-file MP3.",
+        "speech.recover_task": "Sprachausgabe für Auftrag {task} kann erneut gespeichert werden.",
+        "speech.saved": "Sprachausgabe gespeichert unter {path}",
+        "order.profile_unknown": "Auftragsprofil fehlt in der KirOS-Konfiguration.",
+        "order.instructions_unreadable": "Die Instruktionsdatei ist keine lesbare reguläre Datei.",
+        "order.instructions_not_text": "Die Instruktionsdatei benötigt nichtleeren UTF-8-Text.",
+        "help.allow_tool": "Dateioperation für den Auftrag freigeben (wiederholbar)",
+        "order.usage": "Ein Auftrag benötigt eine gültige --order-id und --principal. "
+        "--order-profile, --instructions-file, --speech-file und --allow-tool "
+        "gelten nur für Aufträge.",
+        "order.tool_unavailable": "Eine gewählte Dateioperation ist für diesen Auftrag "
+        "nicht freigegeben.",
         "help.subcommands": "Weitere Befehle: team, mcp, host (jeweils --help).",
         "mcp.arguments": "Die Argumente müssen ein JSON-Objekt sein.",
         "mcp.description": "MCP-Werkzeuge des lokalen KiraBridge-Dienstes nutzen",
         "mcp.help.call": "Ein Werkzeug mit JSON-Argumenten aufrufen",
         "mcp.help.tools": "Freigegebene Werkzeuge auflisten",
+        "chain.usage": "2 bis 8 Schritte als JSON-Liste mit prompt oder speech_file.",
+        "chain.default_usage": "Verwendung: /chain-default [text|speech PROFIL|-]",
+        "chain.no_default": "Für {capability} fehlt ein API-Profil oder eine Standardroute.",
+        "chain.default": "{capability} · {agent}",
+        "chain.step": "Schritt {index}/{total} · {agent}",
+        "chain.paused": "Schritt {index} pausiert. Nach Budgetfreigabe /chain-resume eingeben.",
+        "chain.resume_missing": "Keine pausierte Auftragsfolge für /chain-resume verfügbar.",
+        "chain.resume_context": "Das Gespräch wurde seit der Pause geändert.",
+        "chain.stopped": "Auftrag bei Schritt {index} angehalten.",
         "repl.help": "Befehle:\n"
+        "  /api [PROFIL]  Freigegebene API-Profile anzeigen oder wechseln\n"
+        "  /chain JSON    Mehrere API-Schritte ausführen\n"
+        "  /chain-resume  Fortsetzung eines durch das Budget pausierten Auftrags\n"
+        "  /chain-default [text|speech PROFIL|-]  Standardrouten dieser Sitzung\n"
         "  /model [ID]    Modelle anzeigen oder wechseln\n"
         "  /tools [on|off]  Dateiwerkzeuge von KiraBridge\n"
         "  /cost          Tokens und gemeldete Kosten dieser Sitzung\n"
@@ -117,6 +156,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "work.help.failed": "Als fehlgeschlagen melden statt als erfolgreich",
         "work.help.coordinator": "Koordination lesen oder die Koordinatorrolle anbieten",
         "work.help.status": "Koordinator, Kandidaten, Übergabe und Codex-Verlauf zeigen",
+        "work.kiros_coordinator": "KirOS-Sitzung für direkte Nachrichten · {session}",
         "work.threads.header": "Codex-Threads (historisch, Live-Status unbekannt)",
         "work.threads.unavailable": "Codex-Threads: keine Auskunft verfügbar",
         "work.threads.empty": "Codex-Threads: keine Beobachtungen gemeldet",
@@ -227,7 +267,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "host.overview.unknown": "Unbekannt",
         "host.overview.empty": "Keine Profile.",
         "host.session_conflict": "Die bereits belegte Sitzung konnte nicht bestätigt werden.",
-        "host.session_visible_required": "Starte neue CLI-Sitzungen auf dem Mac im sichtbaren KirOS-Terminal.",
+        "host.session_visible_required": "Starte neue CLI-Sitzungen auf dem Mac "
+        "im sichtbaren KirOS-Terminal.",
         "host.prepare_failed": "KiraBridge konnte den Sitzungsstart nicht vorbereiten.",
         "host.owner": "Owner muss python oder swift sein.",
         "host.session_invalid": "Ungültige Sitzungskennung.",
@@ -267,15 +308,19 @@ _CATALOG: dict[str, dict[str, str]] = {
         "host.action": "Unbekannte Host-Aktion.",
     },
     "en": {
-        "engine.missing": "KiraBridge provides no permitted OpenRouter agent for KirOS.",
+        "engine.missing": "KiraBridge provides no permitted API profile for KirOS.",
         "engine.old": "This KiraBridge version lists no selectable models yet; please update.",
         "footer.tool_calls": "tools: {calls}",
+        "help.api": "Permitted KiraBridge API profile (/api lists the profiles)",
         "help.model": "Model from KiraBridge's reviewed list (/model shows it)",
         "help.tools": "Switch on KiraBridge's file tools (read; writes after approval)",
         "model.free": "free",
         "model.paid": "paid",
         "model.tools": "tools",
         "model.unknown": "Model {model} is not on the KiraBridge list; /model shows it.",
+        "repl.api_unknown": "API profile unavailable. Use /api to list permitted profiles.",
+        "repl.api_selected": "API profile {agent} · Model {model}",
+        "repl.model_fixed": "This API profile uses its configured model {model}.",
         "repl.model": "Model: {model}",
         "repl.tools_off": "Tools off.",
         "repl.tools_on": "Tools on.",
@@ -309,12 +354,46 @@ _CATALOG: dict[str, dict[str, str]] = {
         "repl.session": "KirOS · session {session}",
         "err.workdir": "Working folder not found: {path}",
         "help.prompt": "Single prompt; without one the session starts",
+        "help.order_id": "Existing order ID for a single order with JSON output",
+        "help.instructions_file": "Saved UTF-8 instructions for a single order",
+        "help.order_profile": "Select a saved order profile",
+        "help.speech_file": "Save spoken output to a new MP3 file",
+        "speech.destination": "The MP3 destination is unavailable.",
+        "speech.unavailable": "Speech output is not authorized for this API profile.",
+        "speech.tools": "Speech synthesis accepts text without tools.",
+        "speech.model": "The specified model does not match the authorized speech model.",
+        "speech.unconfirmed": "The audio delivered by this task could not be verified.",
+        "speech.recover_help": "Save speech from a completed task",
+        "speech.recover_usage": "Use --recover-speech TASK_ID with --speech-file MP3.",
+        "speech.recover_task": "Speech from task {task} can be saved again.",
+        "speech.saved": "Speech audio saved to {path}",
+        "order.profile_unknown": "The order profile is missing from the KirOS configuration.",
+        "order.instructions_unreadable": "The instructions file is not a readable regular file.",
+        "order.instructions_not_text": "The instructions file must contain nonempty UTF-8 text.",
+        "help.allow_tool": "Allow one file operation for the order (repeatable)",
+        "order.usage": "An order requires a valid --order-id and --principal. "
+        "--order-profile, --instructions-file, --speech-file and --allow-tool "
+        "only apply to orders.",
+        "order.tool_unavailable": "A selected file operation is unavailable for this order.",
         "help.subcommands": "More commands: team, mcp, host (each with --help).",
         "mcp.arguments": "The arguments must be a JSON object.",
         "mcp.description": "Use the MCP tools of the local KiraBridge service",
         "mcp.help.call": "Call one tool with JSON arguments",
         "mcp.help.tools": "List the granted tools",
+        "chain.usage": "Provide 2 to 8 steps as a JSON list with prompt or speech_file.",
+        "chain.default_usage": "Usage: /chain-default [text|speech PROFILE|-]",
+        "chain.no_default": "Choose an API profile or configure a default for {capability}.",
+        "chain.default": "{capability} · {agent}",
+        "chain.step": "Step {index}/{total} · {agent}",
+        "chain.paused": "Step {index} paused. Use /chain-resume after budget approval.",
+        "chain.resume_missing": "No paused chain available for /chain-resume.",
+        "chain.resume_context": "Conversation context changed since the pause.",
+        "chain.stopped": "Order stopped at step {index}.",
         "repl.help": "Commands:\n"
+        "  /api [PROFILE] list or switch permitted API profiles\n"
+        "  /chain JSON    Run multiple API steps\n"
+        "  /chain-resume  Resume a chain paused by the budget gate\n"
+        "  /chain-default [text|speech PROFILE|-]  Default routes for this session\n"
         "  /model [ID]    list or switch the model\n"
         "  /tools [on|off]  KiraBridge's file tools\n"
         "  /cost          tokens and reported cost of this session\n"
@@ -373,6 +452,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "work.help.failed": "Report failure instead of success",
         "work.help.coordinator": "Read coordination or offer the coordinator role",
         "work.help.status": "Show coordinator, candidates, handoff and Codex history",
+        "work.kiros_coordinator": "KirOS session for direct messages · {session}",
         "work.threads.header": "Codex threads (historical, live state unknown)",
         "work.threads.unavailable": "Codex threads: information unavailable",
         "work.threads.empty": "Codex threads: no observations reported",
@@ -483,7 +563,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "host.overview.unknown": "Unknown",
         "host.overview.empty": "No profiles.",
         "host.session_conflict": "The existing session could not be verified.",
-        "host.session_visible_required": "Start new CLI sessions on Mac in the visible KirOS terminal.",
+        "host.session_visible_required": "Start new CLI sessions on Mac "
+        "in the visible KirOS terminal.",
         "host.prepare_failed": "KiraBridge could not prepare the session launch.",
         "host.owner": "Owner must be python or swift.",
         "host.session_invalid": "Invalid session identity.",

@@ -1,16 +1,18 @@
 # KirOS UI schema
 
-The KirOS Family workspace hosts its own CLI sessions. The bundled `kiros` executable still provides an OpenRouter chat and commands for Team and MCP. `python -m kiros.cli` shares the [CLI entry point](../src/kiros/cli.py). German is the default output language. Use `--lang en` or set `language = "en"` in the config for English. [Text catalog](../src/kiros/i18n.py)
+The KirOS Family workspace hosts its own CLI sessions. The bundled `kiros` executable still provides an API chat and commands for Team and MCP. `python -m kiros.cli` shares the [CLI entry point](../src/kiros/cli.py). German is the default output language. Use `--lang en` or set `language = "en"` in the config for English. [Text catalog](../src/kiros/i18n.py)
 
-Each OpenRouter chat turn is one `agent.execute` task for KiraBridge's OpenRouter agent. Keys, the model list, file tools, approvals and the TollGate budget check come through KiraBridge. Chat history stays in the running process. The separate Codex pilot stores task evidence locally. [Specification](SPEC.md) · [Codex pilot](CODEX-HOST.md)
+Each chat turn is one `agent.execute` task for the active KiraBridge API profile. OpenRouter is the default when configured and authorized. Keys, the model list, file tools, approvals and the TollGate budget check come through KiraBridge. Chat history stays in the running process. The separate Codex pilot stores task evidence locally. [Specification](SPEC.md) · [Codex pilot](CODEX-HOST.md)
 
 ## Terminal commands
 
 | Entry | Behavior |
 | --- | --- |
-| `kiros --help` | Shows the prompt argument and the model, tools, principal, bridge-config, language and workdir flags, plus the subcommand list. `kiros --version` prints `kiros 0.1.0` without contacting KiraBridge. |
-| `kiros "PROMPT"` | Sends one turn to KiraBridge's permitted `openrouter_api` agent (`openrouter` preferred) with the chosen model (`--model`, config `model`, else KiraBridge's configured model) and, with `--tools` or config `tools = true`, the agent's granted file operations. It waits for the task to end and prints the answer, then a footer `KirOS · model · tokens · tools: N · cost · TollGate: decision` on stdout. A model outside KiraBridge's list, or tools with a model or agent that cannot use them, exits 2 before anything is sent. Errors go to stderr; a failed task, an empty answer or an unreachable service exits 2; Ctrl-C exits 130 without resending. |
-| `kiros` | Opens the `kiros>` prompt. Enter submits a nonempty line with the last 8 turns as context. `/quit`, Ctrl-D or Ctrl-C at the prompt closes the session. Ctrl-C during a turn stops waiting and returns to the prompt; the accepted task keeps running in KiraBridge. Line editing uses `readline`; no readline history file is kept. |
+| `kiros --help` | Shows the prompt argument and the chat, order and connection options, plus the subcommand list. `kiros --version` prints `kiros 0.1.0` without contacting KiraBridge. |
+| `kiros "PROMPT"` | Sends one turn to the permitted KiraBridge API profile selected by `--api PROFILE` (`openrouter` preferred by default), with the chosen model (`--model`, config `model`, else KiraBridge's configured model) and, with `--tools` or config `tools = true`, the agent's granted file operations. It waits for the task to end and prints the answer, then a footer `KirOS · model · tokens · tools: N · cost · TollGate: decision` on stdout. A model outside KiraBridge's list, or tools with a model or agent that cannot use them, exits 2 before anything is sent. Errors go to stderr; a failed task, an empty answer or an unreachable service exits 2; Ctrl-C exits 130 without resending. |
+| `kiros --order-id JOB --principal PRINCIPAL [--speech-file MP3] [--order-profile PROFILE] [--instructions-file FILE] [--allow-tool OPERATION …] ["PROMPT"]` | Runs one existing order through the same KiraBridge engine and model checks. `--api PROFILE` selects an authorized profile for the order. `--instructions-file` reads one local nonempty regular UTF-8 file, such as a saved prompt or skill document, as the prompt or as instructions before the optional prompt. Tool grants still come from KiraBridge's policy and `--allow-tool`. Each `--allow-tool` adds one operation from the principal's authorized inventory. With zero operations selected, the order runs without file tools. Prints one JSON result with `order_id`, `task_id`, `state`, `success`, `text`, `error` and available model, usage and TollGate evidence. |
+| `kiros [--api PROFILE]` | Opens the `kiros>` prompt with the default or explicitly selected API profile. Enter submits a nonempty line with the last 8 turns as context. `/quit`, Ctrl-D or Ctrl-C at the prompt closes the session. Ctrl-C during a turn stops waiting and returns to the prompt; the accepted task keeps running in KiraBridge. Line editing uses `readline`; no readline history file is kept. |
+| `/api [PROFILE]` | Lists the API aliases granted by KiraBridge, with the current profile marked `*`. Select an alias for the next turn. OpenRouter aliases can use distinct KiraBridge credential routes. A configured Groq alias uses its own API and default model. Switching profile preserves chat history and uses the new profile's default model. Turn tools must be available on the selected profile. Credentials stay in KiraBridge. |
 | `/model [ID]` | Lists KiraBridge's selectable models (`*` current; free/paid, tools), or switches to one of them. |
 | `/tools [on\|off]` | Shows or switches KiraBridge's file tools for the next turns; `on` needs a model with tools. KiraBridge limits file operations to the task's working directory; KirOS refuses tools when that is the home folder or `/`. |
 | `/cost`, `/new`, `/help` | Show the session's summed tokens and reported cost, clear the context, or list the commands. |
@@ -23,7 +25,7 @@ Each OpenRouter chat turn is one `agent.execute` task for KiraBridge's OpenRoute
 | `kiros team claim TEAM WORK [--key K]` | Acknowledges manually assigned work through `team_work_claim`. KiraBridge accepts it only from the manual assignee, so pass `--principal` as that identity (for example `--principal claude`). |
 | `kiros team progress TEAM WORK TEXT… [--blocked] [--key K]` | Reports one printable single-line status (1–240 characters) through `team_work_progress`, or a temporary blocker with `--blocked`. It never ends the work. KiraBridge requires active, accepted work. |
 | `kiros team complete TEAM WORK [TEXT…] [--failed] [--key K]` | Reports the result (up to 65536 characters, may be empty) through `team_work_complete`, or a failure with `--failed`. Put `--failed` after the text. The evidence stays an assignee report. |
-| `kiros team coordinator status TEAM [--json]` | Reads `team_coordinator_status`: coordinator, revision, whether this identity may manage, the current session, a pending handoff and the eligible session candidates. The same read may include historical `codex_threads` for the owner and current coordinator. Text shows up to 20 rows in server order (newest first), with principal, source, `cli_session_id`, `provider_session_id`, `thread_id`, generation (including zero), `observed_at` (Unix seconds) and `work_id`. Live state is always unknown. Only `candidates` supplies handoff targets. Missing or invalid IDs and numbers show `?`. IDs over 36 characters show a middle ellipsis. Absent history and an empty array have separate messages. `codex_threads_truncated` or local overflow triggers a notice, and an absent or invalid flag leaves completeness unknown. No extra reads or probes. JSON preserves the response. |
+| `kiros team coordinator status TEAM [--json]` | Reads `team_coordinator_status`: coordinator, revision, whether this identity may manage, the current session, a pending handoff and the eligible session candidates. The same read may include historical `codex_threads` for the owner and current coordinator. Text shows up to 20 rows in server order (newest first), with principal, source, `cli_session_id`, `provider_session_id`, `thread_id`, generation (including zero), `observed_at` (Unix seconds) and `work_id`. With a verified selected KirOS coordinator, text also shows the exact session for direct messages. Historical rows retain unknown live state. Only `candidates` supplies handoff targets. Missing or invalid IDs and numbers show `?`. IDs over 36 characters show a middle ellipsis. Absent history and an empty array have separate messages. `codex_threads_truncated` or local overflow triggers a notice, and an absent or invalid flag leaves completeness unknown. No extra reads or probes. JSON preserves the response. |
 | `kiros team coordinator handoff TEAM PRINCIPAL SESSION [--state TEXT] [--key K]` | Reads the status once, then offers that listed session (`PRINCIPAL`, `SESSION`; `SESSION` is the provider session id from the status, letters, digits and `. _ : -` starting with a letter or digit, at most 256 characters and no `#`, e.g. `claude-2`, checked against KiraBridge's `TeamCoordinatorHandoff` before any call) the coordinator role through `team_coordinator_handoff`, using the generation and revision just read. It sends nothing when the identity may not manage, a handoff is pending, the session is not exactly one listed candidate or the revision or generation is unreadable. The role changes only after the target accepts. |
 | Sender session for Team and MCP commands | `--session-file FILE` before `team` or `mcp`, or on the action, overrides `KIRABRIDGE_SESSION_FILE` for this invocation. The expected sender ID comes from the same configured peer used for the call. A bound write requires an exact principal and session match from `session_whoami` before dispatch, including before handoff status lookup. A different or absent session stops the command with exit 2, without exposing credentials or retrying. `--assignee-session` selects only the recipient of an assignment. |
 | Account check for the writing commands | `assign`, `claim`, `progress`, `complete` and `handoff` first call `session_whoami` on the same connection. The returned principal must equal the requested one (`--principal`, default `kiros` or `local`) and the answer must contain the field `session`: a local id such as `claude#2`, or an explicit `null` for the legacy path of a client without a session. A missing field is unreadable. Otherwise KirOS prints `Wrong account: KiraBridge knows this access as ACTUAL, but EXPECTED was requested. Nothing was sent.` (or that the check is unreadable or refused, with KiraBridge's code), exits 2 and sends nothing, so no idempotency key is spent and no outcome is unknown. `coordinator status` is a read and skips the check. |
@@ -31,6 +33,82 @@ Each OpenRouter chat turn is one `agent.execute` task for KiraBridge's OpenRoute
 | Retries for the six commands above | Every write is sent at most once with one idempotency key chosen before the call (`kiros-` plus a random id, or `--key`). Arguments are checked against KiraBridge's limits before any call. If the outcome cannot be read (transport failure, timeout, unreadable reply) KirOS prints that the result is unknown, shows the key and sends nothing again. Only the operator may repeat the exact request with `--key KEY`; KiraBridge then answers from its own record. A refusal from KiraBridge is final and prints its code. |
 | `kiros team codex-once TEAM MESSAGE --codex PATH --workdir PATH` | Opt-in pilot for one explicitly selected, unacknowledged Team question or work message from a recorded sender session, explicitly addressed to the authenticated `kiros#…` session. Uses the existing `KIRABRIDGE_SESSION_FILE` for authentication. Held, withdrawn or archived requests and concurrent direct transfers are excluded. History is never polled for work. A new read-only Codex thread requires a one-shot host claim. Without it, KirOS reports no confirmed request and leaves it unacknowledged. Recovery reuses the result already verified for that message. It acknowledges the original only after verifying the correlated Team reply. Output contains status and message IDs. |
 | `kiros mcp tools`, `kiros mcp call TOOL [JSON]` | Lists the service's granted MCP tools, or calls one with a JSON object and prints the JSON reply. A reply with `error` exits 2. |
+
+Order IDs accept up to 128 ASCII letters, digits, underscores and hyphens, beginning with a letter
+or digit. KirOS derives the KiraBridge task ID and idempotency key from the existing order ID and
+principal. Before submitting, KirOS checks the principal and any bound session on the task
+connection. After a timeout, use the same task ID to read its status. Repeating an order with the
+same principal and unchanged input addresses that same task. KiraBridge compares the effective
+prompt, including the contents read from the instructions file. Changes conflict with the original
+task's request. The complete prompt is limited to 256 KiB. A required approval returns
+`approval_required` through the JSON result. Provider failures include the classified provider, HTTP status and category when KiraBridge provides
+them. Exit status is 0 for success, 2 for an unsuccessful
+or unconfirmed result, and 130 if waiting was interrupted.
+
+An order profile can store a local instructions file and an explicit operation list. KirOS resolves
+relative paths from the configuration file's directory. The profile only requests the operations
+that KiraBridge currently authorizes. Supplying `--instructions-file` or `--allow-tool` replaces
+the corresponding value from the selected profile.
+
+```toml
+[order_profiles.hausmeister]
+instructions_file = "hausmeister.txt"
+allow_tools = []
+```
+
+With this profile, `kiros --order-id JOB --principal kiros --order-profile hausmeister "Auftrag"`
+reads the named UTF-8 instructions and runs the existing headless order.
+
+In the interactive chat, `/chain` runs one sequence of two to eight API
+steps. KirOS checks the profiles before the first step, uses each profile's configured model
+and retains earlier replies as conversation context for later steps. The regular chat's
+tool selection and KiraBridge permissions apply. It stops at the first unsuccessful or
+unconfirmed result and keeps completed replies in the conversation.
+
+```text
+/chain [{"api":"openrouter","prompt":"Summarize the supplied project status."},{"api":"groq","prompt":"Find any contradictions in the summary."}]
+```
+
+On macOS, KirOS reads its preferences from
+`~/Library/Application Support/KiraBridge Family/KirOS/config.toml`.
+An existing legacy config is read when the new file is absent. Environment
+overrides still take precedence.
+
+Store default API profile names in `config.toml` under `[api_defaults]` with the keys
+`text` and `speech`. KirOS uses those routes for new chats, unattended orders and chain
+steps of the matching capability. `--api PROFILE` overrides the route for the chat or
+order. Within a chain, the step's `api` overrides the matching default.
+
+If KiraBridge reports that the user-set budget was reached before dispatch,
+`/chain-resume` continues at the paused step after budget approval. Keep the
+same chat while paused. Completed steps stay in the
+conversation and the command rechecks the remaining profiles.
+
+Use `/chain-default text PROFILE` and `/chain-default speech PROFILE` to configure the
+default profiles for the current KirOS session. A step with `speech_file` uses the
+speech capability. A text step uses the text capability. An explicit `api` takes
+precedence. Run `/chain-default` to list the defaults or use `-` as the profile to
+clear a default. Each chain resolves the profiles against the current KiraBridge
+inventory before dispatch.
+
+An order with `--speech-file output.mp3` sends the literal prompt to the selected API profile's
+explicitly configured speech model. KirOS checks the returned MP3 length and checksum before
+saving it at the specified new path. In `/chain`, give a speech step a `speech_file` path and
+optionally a literal `prompt`. Without a prompt, KirOS speaks only the preceding text reply.
+
+```text
+/chain [{"api":"openrouter","prompt":"Write one sentence about the project."},{"api":"openrouter-speech","speech_file":"report.mp3"}]
+```
+
+Use `kiros --recover-speech TASK_ID --speech-file NEW.mp3` to save a completed
+speech result from KiraBridge after an export failure. This reads the existing
+task using the current principal and makes no provider request.
+
+The audio bytes stay out of subsequent text prompts. Both surfaces use the existing
+`agent.execute` task and its result. Set `"tools": false` on a text step to omit file tools for that API. Text
+steps otherwise use the chat setting unless they explicitly set `"tools": true`.
+Speech steps always omit file tools. On resume, KirOS rechecks the operations
+originally selected for each remaining step.
 
 ## Session host (`kiros host`)
 
@@ -84,10 +162,13 @@ In `host overview --json`, team-level `bridge_team_id` and `thread_id` describe 
 
 | Item | Behavior |
 | --- | --- |
-| Turn | `task_request` with `operation = "agent.execute"` and `{agent, prompt, cwd, timeout}` (300 s), plus `model` when chosen and `mcp_operations` / `local_tools` (true only with `file.write` or `file.mkdir`) when tools are on. The agent, its models and file operations come from `agent_inventory` (`selectable_models`, `tool_operations`), read once per process; task ID = idempotency key, then `task_get` every second until `completed`, `failed`, `blocked`, `unknown` or `cancelled`. After timeout + 60 s KirOS stops waiting with "outcome unknown"; nothing is sent again. |
+| Turn | `task_request` with `operation = "agent.execute"` and `{agent, prompt, cwd, timeout}` (300 s), plus `model` when chosen and `mcp_operations` / `local_tools` (true only with `file.write` or `file.mkdir`) when tools are on. API profiles, available models and file operations come from `agent_inventory`. KirOS caches the active profile and reads the inventory again for `/api`; task ID = idempotency key, then `task_get` every second until `completed`, `failed`, `blocked`, `unknown` or `cancelled`. After timeout + 60 s KirOS stops waiting with "outcome unknown"; nothing is sent again. |
 | Approval | If KiraBridge reports `approval_required`, KirOS prints the local approval link once and keeps waiting. |
 | Connection | `--principal` (default `kiros` once KiraBridge knows it, else `local`) through the KiraBridge config (`--bridge-config`, else `KIRABRIDGE_CONFIG` or the installed config), like `kirabridge team`. Missing config or credentials and an unreachable service print one line and exit 2, without paths or tokens. [Coordinator](../src/kiros/coordinator.py) |
 | Untrusted text | Answers, model names, agent names and messages are printed with control characters escaped. |
+
+The shared turn API for OpenRouter and Groq chat profiles accepts text prompts.
+
 
 ## Configuration
 

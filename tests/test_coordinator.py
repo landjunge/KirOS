@@ -245,6 +245,56 @@ async def test_ask_gives_up_waiting_but_never_resends(daemon, monkeypatch):
     assert [tool for tool, _ in FakePool.calls].count("task_request") == 1
 
 
+async def test_order_submits_fixed_task_id_and_returns_if_approval_is_required(daemon, monkeypatch):
+    monkeypatch.setattr(coordinator, "MCPClientPool", TurnPool)
+    TurnPool.replies = [
+        {"principal": "local", "session": None},
+        {"state": "created", "approval_required": True},
+    ]
+    task = await coordinator.ask(
+        "openrouter",
+        "hi",
+        cwd="/w",
+        timeout=30,
+        task_id="kiros-order-existing",
+        wait_for_approval=False,
+    )
+    identity, (tool, arguments) = FakePool.calls
+    assert identity == ("session_whoami", {})
+    assert tool == "task_request" and task["approval_required"] is True
+    assert task["id"] == arguments["request"]["task_id"] == arguments["request"]["idempotency_key"]
+
+
+async def test_order_rejects_an_outcome_for_another_task(daemon, monkeypatch):
+    monkeypatch.setattr(coordinator, "MCPClientPool", TurnPool)
+    TurnPool.replies = [
+        {"principal": "local", "session": None},
+        {"id": "different", "state": "completed", "result": {"text": "elsewhere"}},
+    ]
+    with pytest.raises(KirosError) as error:
+        await coordinator.ask(
+            "openrouter", "hi", cwd="/w", timeout=30, task_id="kiros-order-existing"
+        )
+    assert error.value.key == "send.unconfirmed"
+    assert [tool for tool, _ in FakePool.calls] == ["session_whoami", "task_request"]
+
+
+async def test_order_rejects_the_wrong_account_before_dispatch(daemon, monkeypatch):
+    monkeypatch.setattr(coordinator, "MCPClientPool", TurnPool)
+    TurnPool.replies = [{"principal": "local", "session": None}]
+    with pytest.raises(KirosError) as error:
+        await coordinator.ask(
+            "openrouter",
+            "hi",
+            cwd="/w",
+            timeout=30,
+            task_id="kiros-order-existing",
+            principal="housekeeper",
+        )
+    assert error.value.key == "work.wrong_account"
+    assert FakePool.calls == [("session_whoami", {})]
+
+
 def _inventory(**extra):
     return {
         "agents": [
@@ -1025,3 +1075,27 @@ def test_overview_direct_invalid_report_preserves_receipt(daemon, capsys, proof)
 def test_overview_direct_report_needs_targeted_receipt(daemon, capsys, changes):
     data = detail_json(capsys, work_row(progress_evidence=progress_proof(), **changes))
     assert data["activity"] == data["live"] == "unknown"
+
+
+async def test_engines_only_offers_granted_api_aliases(daemon):
+    inventory = _inventory()
+    authorized = {"visible_handoff": {"permission": {"authorized": True}}}
+    inventory["agents"].extend(
+        [
+            {**inventory["agents"][1], "id": "openrouter-project"},
+            {"id": "groq", "kind": "groq_api", "configured_model": "groq-model", **authorized},
+            {"id": "groq-unconfigured", "kind": "groq_api", **authorized},
+            {"id": "groq-denied", "kind": "groq_api", "configured_model": "different"},
+            {"id": "broken", "kind": {}},
+        ]
+    )
+    FakePool.reply = inventory
+    primary, alternate, groq = await coordinator.engines()
+    assert (primary.agent, alternate.agent, groq.agent) == (
+        "openrouter",
+        "openrouter-project",
+        "groq",
+    )
+    assert alternate.models == primary.models
+    assert groq.configured_model == "groq-model" and not groq.tool_operations
+    assert FakePool.calls == [("agent_inventory", {})]
