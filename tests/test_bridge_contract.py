@@ -158,6 +158,26 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
             session_file = credential_path(config.data_dir, session)
             write_file(session_file, session, key)
             monkeypatch.setenv("KIRABRIDGE_SESSION_FILE", str(session_file))
+        budget_checks = []
+
+        async def budget_note(alias):
+            if with_speech and alias == "groq":
+                from kirabridge.agent_manager.tollgate_gate import check_budget
+
+                budget_checks.append(alias)
+                if len(budget_checks) == 1:
+
+                    def deny(_):
+                        return {
+                            "decision": "deny",
+                            "limit_source": "user_envelope",
+                            "day": {"spent_usd": "1", "limit_usd": "1"},
+                        }
+
+                    return await check_budget(lambda: deny, alias)
+            return None
+
+        monkeypatch.setattr(bridge.agents, "budget_note", budget_note)
         dispatched = []
         used_credentials = []
         openrouter = bridge.agents.adapters["openrouter_api"]
@@ -224,7 +244,8 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
                     },
                 ]
             )
-        lines = iter([*commands, "/chain " + json.dumps(steps), "/quit"])
+        tail = ["/chain-resume", "/quit"] if with_speech else ["/quit"]
+        lines = iter([*commands, "/chain " + json.dumps(steps), *tail])
         monkeypatch.setattr(builtins, "input", lambda _: next(lines))
         async with bridge:
             serving = asyncio.create_task(server.serve(sockets=[listener]))
@@ -266,6 +287,8 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
         assert destination.read_bytes() == second_destination.read_bytes() == mp3
         assert "synthetic-" not in captured.out
         assert "synthetic-" not in captured.err
+        assert budget_checks == ["groq", "groq"]
+        assert "Schritt 2 pausiert" in captured.err
         assert "Sprachausgabe gespeichert unter" in captured.out
         proof = os.environ.get("KIROS_TEST_MP3_OUTPUT")
         if proof:

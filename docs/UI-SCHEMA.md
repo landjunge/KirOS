@@ -74,6 +74,11 @@ Store default API profile names in `config.toml` under `[api_defaults]` with the
 steps of the matching capability. `--api PROFILE` overrides the route for the chat or
 order. Within a chain, the step's `api` overrides the matching default.
 
+If KiraBridge reports that the user-set budget was reached before dispatch,
+`/chain-resume` continues at the paused step after budget approval. Keep the
+same chat and tool selection while paused. Completed steps stay in the
+conversation and the command rechecks the remaining profiles.
+
 Use `/chain-default text PROFILE` and `/chain-default speech PROFILE` to configure the
 default profiles for the current KirOS session. A step with `speech_file` uses the
 speech capability. A text step uses the text capability. An explicit `api` takes

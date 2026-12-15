@@ -90,6 +90,14 @@ def _cost_status(session: Session) -> str:
     return t("cost.status", tokens=tokens, cost=cost)
 
 
+@dataclass(frozen=True)
+class ChainPause:
+    steps: tuple[tuple[str, str | None, Path | None], ...]
+    offset: int
+    history: tuple[tuple[str, str], ...]
+    tools: bool
+
+
 class Runtime:
     """The API profile selected for turns in the current KirOS process."""
 
@@ -97,6 +105,7 @@ class Runtime:
         self.options = options
         self._agent = agent
         self.chain_defaults: dict[str, str] = {}
+        self.chain_pause: ChainPause | None = None
         self._engine: coordinator.Engine | None = None
 
     async def engine(self) -> coordinator.Engine:
@@ -259,6 +268,8 @@ async def _send(
         on_approval=lambda url: print(t("send.approval", url=visible(url)), file=sys.stderr),
         speech_file=speech_file,
     )
+    if outcome is not None:
+        outcome["state"] = result.state
     if result.detail:
         print(str(result.detail), file=sys.stderr)
     if result.hint:
@@ -313,11 +324,16 @@ def _provider_hint(provider: dict, state: str | None) -> str | None:
 
 
 def _run_request(
-    session: Session, text: str, runtime: Runtime, *, speech_file: Path | None = None
+    session: Session,
+    text: str,
+    runtime: Runtime,
+    *,
+    speech_file: Path | None = None,
+    outcome: dict | None = None,
 ) -> bool | None:
     """Run one turn; Ctrl-C stops waiting (None). An accepted task is never resent."""
     try:
-        return asyncio.run(_send(session, text, runtime, speech_file=speech_file))
+        return asyncio.run(_send(session, text, runtime, outcome, speech_file=speech_file))
     except (KeyboardInterrupt, asyncio.CancelledError):
         print("\n" + t("send.cancelled", task="kirabridge tasks --state running"), file=sys.stderr)
         return None
@@ -558,24 +574,67 @@ def _run_chain(session: Session, argument: str, runtime: Runtime) -> None:
                 raise KirosError("speech.unavailable")
             elif session.tools:
                 raise KirosError("speech.tools")
-            prepared.append((selected, text, target))
+            prepared.append((selected.agent, text, target))
     except KirosError as exc:
         print(str(exc), file=sys.stderr)
         return
+    _dispatch_chain(session, runtime, tuple(prepared), offered)
+
+
+def _dispatch_chain(session, runtime, steps, offered, offset=0):
     original_model = session.model
     workflow = Runtime(runtime.options)
+    runtime.chain_pause = None
     try:
         session.model = None
-        for index, (route, text, target) in enumerate(prepared, 1):
-            print(t("chain.step", index=index, total=len(prepared), agent=route.agent), flush=True)
-            workflow.select_api(route)
+        for position in range(offset, len(steps)):
+            profile, text, target = steps[position]
+            index = position + 1
+            print(t("chain.step", index=index, total=len(steps), agent=profile), flush=True)
+            workflow.select_api(offered[profile])
             if text is None:
                 text = session.history[-1][1]
-            if _run_request(session, text, workflow, speech_file=target) is not True:
+            outcome: dict = {}
+            if _run_request(session, text, workflow, speech_file=target, outcome=outcome) is True:
+                continue
+            if outcome.get("state") == "failed" and (
+                outcome.get("error") == "tollgate_budget_reached"
+            ):
+                runtime.chain_pause = ChainPause(
+                    steps, position, tuple(session.history), session.tools
+                )
+                print(t("chain.paused", index=index), file=sys.stderr)
+            else:
                 print(t("chain.stopped", index=index), file=sys.stderr)
-                return
+            return
     finally:
         session.model = original_model
+
+
+def _resume_chain(session: Session, argument: str, runtime: Runtime) -> None:
+    pause = runtime.chain_pause
+    try:
+        if argument or pause is None:
+            raise KirosError("chain.resume_missing")
+        if tuple(session.history) != pause.history or session.tools != pause.tools:
+            raise KirosError("chain.resume_context")
+        offered = {
+            route.agent: route for route in asyncio.run(coordinator.engines(**runtime.options))
+        }
+        for profile, _, target in pause.steps[pause.offset :]:
+            route = offered.get(profile)
+            if route is None:
+                raise KirosError("repl.api_unknown")
+            if target is None:
+                _check_choice(route, None, session.tools)
+            elif not route.speech_model:
+                raise KirosError("speech.unavailable")
+            else:
+                speech.destination(str(target))
+    except KirosError as exc:
+        print(str(exc), file=sys.stderr)
+        return
+    _dispatch_chain(session, runtime, pause.steps, offered, pause.offset)
 
 
 def _set_model(session: Session, argument: str, runtime: Runtime) -> None:
@@ -645,6 +704,8 @@ def _repl(session: Session, runtime: Runtime) -> int:
             _set_api(session, argument.strip(), runtime)
         elif command == "/chain-default":
             _set_chain_default(argument.strip(), runtime)
+        elif command == "/chain-resume":
+            _resume_chain(session, argument.strip(), runtime)
         elif command == "/chain":
             _run_chain(session, argument.strip(), runtime)
         elif command == "/model":

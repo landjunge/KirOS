@@ -684,7 +684,8 @@ def test_chain_uses_explicit_api_profiles_and_reuses_completed_outputs(
     assert "Ergebnis B" in captured.out
 
 
-def test_chain_stops_at_uncertain_provider_outcome(bridge, monkeypatch, capsys):
+@pytest.mark.parametrize("budget_pause", [False, True])
+def test_chain_resumes_only_a_predispatch_budget_stop(bridge, monkeypatch, capsys, budget_pause):
     calls, replies = bridge
     groq = coordinator.Engine("groq", "groq-model", (), (), "groq_api")
 
@@ -695,18 +696,30 @@ def test_chain_stops_at_uncertain_provider_outcome(bridge, monkeypatch, capsys):
     replies.extend(
         [
             done(text="Fertiger Teil"),
-            {"state": "unknown", "error": {"code": "provider_unknown"}},
+            (
+                {"state": "failed", "error": {"code": "tollgate_budget_reached"}}
+                if budget_pause
+                else {"state": "unknown", "error": {"code": "provider_unknown"}}
+            ),
             done(text="Fortsetzung"),
         ]
     )
     steps = [
         {"api": ENGINE.agent, "prompt": "Erster"},
         {"api": "groq", "prompt": "Zweiter"},
-        {"api": ENGINE.agent, "prompt": "Nicht ausgeführt"},
+        {"api": ENGINE.agent, "prompt": "Dritter"},
     ]
-    lines = iter(["/chain " + json.dumps(steps), "Führe den fertigen Teil aus.", "/quit"])
+    tail = [] if budget_pause else ["Führe den fertigen Teil aus."]
+    lines = iter(["/chain " + json.dumps(steps), "/chain-resume", *tail, "/quit"])
     monkeypatch.setattr(builtins, "input", lambda _: next(lines))
     assert main([]) == 0
+    if budget_pause:
+        assert [turn["agent"] for turn in calls] == [ENGINE.agent, "groq", "groq", ENGINE.agent]
+        assert calls[1]["prompt"] == calls[2]["prompt"]
+        assert "assistant: Fertiger Teil" in calls[2]["prompt"]
+        assert calls[-1]["prompt"].endswith("user: Dritter\nassistant:")
+        assert "Schritt 2 pausiert" in capsys.readouterr().err
+        return
     assert [turn["agent"] for turn in calls] == [ENGINE.agent, "groq", ENGINE.agent]
     assert [turn["prompt"].split("user: ")[-1] for turn in calls] == [
         "Erster",

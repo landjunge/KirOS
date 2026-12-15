@@ -87,10 +87,14 @@ _CATALOG: dict[str, dict[str, str]] = {
         "chain.no_default": "Für {capability} fehlt ein API-Profil oder eine Standardroute.",
         "chain.default": "{capability} · {agent}",
         "chain.step": "Schritt {index}/{total} · {agent}",
+        "chain.paused": "Schritt {index} pausiert. Nach Budgetfreigabe /chain-resume eingeben.",
+        "chain.resume_missing": "Keine pausierte Auftragsfolge für /chain-resume verfügbar.",
+        "chain.resume_context": "Gespräch oder Werkzeugauswahl wurde seit der Pause geändert.",
         "chain.stopped": "Auftrag bei Schritt {index} angehalten.",
         "repl.help": "Befehle:\n"
         "  /api [PROFIL]  Freigegebene API-Profile anzeigen oder wechseln\n"
         "  /chain JSON    Mehrere API-Schritte ausführen\n"
+        "  /chain-resume  Fortsetzung eines durch das Budget pausierten Auftrags\n"
         "  /chain-default [text|speech PROFIL|-]  Standardrouten dieser Sitzung\n"
         "  /model [ID]    Modelle anzeigen oder wechseln\n"
         "  /tools [on|off]  Dateiwerkzeuge von KiraBridge\n"
@@ -381,10 +385,14 @@ _CATALOG: dict[str, dict[str, str]] = {
         "chain.no_default": "Choose an API profile or configure a default for {capability}.",
         "chain.default": "{capability} · {agent}",
         "chain.step": "Step {index}/{total} · {agent}",
+        "chain.paused": "Step {index} paused. Use /chain-resume after budget approval.",
+        "chain.resume_missing": "No paused chain available for /chain-resume.",
+        "chain.resume_context": "Conversation context or tool selection changed since the pause.",
         "chain.stopped": "Order stopped at step {index}.",
         "repl.help": "Commands:\n"
         "  /api [PROFILE] list or switch permitted API profiles\n"
         "  /chain JSON    Run multiple API steps\n"
+        "  /chain-resume  Resume a chain paused by the budget gate\n"
         "  /chain-default [text|speech PROFILE|-]  Default routes for this session\n"
         "  /model [ID]    list or switch the model\n"
         "  /tools [on|off]  KiraBridge's file tools\n"
