@@ -139,3 +139,5 @@ failed, ambiguous, withdrawn, held, archived, already claimed or acknowledged
 requests and mismatched sessions or revisions. Concurrent callers must never
 both succeed. A lost response cannot authorize a retry. The claim itself does
 not acknowledge the message. Neither tested rc88 host exports this capability.
+
+A `tollgate_budget_denied` response identifies a denied subcall before provider dispatch. The KirOS terminal points to TollGate for budget and approval and warns that earlier steps may have run. A stopped request is never resent automatically.

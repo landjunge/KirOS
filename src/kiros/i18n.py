@@ -112,6 +112,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "send.failed": "KiraBridge meldet einen Fehler ({code}).",
         "send.rate_limit": "OpenRouter drosselt gerade (Rate-Limit). Die kostenlosen Modelle "
         "teilen sich ein Kontingent; versuche es später erneut.",
+        "send.tollgate_budget": "TollGate hat diesen Teilaufruf vor dem Anbieter gestoppt. Prüfe Budget und Freigabe in TollGate.",
         "send.payment": "OpenRouter verlangt Guthaben für diese Anfrage.",
         "send.authentication": "OpenRouter hat den Schlüssel abgelehnt. Prüfe ihn in KiraBridge.",
         "send.partial": "Schritte davor können schon ausgeführt sein; prüfe den Arbeitsordner, "
@@ -385,6 +386,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "send.failed": "KiraBridge reports an error ({code}).",
         "send.rate_limit": "OpenRouter is throttling right now (rate limit). The free models "
         "share one quota; try again later.",
+        "send.tollgate_budget": "TollGate stopped this step before it reached the provider. Check the budget and approval in TollGate.",
         "send.payment": "OpenRouter requires credit for this request.",
         "send.authentication": "OpenRouter rejected the key. Check it in KiraBridge.",
         "send.partial": "Earlier steps may already have run; check the work folder before "

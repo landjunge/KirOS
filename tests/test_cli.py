@@ -385,6 +385,17 @@ def test_rate_limit_is_explained_in_plain_words(bridge, capsys):
     assert "provider_rejected" in err and "Rate-Limit" in err and "Arbeitsordner" in err
 
 
+def test_tollgate_budget_denial_is_distinct_from_provider_refusal(bridge, capsys):
+    calls, replies = bridge
+    replies.append({"id": "k", "state": "failed", "error": {"code": "tollgate_budget_denied"}})
+    assert main(["x"]) == 2
+    err = capsys.readouterr().err
+    assert "vor dem Anbieter gestoppt" in err
+    assert "Budget und Freigabe in TollGate" in err
+    assert "Arbeitsordner" in err
+    assert len(calls) == 1
+
+
 @pytest.mark.parametrize("inherited", [None, "parent.json", ""])
 def test_session_file_makes_kiros_speak_as_its_own_session(
     bridge, tmp_path, monkeypatch, capsys, inherited

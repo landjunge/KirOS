@@ -168,3 +168,5 @@ Das [UI-Schema](docs/UI-SCHEMA.md) beschreibt die verfügbaren Befehle, das Term
 ## Lizenz
 
 Netzwerkpunkt Personal Use License 1.0 (siehe [LICENSE](LICENSE)).
+
+Wenn TollGate einen kostenpflichtigen Teilaufruf vor dem Versand sperrt, zeigt KirOS den Budgetstopp an. Frühere Schritte können bereits ausgeführt sein. KirOS lässt das Gespräch offen und sendet den gestoppten Aufruf nie automatisch erneut.

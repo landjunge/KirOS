@@ -292,6 +292,9 @@ PROVIDER_HINTS = {
 
 def _provider_hint(task: dict) -> str | None:
     """A plain sentence for a provider refusal KiraBridge classified (never its raw text)."""
+    error = task.get("error")
+    if isinstance(error, dict) and error.get("code") == "tollgate_budget_denied":
+        return t("send.tollgate_budget") + " " + t("send.partial")
     evidence = task.get("evidence") if isinstance(task.get("evidence"), dict) else {}
     detail = evidence.get("provider_error")
     category = detail.get("category") if isinstance(detail, dict) else None
