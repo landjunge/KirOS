@@ -1099,3 +1099,53 @@ async def test_engines_only_offers_granted_api_aliases(daemon):
     assert alternate.models == primary.models
     assert groq.configured_model == "groq-model" and not groq.tool_operations
     assert FakePool.calls == [("agent_inventory", {})]
+
+
+@pytest.mark.parametrize("supports_pause", [True, False])
+async def test_budget_resume_uses_the_same_task_and_pause_once(daemon, monkeypatch, supports_pause):
+    async def no_wait(_):
+        pass
+
+    pause_id = "1" * 32
+
+    class BudgetPool(FakePool):
+        reads = 0
+
+        async def call(self, peer_id, tool, arguments):
+            FakePool.calls.append((tool, arguments))
+            if tool == "session_whoami":
+                reply = {"principal": "local", "session": "kiros#42"}
+                if supports_pause:
+                    reply["tollgate_budget_resume_v1"] = True
+            elif tool == "task_request":
+                assert arguments["request"]["idempotency_key"] == "same-task"
+                assert arguments["request"]["arguments"].get("pause_on_budget") is (
+                    True if supports_pause else None
+                )
+                reply = {"id": "same-task", "state": "running"}
+            elif tool == "task_get":
+                self.reads += 1
+                if supports_pause and self.reads <= 2:
+                    reply = {
+                        "id": "same-task", "state": "running",
+                        "evidence": {"event": "tollgate_budget_paused", "pause_id": pause_id},
+                    }
+                else:
+                    reply = {"id": "same-task", "state": "completed", "result": {"text": "ok"}}
+            elif tool == "task_resume_budget":
+                assert arguments == {"task_id": "same-task", "pause_id": pause_id}
+                reply = {"id": "same-task", "resumed": True}
+            else:
+                pytest.fail(tool)
+            return SimpleNamespace(structuredContent=reply)
+
+    monkeypatch.setattr(coordinator, "_expected_session", lambda _: "kiros#42")
+    prompts = []
+    result = await coordinator.ask(
+        "openrouter", "hi", cwd="/w", timeout=30, task_id="same-task", sleep=no_wait,
+        pool_factory=BudgetPool, on_budget_pause=lambda: prompts.append("continue"),
+    )
+    assert result["state"] == "completed"
+    tools = [tool for tool, _ in FakePool.calls]
+    assert tools.count("task_request") == 1
+    assert tools.count("task_resume_budget") == len(prompts) == int(supports_pause)

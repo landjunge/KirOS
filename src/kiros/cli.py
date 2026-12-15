@@ -193,6 +193,7 @@ async def execute_turn(
     operations: tuple[str, ...] | None = None,
     task_id: str | None = None,
     on_approval=None,
+    on_budget_pause=None,
     housekeeper_order: str | None = None,
 ) -> TurnResult:
     """Execute one turn for either surface, with no terminal output or history writes."""
@@ -218,6 +219,8 @@ async def execute_turn(
             options.update(task_id=task_id, wait_for_approval=False)
         if housekeeper_order is not None:
             options["housekeeper_order"] = housekeeper_order
+        if on_budget_pause is not None:
+            options["on_budget_pause"] = on_budget_pause
         task = await coordinator.ask(
             engine.agent,
             prompt,
@@ -260,12 +263,24 @@ async def execute_turn(
     return TurnResult(task_id, answer, evidence, state, success=result.get("success") is not False)
 
 
-async def _send(session: Session, text: str, runtime: Runtime, outcome: dict | None = None) -> bool:
+def _confirm_budget_resume() -> None:
+    print(t("send.tollgate_budget"), file=sys.stderr, flush=True)
+    try:
+        while input(t("send.tollgate_resume")) != "":
+            pass
+    except EOFError:
+        raise KeyboardInterrupt from None
+
+
+async def _send(
+    session: Session, text: str, runtime: Runtime, outcome: dict | None = None, *, interactive=False,
+) -> bool:
     result = await execute_turn(
         session,
         text,
         runtime,
         on_approval=lambda url: print(t("send.approval", url=visible(url)), file=sys.stderr),
+        on_budget_pause=_confirm_budget_resume if interactive else None,
     )
     if result.detail:
         print(str(result.detail), file=sys.stderr)
@@ -410,7 +425,7 @@ def _receive_turn(session: Session, text: str, runtime: Runtime) -> None:
     request = message["body"] if message and isinstance(message.get("body"), str) else text
     outcome: dict = {}
     try:
-        asyncio.run(_send(session, request, runtime, outcome))
+        asyncio.run(_send(session, request, runtime, outcome, interactive=sys.stdin.isatty()))
     except (KeyboardInterrupt, asyncio.CancelledError):
         outcome = {"error": "cancelled"}
         print("\n" + t("send.cancelled", task="kirabridge tasks --state running"), file=sys.stderr)

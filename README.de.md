@@ -170,3 +170,5 @@ Das [UI-Schema](docs/UI-SCHEMA.md) beschreibt die verfügbaren Befehle, das Term
 Netzwerkpunkt Personal Use License 1.0 (siehe [LICENSE](LICENSE)).
 
 Wenn TollGate einen kostenpflichtigen Teilaufruf vor dem Versand sperrt, zeigt KirOS den Budgetstopp an. Frühere Schritte können bereits ausgeführt sein. KirOS lässt das Gespräch offen und sendet den gestoppten Aufruf nie automatisch erneut.
+
+An einem kompatiblen KiraBridge-Host kann ein authentifiziertes KirOS-Terminal einen ungesendeten kostenpflichtigen Schritt anhalten, während du die Freigabe in TollGate prüfst. Setze am Budgethinweis mit Eingabetaste denselben Auftrag innerhalb seiner ursprünglichen Frist fort. Frühere Tool-Ergebnisse bleiben im laufenden Gespräch.

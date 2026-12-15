@@ -170,3 +170,5 @@ The [UI schema](docs/UI-SCHEMA.md) records the available commands, terminal beha
 Netzwerkpunkt Personal Use License 1.0 (see [LICENSE](LICENSE)).
 
 If TollGate denies a paid step before dispatch, KirOS identifies the budget stop. Earlier steps may already have run. KirOS keeps the conversation open and never resends the stopped request automatically.
+
+On a compatible KiraBridge host, an authenticated KirOS terminal can hold an unsent paid step while you check approval in TollGate. Press Enter at the budget prompt to continue the same task while its original deadline is still open. Earlier tool results stay in the running conversation.
