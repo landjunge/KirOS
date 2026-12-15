@@ -138,6 +138,7 @@ class Runtime:
         if saved is not None:
             self._workspace_worker = True
             session.model = saved
+            self._engine = None
         elif self._workspace_worker:
             raise KirosError("model.workspace_unconfirmed")
 
@@ -150,6 +151,7 @@ class Runtime:
         return self._engine or coordinator.default_engine(offered)
 
     def select_api(self, engine: coordinator.Engine) -> None:
+        self._agent = engine.agent
         self._engine = engine
 
 

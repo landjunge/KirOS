@@ -594,6 +594,18 @@ def test_workspace_model_switch_applies_next_turn_without_resetting_conversation
     from kiros import host, host_session
 
     calls, _ = bridge
+    inventory_reads = []
+
+    async def scoped_engine(**options):
+        model = member["model"]
+        inventory_reads.append(model)
+        return coordinator.Engine(
+            agent="openrouter", configured_model=model,
+            models=tuple(row for row in ENGINE.models if row.id == model),
+            tool_operations=ENGINE.tool_operations,
+        )
+
+    monkeypatch.setattr(coordinator, "engine", scoped_engine)
     credential = tmp_path / "session.json"
     credential.write_text(json.dumps({"session": "kiros#7"}))
     member = {"id": "member", "cli": "kiros", "model": ENGINE.models[0].id}
@@ -618,6 +630,7 @@ def test_workspace_model_switch_applies_next_turn_without_resetting_conversation
     monkeypatch.setattr(builtins, "input", lambda _: next(lines))
     assert main(["--session-file", str(credential), "--model", ENGINE.models[0].id]) == 0
     assert [turn["model"] for turn in calls] == [item.id for item in ENGINE.models]
+    assert inventory_reads == [row.id for row in ENGINE.models]
     assert "First message" in calls[1]["prompt"] and "answer" in calls[1]["prompt"]
     assert "nicht bestätigt" in capsys.readouterr().err
 
