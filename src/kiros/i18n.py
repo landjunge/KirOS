@@ -56,9 +56,12 @@ _CATALOG: dict[str, dict[str, str]] = {
         "err.workdir": "Arbeitsordner nicht gefunden: {path}",
         "help.prompt": "Einzelner Prompt; ohne Prompt startet die Sitzung",
         "help.order_id": "Vorhandene Auftrags-ID für einen Einzelauftrag mit JSON-Ausgabe",
+        "help.instructions_file": "Gespeicherte UTF-8-Anweisungen für einen Einzelauftrag",
+        "order.instructions_unreadable": "Die Instruktionsdatei ist keine lesbare reguläre Datei.",
+        "order.instructions_not_text": "Die Instruktionsdatei benötigt nichtleeren UTF-8-Text.",
         "help.allow_tool": "Dateioperation für den Auftrag freigeben (wiederholbar)",
         "order.usage": "Ein Auftrag benötigt eine gültige --order-id und --principal. "
-        "Werkzeuge für den Auftrag einzeln mit --allow-tool wählen.",
+        "--instructions-file und --allow-tool gelten nur für Einzelaufträge.",
         "order.tool_unavailable": "Eine gewählte Dateioperation ist für diesen Auftrag "
         "nicht freigegeben.",
         "help.subcommands": "Weitere Befehle: team, mcp, host (jeweils --help).",
@@ -326,9 +329,12 @@ _CATALOG: dict[str, dict[str, str]] = {
         "err.workdir": "Working folder not found: {path}",
         "help.prompt": "Single prompt; without one the session starts",
         "help.order_id": "Existing order ID for a single order with JSON output",
+        "help.instructions_file": "Saved UTF-8 instructions for a single order",
+        "order.instructions_unreadable": "The instructions file is not a readable regular file.",
+        "order.instructions_not_text": "The instructions file must contain nonempty UTF-8 text.",
         "help.allow_tool": "Allow one file operation for the order (repeatable)",
         "order.usage": "An order requires a valid --order-id and --principal. "
-        "Select each file operation with --allow-tool.",
+        "--instructions-file and --allow-tool apply only to single orders.",
         "order.tool_unavailable": "A selected file operation is unavailable for this order.",
         "help.subcommands": "More commands: team, mcp, host (each with --help).",
         "mcp.arguments": "The arguments must be a JSON object.",

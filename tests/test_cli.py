@@ -482,3 +482,95 @@ def test_headless_order_can_pin_an_api_profile(bridge, monkeypatch, capsys):
     assert calls[0]["agent"] == "groq" and calls[0]["task_id"] == task_id
     assert calls[0]["tools"] == () and calls[0]["model"] is None
     assert json.loads(capsys.readouterr().out)["task_id"] == task_id
+
+
+@pytest.mark.parametrize("prompt", ["", "Prüfe die Liste"])
+def test_order_uses_saved_instructions_and_stable_task_id(bridge, tmp_path, capsys, prompt):
+    path = tmp_path / "SKILL.md"
+    path.write_text("Ordne die Einträge.\nSchreibrechte gelten wie vorgegeben.", encoding="utf-8")
+    calls, replies = bridge
+    task_id = cli.order_task_id("saved-1", "hausmeister")
+    args = [
+        "--order-id",
+        "saved-1",
+        "--principal",
+        "hausmeister",
+        "--instructions-file",
+        str(path),
+        "--allow-tool",
+        "file.read",
+        *([prompt] if prompt else []),
+    ]
+    replies.extend(dict(done(), id=task_id) for _ in range(2))
+    for _ in range(2):
+        assert main(args) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert result["task_id"] == task_id and result["success"]
+    expected = path.read_text(encoding="utf-8") + ("\n\n" + prompt if prompt else "")
+    assert [turn["prompt"] for turn in calls] == [expected, expected]
+    assert [turn["tools"] for turn in calls] == [("file.read",), ("file.read",)]
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        (None, "order.instructions_unreadable"),
+        (b"\xff", "order.instructions_not_text"),
+        (b"\x00 unsafe", "order.instructions_not_text"),
+        (b"  \n", "order.instructions_not_text"),
+        (b"a" * (cli.MAX_PROMPT_BYTES + 1), "err.prompt_too_big"),
+        (b"a" * cli.MAX_PROMPT_BYTES, "failed"),
+    ],
+)
+def test_invalid_or_oversized_saved_instructions_stop_before_dispatch(
+    bridge, tmp_path, capsys, body, error
+):
+    path = tmp_path / "instructions.txt"
+    if body is not None:
+        path.write_bytes(body)
+    assert (
+        main(
+            [
+                "--order-id",
+                "saved-1",
+                "--principal",
+                "hausmeister",
+                "--instructions-file",
+                str(path),
+                "Arbeit",
+            ]
+        )
+        == 2
+    )
+    assert bridge[0] == []
+    receipt = json.loads(capsys.readouterr().out)
+    assert not receipt["success"] and receipt["error"] == error
+
+
+def test_instructions_file_requires_order(bridge, tmp_path, capsys):
+    path = tmp_path / "unneeded.txt"
+    assert main(["--instructions-file", str(path), "x"]) == 2
+    assert bridge[0] == []
+    assert "--instructions-file" in capsys.readouterr().err
+
+
+def test_order_rejects_nonregular_instructions_without_waiting(bridge, tmp_path, capsys):
+    import os
+
+    path = tmp_path / "instructions"
+    os.mkfifo(path)
+    assert (
+        main(
+            [
+                "--order-id",
+                "saved-1",
+                "--principal",
+                "hausmeister",
+                "--instructions-file",
+                str(path),
+            ]
+        )
+        == 2
+    )
+    assert bridge[0] == []
+    assert json.loads(capsys.readouterr().out)["error"] == "order.instructions_unreadable"

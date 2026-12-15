@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import re
+import stat
 import sys
 from dataclasses import dataclass, field
 from hashlib import sha256
@@ -42,6 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--workdir", default=None, help=t("help.workdir"))
     parser.add_argument("--session-file", default=None, help=t("help.session_file"))
     parser.add_argument("--order-id", metavar="ID", help=t("help.order_id"))
+    parser.add_argument("--instructions-file", metavar="FILE", help=t("help.instructions_file"))
     parser.add_argument(
         "--allow-tool", action="append", metavar="OPERATION", help=t("help.allow_tool")
     )
@@ -267,15 +269,49 @@ def order_task_id(order_id: str, principal: str) -> str:
     return f"kiros-order-{key}"
 
 
+def _order_prompt(text: str, instructions_file: str) -> str:
+    """Load one explicitly selected regular UTF-8 file as prompt text."""
+    try:
+        path = Path(instructions_file).expanduser()
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise KirosError("order.instructions_unreadable")
+            with os.fdopen(fd, "rb", closefd=False) as source:
+                data = source.read(MAX_PROMPT_BYTES + 1)
+        finally:
+            os.close(fd)
+    except (OSError, RuntimeError, ValueError):
+        raise KirosError("order.instructions_unreadable") from None
+    if len(data) > MAX_PROMPT_BYTES:
+        raise KirosError("err.prompt_too_big")
+    try:
+        instructions = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise KirosError("order.instructions_not_text") from None
+    if not instructions.strip() or "\x00" in instructions:
+        raise KirosError("order.instructions_not_text")
+    return f"{instructions}\n\n{text}" if text else instructions
+
+
 def _run_order(
-    order_id: str, session: Session, text: str, runtime: Runtime, operations: tuple[str, ...]
+    order_id: str,
+    session: Session,
+    text: str,
+    runtime: Runtime,
+    operations: tuple[str, ...],
+    instructions_file: str | None,
 ) -> int:
     task_id = order_task_id(order_id, runtime.options["principal"])
     status = 0
     try:
+        if instructions_file is not None:
+            text = _order_prompt(text, instructions_file)
         result = asyncio.run(
             execute_turn(session, text, runtime, operations=operations, task_id=task_id)
         )
+    except KirosError as exc:
+        result = TurnResult(task_id, error=exc.key)
     except (KeyboardInterrupt, asyncio.CancelledError):
         result = TurnResult(task_id, error="cancelled")
         status = 130
@@ -506,7 +542,7 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
         if not ORDER_ID.fullmatch(parsed.order_id) or not parsed.principal or parsed.tools:
             print(t("order.usage"), file=sys.stderr)
             return 2
-    elif parsed.allow_tool:
+    elif parsed.allow_tool or parsed.instructions_file is not None:
         print(t("order.usage"), file=sys.stderr)
         return 2
     if parsed.workdir is not None:
@@ -525,7 +561,14 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
     runtime = Runtime({"principal": principal, "config_path": parsed.bridge_config}, parsed.api)
     if parsed.order_id is not None:
         operations = tuple(sorted(set(parsed.allow_tool or ())))
-        return _run_order(parsed.order_id, session, " ".join(parsed.prompt), runtime, operations)
+        return _run_order(
+            parsed.order_id,
+            session,
+            " ".join(parsed.prompt),
+            runtime,
+            operations,
+            parsed.instructions_file,
+        )
     if parsed.prompt:
         outcome = _run_request(session, " ".join(parsed.prompt), runtime)
         return 130 if outcome is None else (0 if outcome else 2)
