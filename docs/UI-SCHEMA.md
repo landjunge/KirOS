@@ -60,6 +60,8 @@ The portable host core manages saved teams, launch profiles, terminal layouts an
 | `kiros host session register --id ID --cli CLI --team TEAM --member MEMBER [--owner swift\|python] [--pid N] [--generation G] [--bridge-session ID]` | Records an externally owned session (the native surface) under its canonical identity in the shared registry. The owner keeps the PTY; the registry only shares the identity. |
 | `kiros host session unregister SESSION` | Drops a session registration after its owner released it. |
 
+The native editor and KiraBridge team setup use the same saved KirOS workspace. A team or member created through the linked setup can be read back by its stable ID. A saved member can exist before a terminal pane is allocated.
+
 The role catalog reads the local KiraBridge facade without starting the service or a session. KirOS offers team-scoped `coordinator` and `worker` roles marked selectable by KiraBridge. Global roles such as the housekeeper are excluded. Existing saved role IDs remain readable. The profile text describes roles and leaves execution permissions with the existing KiraBridge authorization.
 
 Layout, team and selection changes never restart a running session. A detached supervisor keeps one session alive across CLI invocations and serves a local socket; closing a detached window re-attaches the same session. Only an explicit stop or the child exiting ends it. External Mac terminals stay with KiraBridge; the host launches only its own CLI processes.

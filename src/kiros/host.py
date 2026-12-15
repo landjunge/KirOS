@@ -221,7 +221,8 @@ def edit(path: Path | None = None):
         workspace = load(path)
         expected = json.loads(json.dumps(workspace))
         yield workspace
-        _write(workspace, expected, path)
+        if workspace != expected:
+            _write(workspace, expected, path)
 
 
 def find_team(workspace: dict, team_id: str) -> dict:
@@ -245,11 +246,13 @@ def find_pane(team: dict, pane_id: str) -> dict:
     raise KirosError("host.pane_unknown", pane=pane_id)
 
 
-def create_team(workspace: dict, name: str, *, thread_id=None, bridge_team_id=None) -> dict:
+def create_team(
+    workspace: dict, name: str, *, thread_id=None, bridge_team_id=None, team_id=None
+) -> dict:
     if not isinstance(name, str) or not name.strip() or len(name) > NAME_LIMIT:
         raise KirosError("host.team_name")
     team = {
-        "id": new_id(),
+        "id": team_id if team_id is not None else new_id(),
         "name": name.strip(),
         "threadID": thread_id,
         "bridgeTeamID": bridge_team_id,
@@ -304,7 +307,9 @@ def team_role_profiles(config_path: str | None = None) -> list[dict] | None:
     return selectable
 
 
-def add_member(team: dict, cli: str, *, model=None, role="worker", name="") -> dict:
+def add_member(
+    team: dict, cli: str, *, model=None, role="worker", name="", member_id=None, create_pane=True
+) -> dict:
     if cli not in CLIS:
         raise KirosError("host.cli")
     if role not in ROLES:
@@ -314,9 +319,16 @@ def add_member(team: dict, cli: str, *, model=None, role="worker", name="") -> d
         raise KirosError("host.role_unselectable")
     if role == "coordinator" and any(m["role"] == "coordinator" for m in team["members"]):
         raise KirosError("host.coordinators")
-    member = {"id": new_id(), "name": name, "cli": cli, "model": model, "role": role}
+    member = {
+        "id": member_id if member_id is not None else new_id(),
+        "name": name,
+        "cli": cli,
+        "model": model,
+        "role": role,
+    }
     team["members"].append(member)
-    append_pane(team, member["id"])
+    if create_pane:
+        append_pane(team, member["id"])
     return member
 
 
