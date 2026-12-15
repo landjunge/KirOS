@@ -265,6 +265,7 @@ async def _send(
         session,
         text,
         runtime,
+        operations=() if speech_file is not None else None,
         on_approval=lambda url: print(t("send.approval", url=visible(url)), file=sys.stderr),
         speech_file=speech_file,
     )
@@ -572,8 +573,6 @@ def _run_chain(session: Session, argument: str, runtime: Runtime) -> None:
                 _check_choice(selected, None, session.tools)
             elif not selected.speech_model:
                 raise KirosError("speech.unavailable")
-            elif session.tools:
-                raise KirosError("speech.tools")
             prepared.append((selected.agent, text, target))
     except KirosError as exc:
         print(str(exc), file=sys.stderr)

@@ -761,10 +761,11 @@ def test_chain_saves_speech_for_only_the_previous_answer(bridge, monkeypatch, tm
     (config_dir / "config.toml").write_text(f'[api_defaults]\nspeech = "{api.agent}"\n')
     lines = iter(["/chain " + json.dumps(steps), "/quit"])
     monkeypatch.setattr(builtins, "input", lambda _: next(lines))
-    assert main([]) == 0
+    assert main(["--tools"]) == 0
     assert target.read_bytes() == audio
     assert calls[1]["prompt"] == "Sprich diesen Satz."
     assert calls[1]["output"] == "speech"
+    assert calls[0]["tools"] == ENGINE.tool_operations
     assert calls[1]["tools"] == ()
     assert "Sprachausgabe gespeichert unter" in capsys.readouterr().out
 

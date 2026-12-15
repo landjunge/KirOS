@@ -100,7 +100,7 @@ speech result from KiraBridge after an export failure. This reads the existing
 task using the current principal and makes no provider request.
 
 The audio bytes stay out of subsequent text prompts. Both surfaces use the existing
-`agent.execute` task and its result. A speech step takes no file tools.
+`agent.execute` task and its result. A speech step omits file tools even when text steps use them.
 
 ## Session host (`kiros host`)
 
