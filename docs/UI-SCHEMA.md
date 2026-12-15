@@ -69,6 +69,11 @@ unconfirmed result and keeps completed replies in the conversation.
 /chain [{"api":"openrouter","prompt":"Summarize the supplied project status."},{"api":"groq","prompt":"Find any contradictions in the summary."}]
 ```
 
+On macOS, KirOS reads its preferences from
+`~/Library/Application Support/KiraBridge Family/KirOS/config.toml`.
+An existing legacy config is read when the new file is absent. Environment
+overrides still take precedence.
+
 Store default API profile names in `config.toml` under `[api_defaults]` with the keys
 `text` and `speech`. KirOS uses those routes for new chats, unattended orders and chain
 steps of the matching capability. `--api PROFILE` overrides the route for the chat or

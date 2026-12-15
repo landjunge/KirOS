@@ -9,7 +9,7 @@ import pytest
 
 from kiros import cli, coordinator
 from kiros.cli import main
-from kiros.config import load_config
+from kiros.config import config_path, load_config
 from kiros.errors import KirosError
 
 
@@ -51,6 +51,35 @@ def bridge(monkeypatch):
     monkeypatch.setattr(coordinator, "ask", ask)
     monkeypatch.setattr(coordinator, "engine", engine)
     return calls, replies
+
+
+def test_macos_config_location_keeps_existing_preferences_and_respects_overrides(
+    monkeypatch, tmp_path
+):
+    from pathlib import Path
+
+    monkeypatch.setattr("sys.platform", "darwin")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    current = tmp_path / "Library/Application Support/KiraBridge Family/KirOS/config.toml"
+    legacy = tmp_path / ".config/kiros/config.toml"
+    assert config_path({}) == current
+    assert not current.parent.exists()
+
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("tools = true\n")
+    assert config_path({}) == legacy
+    assert load_config({}).tools is True
+
+    current.parent.mkdir(parents=True)
+    current.write_text("tools = false\n")
+    assert config_path({}) == current
+    assert load_config({}).tools is False
+    assert config_path({"KIROS_CONFIG_HOME": str(tmp_path / "custom")}) == (
+        tmp_path / "custom/config.toml"
+    )
+    assert config_path({"XDG_CONFIG_HOME": str(tmp_path / "xdg")}) == (
+        tmp_path / "xdg/kiros/config.toml"
+    )
 
 
 def test_single_prompt_runs_kiros_on_the_bridge_engine(bridge, capsys):

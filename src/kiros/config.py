@@ -45,7 +45,14 @@ def config_path(env: Mapping[str, str] | None = None) -> Path:
         return Path(env["KIROS_CONFIG_HOME"]) / "config.toml"
     if env.get("XDG_CONFIG_HOME"):
         return Path(env["XDG_CONFIG_HOME"]) / "kiros" / "config.toml"
-    return Path.home() / ".config" / "kiros" / "config.toml"
+    home = Path.home()
+    legacy = home / ".config" / "kiros" / "config.toml"
+    if sys.platform != "darwin":
+        return legacy
+    application_config = home / "Library/Application Support/KiraBridge Family/KirOS/config.toml"
+    if legacy.exists() and not application_config.exists():
+        return legacy
+    return application_config
 
 
 def load_config(env: Mapping[str, str] | None = None) -> Config:
