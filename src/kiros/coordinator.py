@@ -527,11 +527,14 @@ def turn_request(
     model: str | None = None,
     tools: tuple[str, ...] = (),
     task_id: str | None = None,
+    housekeeper_order: str | None = None,
 ) -> dict:
     task_id = task_id or "kiros-" + uuid.uuid4().hex
     arguments: dict[str, Any] = {"agent": agent, "prompt": prompt, "cwd": cwd, "timeout": timeout}
     if model:
         arguments["model"] = model
+    if housekeeper_order is not None:
+        arguments["housekeeper_order"] = housekeeper_order
     if tools:
         arguments["mcp_operations"] = list(tools)
         # Writes need KiraBridge's explicit local-tools scope; reads do not.
@@ -562,11 +565,13 @@ async def ask(
     tools: tuple[str, ...] = (),
     task_id: str | None = None,
     wait_for_approval: bool = True,
+    housekeeper_order: str | None = None,
 ) -> dict:
     """One KirOS turn through KiraBridge; returns the final task (never resent)."""
     fixed_task_id = task_id
     arguments = turn_request(
-        agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools, task_id=task_id
+        agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools, task_id=task_id,
+        housekeeper_order=housekeeper_order,
     )
     task_id = arguments["request"]["task_id"]
     deadline = clock() + timeout + 60

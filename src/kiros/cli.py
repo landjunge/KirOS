@@ -43,6 +43,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--workdir", default=None, help=t("help.workdir"))
     parser.add_argument("--session-file", default=None, help=t("help.session_file"))
     parser.add_argument("--order-id", metavar="ID", help=t("help.order_id"))
+    parser.add_argument("--housekeeper", action="store_true", help=t("help.housekeeper"))
     parser.add_argument("--instructions-file", metavar="FILE", help=t("help.instructions_file"))
     parser.add_argument(
         "--allow-tool", action="append", metavar="OPERATION", help=t("help.allow_tool")
@@ -192,6 +193,7 @@ async def execute_turn(
     operations: tuple[str, ...] | None = None,
     task_id: str | None = None,
     on_approval=None,
+    housekeeper_order: str | None = None,
 ) -> TurnResult:
     """Execute one turn for either surface, with no terminal output or history writes."""
     prompt = session.prompt_for(text)
@@ -214,6 +216,8 @@ async def execute_turn(
         options = dict(runtime.options)
         if not wait_for_approval:
             options.update(task_id=task_id, wait_for_approval=False)
+        if housekeeper_order is not None:
+            options["housekeeper_order"] = housekeeper_order
         task = await coordinator.ask(
             engine.agent,
             prompt,
@@ -347,6 +351,7 @@ def _run_order(
     runtime: Runtime,
     operations: tuple[str, ...],
     instructions_file: str | None,
+    housekeeper: bool = False,
 ) -> int:
     task_id = order_task_id(order_id, runtime.options["principal"])
     status = 0
@@ -354,7 +359,10 @@ def _run_order(
         if instructions_file is not None:
             text = _order_prompt(text, instructions_file)
         result = asyncio.run(
-            execute_turn(session, text, runtime, operations=operations, task_id=task_id)
+            execute_turn(
+                session, text, runtime, operations=operations, task_id=task_id,
+                housekeeper_order=order_id if housekeeper else None,
+            )
         )
     except KirosError as exc:
         result = TurnResult(task_id, error=exc.key)
@@ -588,7 +596,7 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
         if not ORDER_ID.fullmatch(parsed.order_id) or not parsed.principal or parsed.tools:
             print(t("order.usage"), file=sys.stderr)
             return 2
-    elif parsed.allow_tool or parsed.instructions_file is not None:
+    elif parsed.allow_tool or parsed.instructions_file is not None or parsed.housekeeper:
         print(t("order.usage"), file=sys.stderr)
         return 2
     if parsed.workdir is not None:
@@ -614,6 +622,7 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
             runtime,
             operations,
             parsed.instructions_file,
+            parsed.housekeeper,
         )
     if parsed.prompt:
         outcome = _run_request(session, " ".join(parsed.prompt), runtime)

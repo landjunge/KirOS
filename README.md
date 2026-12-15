@@ -119,6 +119,8 @@ The REPL supports `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/
 
 A KirOS process registered as a workspace worker reads its saved Team editor model before the next turn. Saving a different model keeps the same session and conversation. The chosen model still has to pass KiraBridge’s access and TollGate checks.
 
+For an existing ThreadDesk Hausmeister handoff, the same headless order mode accepts `--housekeeper` with its original `--order-id`. Use the saved order text. KiraBridge admits this order only for the existing bound Hausmeister session and a named OpenRouter route.
+
 Use `kiros team overview TEAM` or `/overview TEAM` to see session status and up to 50 assignments per team. KirOS requests one compact list with active work first and newest first within each group. A notice and `truncated: true` in JSON flag a partial list. Older hosts produce an update message and exit code 2. KirOS never fetches more pages or falls back to full history.
 
 Each assignment shows reported blockers, dependencies, evidence references, token usage and budgets in tokens or USD where available. A parent assignment indicates delegation. Missing figures stay unknown, including team totals. Long text is shortened for terminal display. Use `--json` for the same selection with full references and `null` for unknown values. Members without team-wide session access see only their own session. This query never reads the inbox or acknowledges messages.

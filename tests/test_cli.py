@@ -609,3 +609,27 @@ def test_workspace_model_switch_applies_next_turn_without_resetting_conversation
     assert [turn["model"] for turn in calls] == [item.id for item in ENGINE.models]
     assert "First message" in calls[1]["prompt"] and "answer" in calls[1]["prompt"]
     assert "nicht bestätigt" in capsys.readouterr().err
+
+
+def test_housekeeper_mode_keeps_existing_order_and_uses_same_core_id(bridge, capsys):
+    calls, replies = bridge
+    order_id = "overview-review-synthetic"
+    expected_task = cli.order_task_id(order_id, "hausmeister")
+    replies.append(dict(done(), id=expected_task))
+    assert main([
+        "--housekeeper", "--order-id", order_id, "--principal", "hausmeister", "Saved review",
+    ]) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["order_id"] == order_id and receipt["task_id"] == expected_task
+    (call,) = calls
+    assert (call["housekeeper_order"], call["task_id"], call["prompt"]) == (
+        order_id, expected_task, "Saved review",
+    )
+    request = coordinator.turn_request(
+        "openrouter", "Saved review", cwd="/tmp", timeout=1,
+        housekeeper_order=order_id, task_id=expected_task,
+    )["request"]
+    assert request["arguments"]["housekeeper_order"] == order_id
+    assert request["idempotency_key"] == request["task_id"] == expected_task
+    assert main(["--housekeeper", "No order id"]) == 2
+    assert len(calls) == 1

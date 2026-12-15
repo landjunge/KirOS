@@ -119,6 +119,8 @@ Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`
 
 Eine in KirOS registrierte Worker-Sitzung liest vor dem nächsten Zug ihr gespeichertes Modell aus dem Team-Editor. Eine Modelländerung behält dieselbe Sitzung und den Gesprächsverlauf. Das gewählte Modell muss weiterhin die Zugangs- und TollGate-Prüfung in KiraBridge bestehen.
 
+Für eine bestehende ThreadDesk-Hausmeister-Übergabe verwendet derselbe Auftragsmodus `--housekeeper` mit der ursprünglichen `--order-id` und dem gespeicherten Auftragstext. KiraBridge nimmt den Auftrag nur aus der gebundenen Hausmeister-Sitzung und über einen benannten OpenRouter-Zugang an.
+
 `kiros team overview TEAM` oder `/overview TEAM` zeigt den Sitzungsstatus und bis zu 50 Aufgaben pro Team. KirOS ruft die kompakte Liste einmal ab. Aktive Aufgaben kommen zuerst, innerhalb jeder Gruppe die neuesten zuerst. Ein Hinweis und `truncated: true` in der JSON-Ausgabe kennzeichnen einen Ausschnitt. Bei älteren Hosts endet die Abfrage mit einem Aktualisierungshinweis und Exitcode 2. KirOS lädt weder weitere Seiten noch die Vollhistorie.
 
 Je Aufgabe zeigt KirOS gemeldete Blocker, Abhängigkeiten, Belegreferenzen sowie belegten Tokenverbrauch und Budgetwerte in Token oder USD. Übergeordnete Aufgaben zeigen die Delegation. Fehlende Angaben bleiben unbekannt, auch bei den Teamsummen. Lange Texte werden für das Terminal gekürzt. `--json` liefert die gleiche Auswahl mit vollständigen Referenzen und `null` für unbekannte Werte. Ohne teamweiten Sitzungszugriff sieht man nur die eigene Sitzung. Die Abfrage liest kein Postfach und quittiert keine Nachrichten.
