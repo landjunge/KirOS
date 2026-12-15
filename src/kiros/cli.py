@@ -34,6 +34,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"kiros {__version__}")
     parser.add_argument("--model", default=None, help=t("help.model"))
+    parser.add_argument("--api", metavar="PROFILE", help=t("help.api"))
     parser.add_argument("--tools", action="store_true", default=None, help=t("help.tools"))
     parser.add_argument("--principal", default=None, help=t("coord.help.principal"))
     parser.add_argument("--bridge-config", default=None, help=t("coord.help.config"))
@@ -85,16 +86,23 @@ def _cost_status(session: Session) -> str:
 
 
 class Runtime:
-    """The KiraBridge engine for this process, read once from the agent inventory."""
+    """The API profile selected for turns in the current KirOS process."""
 
-    def __init__(self, options: dict):
+    def __init__(self, options: dict, agent: str | None = None):
         self.options = options
+        self._agent = agent
         self._engine: coordinator.Engine | None = None
 
     async def engine(self) -> coordinator.Engine:
         if self._engine is None:
-            self._engine = await coordinator.engine(**self.options)
+            self._engine = await coordinator.engine(agent=self._agent, **self.options)
         return self._engine
+
+    def current_api(self, offered: tuple[coordinator.Engine, ...]) -> coordinator.Engine | None:
+        return self._engine or coordinator.default_engine(offered)
+
+    def select_api(self, engine: coordinator.Engine) -> None:
+        self._engine = engine
 
 
 def _check_choice(engine: coordinator.Engine, model: str | None, tools: bool) -> None:
@@ -336,9 +344,41 @@ def _engine_or_none(runtime: Runtime) -> coordinator.Engine | None:
         return None
 
 
+def _set_api(session: Session, argument: str, runtime: Runtime) -> None:
+    try:
+        offered = asyncio.run(coordinator.engines(**runtime.options))
+        current = runtime.current_api(offered)
+        current_agent = current.agent if current is not None else None
+        if not argument:
+            for route in offered:
+                pointer = "*" if route.agent == current_agent else " "
+                print(f"{pointer} {route.agent} ({route.kind})")
+            return
+        selected = next((route for route in offered if route.agent == argument), None)
+        if selected is None:
+            raise KirosError("repl.api_unknown")
+        model = session.model if selected.agent == current_agent else None
+        _check_choice(selected, model, session.tools)
+    except KirosError as exc:
+        print(str(exc), file=sys.stderr)
+        return
+    runtime.select_api(selected)
+    session.model = model
+    print(
+        t(
+            "repl.api_selected",
+            agent=selected.agent,
+            model=visible(model or selected.configured_model or "?"),
+        )
+    )
+
+
 def _set_model(session: Session, argument: str, runtime: Runtime) -> None:
     engine = _engine_or_none(runtime)
     if engine is None:
+        return
+    if engine.kind == "groq_api":
+        print(t("repl.model_fixed", model=visible(engine.configured_model or "?")))
         return
     if not argument:
         current = session.model or engine.configured_model or "?"
@@ -396,6 +436,8 @@ def _repl(session: Session, runtime: Runtime) -> int:
         elif command == "/new":
             session.reset_conversation()
             print(t("repl.new"))
+        elif command == "/api":
+            _set_api(session, argument.strip(), runtime)
         elif command == "/model":
             _set_model(session, argument.strip(), runtime)
         elif command == "/tools":
@@ -480,13 +522,15 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
     tools = config.tools if parsed.tools is None else parsed.tools
     session = Session(model=model, tools=tools)
     principal = parsed.principal or coordinator.default_principal(parsed.bridge_config)
-    runtime = Runtime({"principal": principal, "config_path": parsed.bridge_config})
+    runtime = Runtime({"principal": principal, "config_path": parsed.bridge_config}, parsed.api)
     if parsed.order_id is not None:
         operations = tuple(sorted(set(parsed.allow_tool or ())))
         return _run_order(parsed.order_id, session, " ".join(parsed.prompt), runtime, operations)
     if parsed.prompt:
         outcome = _run_request(session, " ".join(parsed.prompt), runtime)
         return 130 if outcome is None else (0 if outcome else 2)
+    if parsed.api is not None and _engine_or_none(runtime) is None:
+        return 2
     current = os.environ.get(SESSION_ENVIRONMENT)
     name = _session_name(current) if current else None
     if name:

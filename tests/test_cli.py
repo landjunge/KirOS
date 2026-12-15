@@ -422,3 +422,63 @@ def test_session_file_makes_kiros_speak_as_its_own_session(
     with pytest.raises(RuntimeError, match="interrupted"):
         main(argv)
     assert os.environ.get(key) == inherited
+
+
+def test_repl_switches_between_authorized_api_profiles(bridge, monkeypatch, capsys):
+    from dataclasses import replace
+
+    calls, _ = bridge
+    key_profile = replace(ENGINE, agent="openrouter-project")
+    groq = coordinator.Engine("groq", "groq-model", (), (), "groq_api")
+
+    async def engines(**_):
+        return ENGINE, key_profile, groq
+
+    monkeypatch.setattr(coordinator, "engines", engines)
+    lines = iter(
+        [
+            "/api",
+            "/model nvidia/x:free",
+            "first",
+            "/api openrouter-project",
+            "second",
+            "/api unknown",
+            "third",
+            "/api groq",
+            "/model",
+            "fourth",
+            "/quit",
+        ]
+    )
+    monkeypatch.setattr(builtins, "input", lambda _prompt: next(lines))
+    assert main([]) == 0
+    assert [turn["agent"] for turn in calls] == [
+        "openrouter",
+        "openrouter-project",
+        "openrouter-project",
+        "groq",
+    ]
+    assert [turn["model"] for turn in calls] == ["nvidia/x:free", None, None, None]
+    assert "user: first" in calls[1]["prompt"]
+    assert "user: third" in calls[3]["prompt"]
+    out = capsys.readouterr()
+    assert "* openrouter (openrouter_api)" in out.out
+    assert "groq (groq_api)" in out.out and "konfigurierte Modell groq-model" in out.out
+    assert "API-Profil nicht verfügbar" in out.err and "unknown" not in out.err
+
+
+def test_headless_order_can_pin_an_api_profile(bridge, monkeypatch, capsys):
+    calls, _ = bridge
+    groq = coordinator.Engine("groq", "groq-model", (), (), "groq_api")
+
+    async def engine(*, agent, **_):
+        assert agent == groq.agent
+        return groq
+
+    monkeypatch.setattr(coordinator, "engine", engine)
+    task_id = cli.order_task_id("groq-job", "hausmeister")
+    bridge[1].append(dict(done(), id=task_id))
+    assert main(["--order-id", "groq-job", "--principal", "hausmeister", "--api", "groq", "x"]) == 0
+    assert calls[0]["agent"] == "groq" and calls[0]["task_id"] == task_id
+    assert calls[0]["tools"] == () and calls[0]["model"] is None
+    assert json.loads(capsys.readouterr().out)["task_id"] == task_id

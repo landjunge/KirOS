@@ -1075,3 +1075,27 @@ def test_overview_direct_invalid_report_preserves_receipt(daemon, capsys, proof)
 def test_overview_direct_report_needs_targeted_receipt(daemon, capsys, changes):
     data = detail_json(capsys, work_row(progress_evidence=progress_proof(), **changes))
     assert data["activity"] == data["live"] == "unknown"
+
+
+async def test_engines_only_offers_granted_api_aliases(daemon):
+    inventory = _inventory()
+    authorized = {"visible_handoff": {"permission": {"authorized": True}}}
+    inventory["agents"].extend(
+        [
+            {**inventory["agents"][1], "id": "openrouter-project"},
+            {"id": "groq", "kind": "groq_api", "configured_model": "groq-model", **authorized},
+            {"id": "groq-unconfigured", "kind": "groq_api", **authorized},
+            {"id": "groq-denied", "kind": "groq_api", "configured_model": "different"},
+            {"id": "broken", "kind": {}},
+        ]
+    )
+    FakePool.reply = inventory
+    primary, alternate, groq = await coordinator.engines()
+    assert (primary.agent, alternate.agent, groq.agent) == (
+        "openrouter",
+        "openrouter-project",
+        "groq",
+    )
+    assert alternate.models == primary.models
+    assert groq.configured_model == "groq-model" and not groq.tool_operations
+    assert FakePool.calls == [("agent_inventory", {})]

@@ -7,16 +7,20 @@ _language = "de"
 
 _CATALOG: dict[str, dict[str, str]] = {
     "de": {
-        "engine.missing": "KiraBridge stellt KirOS keinen freigegebenen OpenRouter-Agenten bereit.",
+        "engine.missing": "KiraBridge stellt KirOS kein freigegebenes API-Profil bereit.",
         "engine.old": "Diese KiraBridge-Version nennt noch keine wählbaren Modelle; "
         "bitte aktualisieren.",
         "footer.tool_calls": "Werkzeuge: {calls}",
+        "help.api": "Freigegebenes KiraBridge-API-Profil (/api zeigt die Profile)",
         "help.model": "Modell aus der geprüften KiraBridge-Liste (/model zeigt sie)",
         "help.tools": "Dateiwerkzeuge von KiraBridge einschalten (Lesen, Schreiben nach Freigabe)",
         "model.free": "kostenlos",
         "model.paid": "kostenpflichtig",
         "model.tools": "Werkzeuge",
         "model.unknown": "Modell {model} steht nicht auf der KiraBridge-Liste; /model zeigt sie.",
+        "repl.api_unknown": "API-Profil nicht verfügbar. /api zeigt freigegebene Profile.",
+        "repl.api_selected": "API-Profil {agent} · Modell {model}",
+        "repl.model_fixed": "Dieses API-Profil verwendet das konfigurierte Modell {model}.",
         "repl.model": "Modell: {model}",
         "repl.tools_off": "Werkzeuge aus.",
         "repl.tools_on": "Werkzeuge an.",
@@ -63,6 +67,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "mcp.help.call": "Ein Werkzeug mit JSON-Argumenten aufrufen",
         "mcp.help.tools": "Freigegebene Werkzeuge auflisten",
         "repl.help": "Befehle:\n"
+        "  /api [PROFIL]  Freigegebene API-Profile anzeigen oder wechseln\n"
         "  /model [ID]    Modelle anzeigen oder wechseln\n"
         "  /tools [on|off]  Dateiwerkzeuge von KiraBridge\n"
         "  /cost          Tokens und gemeldete Kosten dieser Sitzung\n"
@@ -274,15 +279,19 @@ _CATALOG: dict[str, dict[str, str]] = {
         "host.action": "Unbekannte Host-Aktion.",
     },
     "en": {
-        "engine.missing": "KiraBridge provides no permitted OpenRouter agent for KirOS.",
+        "engine.missing": "KiraBridge provides no permitted API profile for KirOS.",
         "engine.old": "This KiraBridge version lists no selectable models yet; please update.",
         "footer.tool_calls": "tools: {calls}",
+        "help.api": "Permitted KiraBridge API profile (/api lists the profiles)",
         "help.model": "Model from KiraBridge's reviewed list (/model shows it)",
         "help.tools": "Switch on KiraBridge's file tools (read; writes after approval)",
         "model.free": "free",
         "model.paid": "paid",
         "model.tools": "tools",
         "model.unknown": "Model {model} is not on the KiraBridge list; /model shows it.",
+        "repl.api_unknown": "API profile unavailable. Use /api to list permitted profiles.",
+        "repl.api_selected": "API profile {agent} · Model {model}",
+        "repl.model_fixed": "This API profile uses its configured model {model}.",
         "repl.model": "Model: {model}",
         "repl.tools_off": "Tools off.",
         "repl.tools_on": "Tools on.",
@@ -327,6 +336,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "mcp.help.call": "Call one tool with JSON arguments",
         "mcp.help.tools": "List the granted tools",
         "repl.help": "Commands:\n"
+        "  /api [PROFILE] list or switch permitted API profiles\n"
         "  /model [ID]    list or switch the model\n"
         "  /tools [on|off]  KiraBridge's file tools\n"
         "  /cost          tokens and reported cost of this session\n"
