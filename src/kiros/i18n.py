@@ -51,6 +51,12 @@ _CATALOG: dict[str, dict[str, str]] = {
         "repl.session": "KirOS · Sitzung {session}",
         "err.workdir": "Arbeitsordner nicht gefunden: {path}",
         "help.prompt": "Einzelner Prompt; ohne Prompt startet die Sitzung",
+        "help.order_id": "Vorhandene Auftrags-ID für einen Einzelauftrag mit JSON-Ausgabe",
+        "help.allow_tool": "Dateioperation für den Auftrag freigeben (wiederholbar)",
+        "order.usage": "Ein Auftrag benötigt eine gültige --order-id und --principal. "
+        "Werkzeuge für den Auftrag einzeln mit --allow-tool wählen.",
+        "order.tool_unavailable": "Eine gewählte Dateioperation ist für diesen Auftrag "
+        "nicht freigegeben.",
         "help.subcommands": "Weitere Befehle: team, mcp, host (jeweils --help).",
         "mcp.arguments": "Die Argumente müssen ein JSON-Objekt sein.",
         "mcp.description": "MCP-Werkzeuge des lokalen KiraBridge-Dienstes nutzen",
@@ -227,7 +233,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "host.overview.unknown": "Unbekannt",
         "host.overview.empty": "Keine Profile.",
         "host.session_conflict": "Die bereits belegte Sitzung konnte nicht bestätigt werden.",
-        "host.session_visible_required": "Starte neue CLI-Sitzungen auf dem Mac im sichtbaren KirOS-Terminal.",
+        "host.session_visible_required": "Starte neue CLI-Sitzungen auf dem Mac "
+        "im sichtbaren KirOS-Terminal.",
         "host.prepare_failed": "KiraBridge konnte den Sitzungsstart nicht vorbereiten.",
         "host.owner": "Owner muss python oder swift sein.",
         "host.session_invalid": "Ungültige Sitzungskennung.",
@@ -309,6 +316,11 @@ _CATALOG: dict[str, dict[str, str]] = {
         "repl.session": "KirOS · session {session}",
         "err.workdir": "Working folder not found: {path}",
         "help.prompt": "Single prompt; without one the session starts",
+        "help.order_id": "Existing order ID for a single order with JSON output",
+        "help.allow_tool": "Allow one file operation for the order (repeatable)",
+        "order.usage": "An order requires a valid --order-id and --principal. "
+        "Select each file operation with --allow-tool.",
+        "order.tool_unavailable": "A selected file operation is unavailable for this order.",
         "help.subcommands": "More commands: team, mcp, host (each with --help).",
         "mcp.arguments": "The arguments must be a JSON object.",
         "mcp.description": "Use the MCP tools of the local KiraBridge service",
@@ -483,7 +495,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "host.overview.unknown": "Unknown",
         "host.overview.empty": "No profiles.",
         "host.session_conflict": "The existing session could not be verified.",
-        "host.session_visible_required": "Start new CLI sessions on Mac in the visible KirOS terminal.",
+        "host.session_visible_required": "Start new CLI sessions on Mac "
+        "in the visible KirOS terminal.",
         "host.prepare_failed": "KiraBridge could not prepare the session launch.",
         "host.owner": "Owner must be python or swift.",
         "host.session_invalid": "Invalid session identity.",

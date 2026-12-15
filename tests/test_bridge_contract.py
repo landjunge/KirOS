@@ -4,7 +4,13 @@ import tomllib
 from inspect import signature
 from pathlib import Path
 
+import pytest
 from kirabridge import kiros_api, kiros_workspace
+from kirabridge.bridge_core.bridge import Bridge
+from kirabridge.bridge_core.config import Config, PrincipalConfig
+from kirabridge.bridge_core.models import BridgeError, TaskRequest
+
+from kiros import cli, coordinator
 
 
 def test_bridge_is_supplied_by_host_or_source_environment():
@@ -25,6 +31,41 @@ def test_host_adapter_accepts_kiros_calls():
     signature(kiros_workspace.prepare).bind(
         "kiros", None, None, "kiros", None, team_id=None, member_id="member", owner="python"
     )
+
+
+def test_order_task_id_reuses_only_an_identical_core_request(tmp_path):
+    principal = "housekeeper"
+    task_id = cli.order_task_id("existing-job", principal)
+    bridge = Bridge(
+        Config(
+            data_dir=str(tmp_path / "state"),
+            principals={
+                principal: PrincipalConfig(
+                    capabilities=["agent.execute", "task.read"],
+                    roots=[str(tmp_path)],
+                )
+            },
+        )
+    )
+
+    def request(text):
+        return TaskRequest.model_validate(
+            coordinator.turn_request(
+                "openrouter", text, cwd=str(tmp_path), timeout=30, task_id=task_id
+            )["request"]
+        )
+
+    try:
+        initial = bridge.prepare(principal, request("review"))
+        repeated = bridge.prepare(principal, request("review"))
+        assert initial["id"] == repeated["id"] == task_id
+        assert initial["created"] == repeated["created"]
+        with pytest.raises(BridgeError) as changed:
+            bridge.prepare(principal, request("different review"))
+        assert changed.value.code == "idempotency_conflict"
+        assert len(bridge.list_tasks(principal)["tasks"]) == 1
+    finally:
+        bridge.store.close()
 
 
 def test_workspace_launch_uses_host_config(monkeypatch, tmp_path):

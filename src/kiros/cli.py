@@ -6,7 +6,10 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
+from dataclasses import dataclass, field
+from hashlib import sha256
 from pathlib import Path
 
 from kiros import __version__, commands, coordinator
@@ -22,6 +25,7 @@ except ImportError:  # pragma: no cover - e.g. Windows
     pass
 
 TURN_TIMEOUT = 300.0
+ORDER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -36,6 +40,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--lang", choices=LANGUAGES, default=None, help=t("help.lang"))
     parser.add_argument("--workdir", default=None, help=t("help.workdir"))
     parser.add_argument("--session-file", default=None, help=t("help.session_file"))
+    parser.add_argument("--order-id", metavar="ID", help=t("help.order_id"))
+    parser.add_argument(
+        "--allow-tool", action="append", metavar="OPERATION", help=t("help.allow_tool")
+    )
     parser.add_argument("prompt", nargs="*", help=t("help.prompt"))
     return parser
 
@@ -109,59 +117,110 @@ def _check_workdir(cwd: Path) -> None:
         raise KirosError("tools.cwd", path=resolved)
 
 
-async def _send(session: Session, text: str, runtime: Runtime, outcome: dict | None = None) -> bool:
-    """One turn. ``outcome`` receives the answer text or the error code."""
-    outcome = {} if outcome is None else outcome
-    outcome["error"] = "failed"
+@dataclass(frozen=True)
+class TurnResult:
+    task_id: str | None = None
+    answer: str | None = None
+    evidence: dict = field(default_factory=dict)
+    state: str | None = None
+    success: bool = False
+    error: str | None = None
+    detail: KirosError | None = None
+    hint: str | None = None
+
+
+async def execute_turn(
+    session: Session,
+    text: str,
+    runtime: Runtime,
+    *,
+    operations: tuple[str, ...] | None = None,
+    task_id: str | None = None,
+    on_approval=None,
+) -> TurnResult:
+    """Execute one turn for either surface, with no terminal output or history writes."""
     prompt = session.prompt_for(text)
     if not text.strip():
-        print(t("err.prompt_empty"), file=sys.stderr)
-        return False
+        return TurnResult(task_id, error="failed", detail=KirosError("err.prompt_empty"))
     if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
-        print(t("err.prompt_too_big"), file=sys.stderr)
-        return False
+        return TurnResult(task_id, error="failed", detail=KirosError("err.prompt_too_big"))
+    wait_for_approval = task_id is None
+    use_tools = session.tools if operations is None else bool(operations)
     try:
         engine = await runtime.engine()
-        _check_choice(engine, session.model, session.tools)
-        if session.tools:
+        _check_choice(engine, session.model, use_tools)
+        if operations is not None and not set(operations).issubset(engine.tool_operations):
+            raise KirosError("order.tool_unavailable")
+        if use_tools:
             _check_workdir(Path.cwd())
+        if operations is None:
+            operations = engine.tool_operations if use_tools else ()
+        options = dict(runtime.options)
+        if not wait_for_approval:
+            options.update(task_id=task_id, wait_for_approval=False)
         task = await coordinator.ask(
             engine.agent,
             prompt,
             cwd=os.getcwd(),
             timeout=TURN_TIMEOUT,
-            on_approval=lambda url: print(t("send.approval", url=visible(url)), file=sys.stderr),
+            on_approval=on_approval,
             model=session.model,
-            tools=engine.tool_operations if session.tools else (),
-            **runtime.options,
+            tools=operations,
+            **options,
         )
     except KirosError as exc:
-        outcome["error"] = exc.key
-        print(str(exc), file=sys.stderr)
-        return False
+        return TurnResult(task_id, error=exc.key, detail=exc)
+    task_id = task.get("id") or task_id
+    state = task.get("state")
+    if task.get("approval_required") and not wait_for_approval:
+        return TurnResult(task_id, state=state, error="approval_required")
     result = task.get("result") if isinstance(task.get("result"), dict) else {}
     evidence = result.get("evidence") if isinstance(result.get("evidence"), dict) else {}
     error = task.get("error") if isinstance(task.get("error"), dict) else None
-    if task.get("state") != "completed" or error:
-        code = (error or {}).get("code") or task.get("state") or "unknown"
+    if state != "completed" or error:
+        code = (error or {}).get("code") or state or "unknown"
         code = code if isinstance(code, str) and code.replace("_", "").isalnum() else "unknown"
-        outcome["error"] = code
-        print(t("send.failed", code=code), file=sys.stderr)
-        hint = _provider_hint(task)
-        if hint:
-            print(hint, file=sys.stderr)
-        return False
+        return TurnResult(
+            task_id,
+            evidence=evidence,
+            state=state,
+            error=code,
+            detail=KirosError("send.failed", code=code),
+            hint=_provider_hint(task),
+        )
     answer = result.get("text")
     if not isinstance(answer, str) or not answer.strip():
-        outcome["error"] = "no_text"
-        print(t("send.no_text"), file=sys.stderr)
-        return False
-    outcome.pop("error")
-    outcome["text"] = answer
-    session.record(text, answer, evidence)
-    print(visible(answer))
-    print(_footer(session, evidence))
-    return result.get("success") is not False
+        return TurnResult(
+            task_id,
+            evidence=evidence,
+            state=state,
+            error="no_text",
+            detail=KirosError("send.no_text"),
+        )
+    return TurnResult(task_id, answer, evidence, state, success=result.get("success") is not False)
+
+
+async def _send(session: Session, text: str, runtime: Runtime, outcome: dict | None = None) -> bool:
+    result = await execute_turn(
+        session,
+        text,
+        runtime,
+        on_approval=lambda url: print(t("send.approval", url=visible(url)), file=sys.stderr),
+    )
+    if result.detail:
+        print(str(result.detail), file=sys.stderr)
+    if result.hint:
+        print(result.hint, file=sys.stderr)
+    if result.answer is not None:
+        session.record(text, result.answer, result.evidence)
+        print(visible(result.answer))
+        print(_footer(session, result.evidence))
+        if outcome is not None:
+            outcome.pop("error", None)
+            outcome["text"] = result.answer
+    elif outcome is not None:
+        outcome["error"] = result.error
+    return result.success
 
 
 PROVIDER_HINTS = {
@@ -192,6 +251,47 @@ def _run_request(session: Session, text: str, runtime: Runtime) -> bool | None:
     except (KeyboardInterrupt, asyncio.CancelledError):
         print("\n" + t("send.cancelled", task="kirabridge tasks --state running"), file=sys.stderr)
         return None
+
+
+def order_task_id(order_id: str, principal: str) -> str:
+    """Derive the Core idempotency key from the existing order and its owner."""
+    key = sha256(f"{principal}\0{order_id}".encode()).hexdigest()
+    return f"kiros-order-{key}"
+
+
+def _run_order(
+    order_id: str, session: Session, text: str, runtime: Runtime, operations: tuple[str, ...]
+) -> int:
+    task_id = order_task_id(order_id, runtime.options["principal"])
+    status = 0
+    try:
+        result = asyncio.run(
+            execute_turn(session, text, runtime, operations=operations, task_id=task_id)
+        )
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        result = TurnResult(task_id, error="cancelled")
+        status = 130
+    evidence = result.evidence
+    cost = decimal_or_none(evidence.get("reported_cost_usd"))
+    tollgate = evidence.get("tollgate")
+    receipt = {
+        "order_id": order_id,
+        "task_id": result.task_id,
+        "state": result.state,
+        "success": result.success,
+        "text": result.answer,
+        "error": result.error or (None if result.success else "agent_unsuccessful"),
+        "evidence": {
+            "selected_model": evidence.get("selected_model"),
+            "prompt_tokens": evidence.get("prompt_tokens"),
+            "completion_tokens": evidence.get("completion_tokens"),
+            "tool_call_count": evidence.get("tool_call_count"),
+            "reported_cost_usd": str(cost) if cost is not None else None,
+            "tollgate_decision": tollgate.get("decision") if isinstance(tollgate, dict) else None,
+        },
+    }
+    print(json.dumps(receipt, ensure_ascii=False))
+    return status or (0 if result.success else 2)
 
 
 def _receive_turn(session: Session, text: str, runtime: Runtime) -> None:
@@ -360,6 +460,13 @@ def _run(parsed: argparse.Namespace, config: Config) -> int:
 
 
 def _run_session(parsed: argparse.Namespace, config: Config) -> int:
+    if parsed.order_id is not None:
+        if not ORDER_ID.fullmatch(parsed.order_id) or not parsed.principal or parsed.tools:
+            print(t("order.usage"), file=sys.stderr)
+            return 2
+    elif parsed.allow_tool:
+        print(t("order.usage"), file=sys.stderr)
+        return 2
     if parsed.workdir is not None:
         folder = Path(parsed.workdir).expanduser()
         if not folder.is_dir():
@@ -374,6 +481,9 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
     session = Session(model=model, tools=tools)
     principal = parsed.principal or coordinator.default_principal(parsed.bridge_config)
     runtime = Runtime({"principal": principal, "config_path": parsed.bridge_config})
+    if parsed.order_id is not None:
+        operations = tuple(sorted(set(parsed.allow_tool or ())))
+        return _run_order(parsed.order_id, session, " ".join(parsed.prompt), runtime, operations)
     if parsed.prompt:
         outcome = _run_request(session, " ".join(parsed.prompt), runtime)
         return 130 if outcome is None else (0 if outcome else 2)

@@ -8,8 +8,9 @@ Each OpenRouter chat turn is one `agent.execute` task for KiraBridge's OpenRoute
 
 | Entry | Behavior |
 | --- | --- |
-| `kiros --help` | Shows the prompt argument and the model, tools, principal, bridge-config, language and workdir flags, plus the subcommand list. `kiros --version` prints `kiros 0.1.0` without contacting KiraBridge. |
+| `kiros --help` | Shows the prompt argument and the chat, order and connection options, plus the subcommand list. `kiros --version` prints `kiros 0.1.0` without contacting KiraBridge. |
 | `kiros "PROMPT"` | Sends one turn to KiraBridge's permitted `openrouter_api` agent (`openrouter` preferred) with the chosen model (`--model`, config `model`, else KiraBridge's configured model) and, with `--tools` or config `tools = true`, the agent's granted file operations. It waits for the task to end and prints the answer, then a footer `KirOS · model · tokens · tools: N · cost · TollGate: decision` on stdout. A model outside KiraBridge's list, or tools with a model or agent that cannot use them, exits 2 before anything is sent. Errors go to stderr; a failed task, an empty answer or an unreachable service exits 2; Ctrl-C exits 130 without resending. |
+| `kiros --order-id JOB --principal PRINCIPAL [--allow-tool OPERATION …] "PROMPT"` | Runs one existing order through the same KiraBridge engine and model checks. Each `--allow-tool` adds one operation from the principal's authorized inventory. With zero operations selected, the order runs without file tools. Prints one JSON result with `order_id`, `task_id`, `state`, `success`, `text`, `error` and available model, usage and TollGate evidence. |
 | `kiros` | Opens the `kiros>` prompt. Enter submits a nonempty line with the last 8 turns as context. `/quit`, Ctrl-D or Ctrl-C at the prompt closes the session. Ctrl-C during a turn stops waiting and returns to the prompt; the accepted task keeps running in KiraBridge. Line editing uses `readline`; no readline history file is kept. |
 | `/model [ID]` | Lists KiraBridge's selectable models (`*` current; free/paid, tools), or switches to one of them. |
 | `/tools [on\|off]` | Shows or switches KiraBridge's file tools for the next turns; `on` needs a model with tools. KiraBridge limits file operations to the task's working directory; KirOS refuses tools when that is the home folder or `/`. |
@@ -31,6 +32,14 @@ Each OpenRouter chat turn is one `agent.execute` task for KiraBridge's OpenRoute
 | Retries for the six commands above | Every write is sent at most once with one idempotency key chosen before the call (`kiros-` plus a random id, or `--key`). Arguments are checked against KiraBridge's limits before any call. If the outcome cannot be read (transport failure, timeout, unreadable reply) KirOS prints that the result is unknown, shows the key and sends nothing again. Only the operator may repeat the exact request with `--key KEY`; KiraBridge then answers from its own record. A refusal from KiraBridge is final and prints its code. |
 | `kiros team codex-once TEAM MESSAGE --codex PATH --workdir PATH` | Opt-in pilot for one explicitly selected, unacknowledged Team question or work message from a recorded sender session, explicitly addressed to the authenticated `kiros#…` session. Uses the existing `KIRABRIDGE_SESSION_FILE` for authentication. Held, withdrawn or archived requests and concurrent direct transfers are excluded. History is never polled for work. A new read-only Codex thread requires a one-shot host claim. Without it, KirOS reports no confirmed request and leaves it unacknowledged. Recovery reuses the result already verified for that message. It acknowledges the original only after verifying the correlated Team reply. Output contains status and message IDs. |
 | `kiros mcp tools`, `kiros mcp call TOOL [JSON]` | Lists the service's granted MCP tools, or calls one with a JSON object and prints the JSON reply. A reply with `error` exits 2. |
+
+Order IDs accept up to 128 ASCII letters, digits, underscores and hyphens, beginning with a letter
+or digit. KirOS derives the KiraBridge task ID and idempotency key from the existing order ID and
+principal. Before submitting, KirOS checks the principal and any bound session on the task
+connection. After a timeout, use the same task ID to read its status. Repeating an order with the
+same principal and unchanged input addresses that same task. A required approval returns
+`approval_required` through the JSON result. Exit status is 0 for success, 2 for an unsuccessful
+or unconfirmed result, and 130 if waiting was interrupted.
 
 ## Session host (`kiros host`)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import json
 
 import pytest
 
@@ -64,6 +65,54 @@ def test_single_prompt_runs_kiros_on_the_bridge_engine(bridge, capsys):
     assert out.startswith("answer\n")
     assert "KirOS · particle-ai/particle-1:free · Prompt 4 + Antwort 2 Tokens" in out
     assert "$0.000000 USD · TollGate: allow" in out
+
+
+def test_order_uses_shared_turn_with_stable_identity_and_explicit_tools(bridge, capsys):
+    calls, replies = bridge
+    task_id = cli.order_task_id("job-1", "hausmeister")
+    replies.extend(dict(done(), id=task_id) for _ in range(2))
+    order = ["--order-id", "job-1", "--principal", "hausmeister", "--allow-tool", "file.read"]
+    for _ in range(2):
+        assert main([*order, "Auftrag"]) == 0
+        receipt = json.loads(capsys.readouterr().out)
+        assert receipt["order_id"] == "job-1"
+        assert receipt["task_id"] == task_id
+        assert receipt["success"] is True and receipt["text"] == "answer"
+        assert receipt["evidence"]["selected_model"] == ENGINE.configured_model
+        assert receipt["evidence"]["reported_cost_usd"] == "0"
+    first, second = calls
+    assert first["agent"] == second["agent"] == ENGINE.agent
+    assert first["principal"] == second["principal"] == "hausmeister"
+    assert first["prompt"] == second["prompt"] == "Auftrag"
+    assert first["task_id"] == second["task_id"]
+    assert first["wait_for_approval"] is False
+    assert first["tools"] == second["tools"] == ("file.read",)
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [[], ["--tools"], ["--allow-tool", "not.granted"]],
+)
+def test_order_rejects_missing_principal_or_broader_tool_scope(bridge, capsys, flags):
+    calls, _ = bridge
+    principal = ["--principal", "hausmeister"] if flags else []
+    assert main(["--order-id", "job-1", *principal, *flags, "Auftrag"]) == 2
+    assert calls == []
+    if flags[:1] == ["--allow-tool"]:
+        result = json.loads(capsys.readouterr().out)
+        assert result["error"] == "order.tool_unavailable"
+        assert result["success"] is False
+
+
+def test_order_without_tool_flags_does_not_inherit_chat_tool_setting(bridge, tmp_path, capsys):
+    calls, _ = bridge
+    path = tmp_path / "config" / "config.toml"
+    path.parent.mkdir()
+    path.write_text("tools = true\n")
+    path.chmod(0o600)
+    assert main(["--order-id", "job-1", "--principal", "hausmeister", "Auftrag"]) == 0
+    assert calls[0]["tools"] == ()
+    assert json.loads(capsys.readouterr().out)["success"] is True
 
 
 def test_model_and_tools_flags_and_config(bridge, tmp_path, capsys):

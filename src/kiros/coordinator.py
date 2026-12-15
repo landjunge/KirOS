@@ -100,8 +100,8 @@ class _Invocation:
         session = await verify_account(self, principal, require_sender_v1=True)
         return {"principal": principal, "session": session}
 
-    async def verify_bound(self, principal: str) -> None:
-        if self.expected_session is not None:
+    async def verify_bound(self, principal: str, *, require_account: bool = False) -> None:
+        if require_account or self.expected_session is not None:
             from kiros.team_work import verify_account
 
             await verify_account(self, principal)
@@ -526,8 +526,9 @@ def turn_request(
     timeout: float,
     model: str | None = None,
     tools: tuple[str, ...] = (),
+    task_id: str | None = None,
 ) -> dict:
-    task_id = "kiros-" + uuid.uuid4().hex
+    task_id = task_id or "kiros-" + uuid.uuid4().hex
     arguments: dict[str, Any] = {"agent": agent, "prompt": prompt, "cwd": cwd, "timeout": timeout}
     if model:
         arguments["model"] = model
@@ -559,23 +560,32 @@ async def ask(
     sleep=asyncio.sleep,
     model: str | None = None,
     tools: tuple[str, ...] = (),
+    task_id: str | None = None,
+    wait_for_approval: bool = True,
 ) -> dict:
     """One KirOS turn through KiraBridge; returns the final task (never resent)."""
-    arguments = turn_request(agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools)
+    fixed_task_id = task_id
+    arguments = turn_request(
+        agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools, task_id=task_id
+    )
     task_id = arguments["request"]["task_id"]
     deadline = clock() + timeout + 60
     async with connection(
         principal=principal, config_path=config_path, pool_factory=pool_factory
     ) as invoke:
-        await invoke.verify_bound(principal)
+        await invoke.verify_bound(principal, require_account=fixed_task_id is not None)
         task = await invoke("task_request", arguments)
         if task.get("approval_required") and on_approval is not None:
             on_approval(task.get("local_approval_url") or "")
         while not task.get("error") and task.get("state") not in TERMINAL_STATES:
+            if task.get("approval_required") and not wait_for_approval:
+                break
             if clock() >= deadline:
                 raise KirosError("send.unconfirmed", task=task_id)
             await sleep(POLL_INTERVAL)
             task = await invoke("task_get", {"task_id": task_id})
+    if fixed_task_id is not None and task.get("id") not in (None, fixed_task_id):
+        raise KirosError("send.unconfirmed", task=task_id)
     return {**task, "id": task.get("id") or task_id}
 
 

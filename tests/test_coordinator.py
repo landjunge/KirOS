@@ -245,6 +245,56 @@ async def test_ask_gives_up_waiting_but_never_resends(daemon, monkeypatch):
     assert [tool for tool, _ in FakePool.calls].count("task_request") == 1
 
 
+async def test_order_submits_fixed_task_id_and_returns_if_approval_is_required(daemon, monkeypatch):
+    monkeypatch.setattr(coordinator, "MCPClientPool", TurnPool)
+    TurnPool.replies = [
+        {"principal": "local", "session": None},
+        {"state": "created", "approval_required": True},
+    ]
+    task = await coordinator.ask(
+        "openrouter",
+        "hi",
+        cwd="/w",
+        timeout=30,
+        task_id="kiros-order-existing",
+        wait_for_approval=False,
+    )
+    identity, (tool, arguments) = FakePool.calls
+    assert identity == ("session_whoami", {})
+    assert tool == "task_request" and task["approval_required"] is True
+    assert task["id"] == arguments["request"]["task_id"] == arguments["request"]["idempotency_key"]
+
+
+async def test_order_rejects_an_outcome_for_another_task(daemon, monkeypatch):
+    monkeypatch.setattr(coordinator, "MCPClientPool", TurnPool)
+    TurnPool.replies = [
+        {"principal": "local", "session": None},
+        {"id": "different", "state": "completed", "result": {"text": "elsewhere"}},
+    ]
+    with pytest.raises(KirosError) as error:
+        await coordinator.ask(
+            "openrouter", "hi", cwd="/w", timeout=30, task_id="kiros-order-existing"
+        )
+    assert error.value.key == "send.unconfirmed"
+    assert [tool for tool, _ in FakePool.calls] == ["session_whoami", "task_request"]
+
+
+async def test_order_rejects_the_wrong_account_before_dispatch(daemon, monkeypatch):
+    monkeypatch.setattr(coordinator, "MCPClientPool", TurnPool)
+    TurnPool.replies = [{"principal": "local", "session": None}]
+    with pytest.raises(KirosError) as error:
+        await coordinator.ask(
+            "openrouter",
+            "hi",
+            cwd="/w",
+            timeout=30,
+            task_id="kiros-order-existing",
+            principal="housekeeper",
+        )
+    assert error.value.key == "work.wrong_account"
+    assert FakePool.calls == [("session_whoami", {})]
+
+
 def _inventory(**extra):
     return {
         "agents": [
