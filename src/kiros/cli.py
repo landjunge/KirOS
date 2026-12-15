@@ -492,8 +492,14 @@ def _set_model(session: Session, argument: str, runtime: Runtime) -> None:
         return
     if not argument:
         current = session.model or engine.configured_model or "?"
+        print(t("model.access", agent=engine.agent))
         for model in engine.models:
             marks = [t("model.paid") if model.paid else t("model.free")]
+            if model.price_per_million is not None:
+                input_price, output_price = model.price_per_million
+                marks.append(t("model.price", input=input_price, output=output_price))
+            elif model.paid:
+                marks.append(t("model.price_unavailable"))
             if model.tools:
                 marks.append(t("model.tools"))
             pointer = "*" if model.id == current else " "

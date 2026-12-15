@@ -1149,3 +1149,14 @@ async def test_budget_resume_uses_the_same_task_and_pause_once(daemon, monkeypat
     tools = [tool for tool, _ in FakePool.calls]
     assert tools.count("task_request") == 1
     assert tools.count("task_resume_budget") == len(prompts) == int(supports_pause)
+
+
+def test_model_prices_are_shown_only_for_confirmed_matching_quotes():
+    prices = [
+        {"component": component, "amount": amount, "currency": "USD", "unit": unit, "status": "current"}
+        for component, amount, unit in (("input", "0.001", "1k_tokens"), ("output", "2.50", "1M_tokens"))
+    ]
+    assert coordinator._model_price({"paid": True, "prices": prices}) == ("1", "2.5")
+    assert coordinator._model_price({"paid": False, "prices": prices}) is None
+    assert coordinator._model_price({"paid": True, "prices": prices + prices[:1]}) is None
+    assert coordinator._model_price({"paid": True, "prices": prices[:1]}) is None

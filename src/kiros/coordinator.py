@@ -23,6 +23,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
+from decimal import Decimal, localcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -632,6 +633,39 @@ class Model:
     id: str
     paid: bool
     tools: bool
+    price_per_million: tuple[str, str] | None = None
+
+
+def _model_price(row: dict) -> tuple[str, str] | None:
+    prices = row.get("prices")
+    if not isinstance(prices, list):
+        return None
+    scale = {"1M_tokens": 0, "1k_tokens": 3, "token": 6}
+    amounts = {}
+    for price in prices:
+        if not isinstance(price, dict):
+            return None
+        component, amount = price.get("component"), price.get("amount")
+        unit = price.get("unit")
+        if (
+            not isinstance(component, str)
+            or component in amounts
+            or price.get("currency") != "USD"
+            or not isinstance(unit, str)
+            or unit not in scale
+            or price.get("status") not in ("official", "current", "ok")
+            or not isinstance(amount, str)
+            or not re.fullmatch(r"[0-9]{1,16}(?:\.[0-9]{1,24})?", amount)
+        ):
+            return None
+        with localcontext(prec=48):
+            amounts[component] = Decimal(amount).scaleb(scale[unit]).normalize()
+    nonzero = {component for component, amount in amounts.items() if amount}
+    if not {"input", "output"} <= amounts.keys() or nonzero - {"input", "output"}:
+        return None
+    if bool(nonzero) != (row.get("paid") is True):
+        return None
+    return format(amounts["input"], "f"), format(amounts["output"], "f")
 
 
 @dataclass(frozen=True)
@@ -686,7 +720,12 @@ async def engines(**options) -> tuple[Engine, ...]:
             missing_models = True
             continue
         models = tuple(
-            Model(visible(row["id"])[:128], row.get("paid") is True, row.get("tools") is True)
+            Model(
+                visible(row["id"])[:128],
+                row.get("paid") is True,
+                row.get("tools") is True,
+                _model_price(row),
+            )
             for row in rows
             if isinstance(row, dict) and isinstance(row.get("id"), str)
         )

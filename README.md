@@ -117,6 +117,8 @@ KirOS also takes work in its visible session. When KiraBridge delivers a request
 
 The REPL supports `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/overview TEAM`, `/help`, and `/quit`. It keeps the last eight turns in memory and sends them with each prompt. KiraBridge performs file operations through the granted tools.
 
+`/model` shows the active KiraBridge access and confirmed TollGate prices in USD per million input and output tokens. Missing prices remain marked as unavailable for paid models.
+
 A KirOS process registered as a workspace worker reads its saved Team editor model before the next turn. Saving a different model keeps the same session and conversation. The chosen model still has to pass KiraBridge’s access and TollGate checks.
 
 For an existing ThreadDesk Hausmeister handoff, the same headless order mode accepts `--housekeeper` with its original `--order-id`. Use the saved order text. KiraBridge admits this order only for the existing bound Hausmeister session and a named OpenRouter route.

@@ -117,6 +117,8 @@ KirOS nimmt auch Aufträge in seiner sichtbaren Sitzung an. Stellt KiraBridge ei
 
 Die REPL unterstützt `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/inbox`, `/overview TEAM`, `/help` und `/quit`. Sie hält die letzten acht Züge im Arbeitsspeicher und sendet sie mit jedem Prompt. KiraBridge führt Dateioperationen über die freigegebenen Werkzeuge aus.
 
+`/model` zeigt den aktiven KiraBridge-Zugang und bestätigte TollGate-Preise in USD je Million Eingabe- und Ausgabetokens. Fehlende Preise kostenpflichtiger Modelle erscheinen als nicht verfügbar.
+
 Eine in KirOS registrierte Worker-Sitzung liest vor dem nächsten Zug ihr gespeichertes Modell aus dem Team-Editor. Eine Modelländerung behält dieselbe Sitzung und den Gesprächsverlauf. Das gewählte Modell muss weiterhin die Zugangs- und TollGate-Prüfung in KiraBridge bestehen.
 
 Für eine bestehende ThreadDesk-Hausmeister-Übergabe verwendet derselbe Auftragsmodus `--housekeeper` mit der ursprünglichen `--order-id` und dem gespeicherten Auftragstext. KiraBridge nimmt den Auftrag nur aus der gebundenen Hausmeister-Sitzung und über einen benannten OpenRouter-Zugang an.
