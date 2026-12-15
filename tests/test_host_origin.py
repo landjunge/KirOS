@@ -151,6 +151,7 @@ def test_swift_reservation_keeps_original_workspace_after_relink(saved):
 
 @pytest.mark.parametrize("managed", [True, False])
 def test_capture_before_spawn_and_preserve_across_detach(saved, monkeypatch, managed):
+    monkeypatch.setattr(host_commands, "platform", "linux")
     data, team, member = saved
 
     def prepare(*args):
