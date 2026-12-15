@@ -87,6 +87,40 @@ def _cost_status(session: Session) -> str:
     return t("cost.status", tokens=tokens, cost=cost)
 
 
+def _workspace_worker_model(session_id: str) -> str | None:
+    """Read the saved model only for the current process's registered workspace worker."""
+    from kiros import host, host_session
+
+    matches = [
+        row for row in host_session.read_registry()
+        if session_id in (row.get("id"), row.get("bridge_session"))
+    ]
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise KirosError("model.workspace_unconfirmed")
+    row = matches[0]
+    if (
+        row.get("id") != session_id or row.get("bridge_session") != session_id
+        or row.get("cli") != "kiros" or row.get("pid") != os.getpid()
+        or row.get("state") != "running" or row.get("ended") is not None
+    ):
+        raise KirosError("model.workspace_unconfirmed")
+    matches = [
+        member
+        for team in host.load()["teams"]
+        if host_session.same_workspace_id(team["id"], row.get("team_id"))
+        for member in team["members"]
+        if host_session.same_workspace_id(member["id"], row.get("member_id"))
+    ]
+    if len(matches) != 1 or matches[0]["cli"] != "kiros":
+        raise KirosError("model.workspace_unconfirmed")
+    model = matches[0].get("model")
+    if not isinstance(model, str) or not MODEL_ID.fullmatch(model):
+        raise KirosError("model.workspace_unconfirmed")
+    return model
+
+
 class Runtime:
     """The API profile selected for turns in the current KirOS process."""
 
@@ -94,6 +128,17 @@ class Runtime:
         self.options = options
         self._agent = agent
         self._engine: coordinator.Engine | None = None
+        self._workspace_worker = False
+
+    def refresh_worker_model(self, session: Session) -> None:
+        path = os.environ.get(coordinator.SESSION_ENVIRONMENT)
+        session_id = _session_name(path) if path else None
+        saved = _workspace_worker_model(session_id) if session_id else None
+        if saved is not None:
+            self._workspace_worker = True
+            session.model = saved
+        elif self._workspace_worker:
+            raise KirosError("model.workspace_unconfirmed")
 
     async def engine(self) -> coordinator.Engine:
         if self._engine is None:
@@ -157,6 +202,7 @@ async def execute_turn(
     wait_for_approval = task_id is None
     use_tools = session.tools if operations is None else bool(operations)
     try:
+        runtime.refresh_worker_model(session)
         engine = await runtime.engine()
         _check_choice(engine, session.model, use_tools)
         if operations is not None and not set(operations).issubset(engine.tool_operations):

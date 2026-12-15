@@ -574,3 +574,38 @@ def test_order_rejects_nonregular_instructions_without_waiting(bridge, tmp_path,
     )
     assert bridge[0] == []
     assert json.loads(capsys.readouterr().out)["error"] == "order.instructions_unreadable"
+
+
+def test_workspace_model_switch_applies_next_turn_without_resetting_conversation(
+    bridge, monkeypatch, tmp_path, capsys
+):
+    import os
+    from kiros import host, host_session
+
+    calls, _ = bridge
+    credential = tmp_path / "session.json"
+    credential.write_text(json.dumps({"session": "kiros#7"}))
+    member = {"id": "member", "cli": "kiros", "model": ENGINE.models[0].id}
+    team = {"id": "team", "members": [member]}
+    row = {
+        "id": "kiros#7", "bridge_session": "kiros#7", "pid": os.getpid(),
+        "team_id": "team", "member_id": "member", "cli": "kiros", "state": "running",
+    }
+    registry = [row]
+    monkeypatch.setattr(host, "load", lambda: {"teams": [team]})
+    monkeypatch.setattr(host_session, "read_registry", lambda: registry)
+
+    def inputs():
+        yield "First message"
+        member["model"] = ENGINE.models[1].id
+        yield "Next message"
+        registry.clear()
+        yield "Do not send after the binding disappears"
+        yield "/quit"
+
+    lines = inputs()
+    monkeypatch.setattr(builtins, "input", lambda _: next(lines))
+    assert main(["--session-file", str(credential), "--model", ENGINE.models[0].id]) == 0
+    assert [turn["model"] for turn in calls] == [item.id for item in ENGINE.models]
+    assert "First message" in calls[1]["prompt"] and "answer" in calls[1]["prompt"]
+    assert "nicht bestätigt" in capsys.readouterr().err
