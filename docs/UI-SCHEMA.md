@@ -59,6 +59,16 @@ allow_tools = []
 With this profile, `kiros --order-id JOB --principal kiros --order-profile hausmeister "Auftrag"`
 reads the named UTF-8 instructions and runs the existing headless order.
 
+In the interactive chat, `/chain` runs one sequence of two to eight explicitly selected API
+steps. KirOS checks the profiles before the first step, uses each profile's configured model
+and retains earlier replies as conversation context for later steps. The regular chat's
+tool selection and KiraBridge permissions apply. It stops at the first unsuccessful or
+unconfirmed result and keeps completed replies in the conversation.
+
+```text
+/chain [{"api":"openrouter","prompt":"Summarize the supplied project status."},{"api":"groq","prompt":"Find any contradictions in the summary."}]
+```
+
 ## Session host (`kiros host`)
 
 The portable host core manages saved teams, launch profiles, terminal layouts and owned CLI sessions. It reads and writes the same workspace document as the native Family surface, so the terminal and the app share one saved configuration. [Host core](../src/kiros/host.py) · [Session host](../src/kiros/host_session.py) · [Host commands](../src/kiros/host_commands.py)

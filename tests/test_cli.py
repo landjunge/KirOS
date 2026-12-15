@@ -630,3 +630,67 @@ def test_headless_order_reports_public_provider_failure_evidence(bridge, capsys)
         "http_status": 401,
         "category": "authentication",
     }
+
+
+@pytest.mark.parametrize("second_profile", ["groq", "unapproved"])
+def test_chain_uses_explicit_api_profiles_and_reuses_completed_outputs(
+    bridge, monkeypatch, capsys, second_profile
+):
+    calls, replies = bridge
+    groq = coordinator.Engine("groq", "groq-model", (), (), "groq_api")
+
+    async def engines(**_):
+        return ENGINE, groq
+
+    monkeypatch.setattr(coordinator, "engines", engines)
+    replies.extend([done(text="Ergebnis A"), done(text="Ergebnis B")])
+    steps = [
+        {"api": ENGINE.agent, "prompt": "Fasse das Projekt zusammen."},
+        {"api": second_profile, "prompt": "Prüfe die Zusammenfassung."},
+    ]
+    lines = iter(["/chain " + json.dumps(steps), "/quit"])
+    monkeypatch.setattr(builtins, "input", lambda _: next(lines))
+    assert main([]) == 0
+    captured = capsys.readouterr()
+    if second_profile == "unapproved":
+        assert not calls
+        return
+    assert [turn["agent"] for turn in calls] == [ENGINE.agent, "groq"]
+    assert calls[0]["prompt"] == steps[0]["prompt"]
+    assert "assistant: Ergebnis A" in calls[1]["prompt"]
+    assert calls[1]["prompt"].endswith("user: Prüfe die Zusammenfassung.\nassistant:")
+    assert "Ergebnis A" in captured.out
+    assert "Ergebnis B" in captured.out
+
+
+def test_chain_stops_at_uncertain_provider_outcome(bridge, monkeypatch, capsys):
+    calls, replies = bridge
+    groq = coordinator.Engine("groq", "groq-model", (), (), "groq_api")
+
+    async def engines(**_):
+        return ENGINE, groq
+
+    monkeypatch.setattr(coordinator, "engines", engines)
+    replies.extend(
+        [
+            done(text="Fertiger Teil"),
+            {"state": "unknown", "error": {"code": "provider_unknown"}},
+            done(text="Fortsetzung"),
+        ]
+    )
+    steps = [
+        {"api": ENGINE.agent, "prompt": "Erster"},
+        {"api": "groq", "prompt": "Zweiter"},
+        {"api": ENGINE.agent, "prompt": "Nicht ausgeführt"},
+    ]
+    lines = iter(["/chain " + json.dumps(steps), "Führe den fertigen Teil aus.", "/quit"])
+    monkeypatch.setattr(builtins, "input", lambda _: next(lines))
+    assert main([]) == 0
+    assert [turn["agent"] for turn in calls] == [ENGINE.agent, "groq", ENGINE.agent]
+    assert [turn["prompt"].split("user: ")[-1] for turn in calls] == [
+        "Erster",
+        "Zweiter\nassistant:",
+        "Führe den fertigen Teil aus.\nassistant:",
+    ]
+    assert "assistant: Fertiger Teil" in calls[-1]["prompt"]
+    assert "angehalten" in capsys.readouterr().err

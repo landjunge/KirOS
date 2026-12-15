@@ -429,6 +429,54 @@ def _set_api(session: Session, argument: str, runtime: Runtime) -> None:
     )
 
 
+def _run_chain(session: Session, argument: str, runtime: Runtime) -> None:
+    try:
+        if len(argument.encode("utf-8")) > MAX_PROMPT_BYTES:
+            raise KirosError("err.prompt_too_big")
+        try:
+            steps = json.loads(argument)
+        except (ValueError, RecursionError):
+            raise KirosError("chain.usage") from None
+        if not isinstance(steps, list) or not 2 <= len(steps) <= 8:
+            raise KirosError("chain.usage")
+        for step in steps:
+            if (
+                not isinstance(step, dict)
+                or set(step) != {"api", "prompt"}
+                or any(not isinstance(value, str) or not value.strip() for value in step.values())
+            ):
+                raise KirosError("chain.usage")
+            try:
+                step["prompt"].encode("utf-8")
+            except UnicodeEncodeError:
+                raise KirosError("chain.usage") from None
+        offered = {
+            route.agent: route for route in asyncio.run(coordinator.engines(**runtime.options))
+        }
+        routes = []
+        for step in steps:
+            selected = offered.get(step["api"])
+            if selected is None:
+                raise KirosError("repl.api_unknown")
+            _check_choice(selected, None, session.tools)
+            routes.append(selected)
+    except KirosError as exc:
+        print(str(exc), file=sys.stderr)
+        return
+    original_model = session.model
+    workflow = Runtime(runtime.options)
+    try:
+        session.model = None
+        for index, (step, route) in enumerate(zip(steps, routes, strict=True), 1):
+            print(t("chain.step", index=index, total=len(steps), agent=route.agent), flush=True)
+            workflow.select_api(route)
+            if _run_request(session, step["prompt"], workflow) is not True:
+                print(t("chain.stopped", index=index), file=sys.stderr)
+                return
+    finally:
+        session.model = original_model
+
+
 def _set_model(session: Session, argument: str, runtime: Runtime) -> None:
     engine = _engine_or_none(runtime)
     if engine is None:
@@ -494,6 +542,8 @@ def _repl(session: Session, runtime: Runtime) -> int:
             print(t("repl.new"))
         elif command == "/api":
             _set_api(session, argument.strip(), runtime)
+        elif command == "/chain":
+            _run_chain(session, argument.strip(), runtime)
         elif command == "/model":
             _set_model(session, argument.strip(), runtime)
         elif command == "/tools":

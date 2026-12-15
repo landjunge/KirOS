@@ -84,3 +84,99 @@ def test_workspace_launch_uses_host_config(monkeypatch, tmp_path):
     command, cwd, _, _ = _prepare(team, {"cli": "kiros", "id": "member"}, None)
     assert Path(command[0]).name == "kiros"
     assert cwd == str(tmp_path)
+
+
+async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
+    tmp_path, monkeypatch, capsys
+):
+    import asyncio
+    import builtins
+    import json
+    import socket
+
+    import uvicorn
+    from kirabridge.bridge_core.config import AgentConfig, WorkflowControlConfig
+    from kirabridge.mcp_gateway.http import create_http_app
+
+    monkeypatch.delenv("KIRABRIDGE_SESSION_FILE", raising=False)
+    monkeypatch.setenv("KIROS_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("KIROS_CHAIN_TEST_TOKEN", "synthetic-chain-token-" + "0" * 40)
+    monkeypatch.chdir(tmp_path)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        config = Config(
+            host="127.0.0.1",
+            port=listener.getsockname()[1],
+            data_dir=str(tmp_path / "bridge"),
+            workflow_control=WorkflowControlConfig(budget=False),
+            agents={
+                "openrouter": AgentConfig(kind="openrouter_api"),
+                "groq": AgentConfig(kind="groq_api", model="fixture-model"),
+            },
+            principals={
+                "kiros": PrincipalConfig(
+                    token_env="KIROS_CHAIN_TEST_TOKEN",
+                    capabilities=["agent.inspect", "agent.execute", "task.read"],
+                    approval_mode="automatic",
+                    roots=[str(tmp_path)],
+                    agents=["openrouter", "groq"],
+                )
+            },
+        )
+        monkeypatch.setattr(coordinator, "load_bridge_config", lambda _: config)
+        bridge = Bridge(config)
+        if "groq_api" not in bridge.agents.adapters:
+            bridge.store.close()
+            pytest.skip("The supplied KiraBridge host predates the Groq adapter")
+        dispatched = []
+
+        async def fixture_reply(task, args, config, roots, running, progress, **options):
+            await running({"adapter": config.kind, "event": "fixture_request"})
+            dispatched.append((task["id"], args.agent, args.prompt))
+            text = "Teil A bestätigt." if args.agent == "openrouter" else "Teil B prüft Teil A."
+            return {
+                "success": True,
+                "text": text,
+                "evidence": {
+                    "adapter": config.kind,
+                    "selected_model": config.model,
+                    "provider_request_count": 1,
+                    "reported_cost_usd": "0",
+                },
+            }
+
+        for kind in ("openrouter_api", "groq_api"):
+            monkeypatch.setattr(bridge.agents.adapters[kind], "execute", fixture_reply)
+        server = uvicorn.Server(uvicorn.Config(create_http_app(bridge), log_level="critical"))
+        started = asyncio.Event()
+        launch = server.startup
+
+        async def startup(sockets=None):
+            await launch(sockets=sockets)
+            started.set()
+
+        monkeypatch.setattr(server, "startup", startup)
+        steps = [
+            {"api": "openrouter", "prompt": "Fasse das Projekt zusammen."},
+            {"api": "groq", "prompt": "Prüfe die Zusammenfassung."},
+        ]
+        lines = iter(["/chain " + json.dumps(steps), "/quit"])
+        monkeypatch.setattr(builtins, "input", lambda _: next(lines))
+        async with bridge:
+            serving = asyncio.create_task(server.serve(sockets=[listener]))
+            try:
+                async with asyncio.timeout(45):
+                    await started.wait()
+                    assert await asyncio.to_thread(cli.main, ["--principal", "kiros"]) == 0
+                assert [agent for _, agent, _ in dispatched] == ["openrouter", "groq"]
+                assert "assistant: Teil A bestätigt." in dispatched[1][2]
+                for task_id, _, _ in dispatched:
+                    assert bridge.task("kiros", task_id)["state"] == "completed"
+            finally:
+                server.should_exit = True
+                await serving
+    captured = capsys.readouterr()
+    assert "Teil A bestätigt." in captured.out
+    assert "Teil B prüft Teil A." in captured.out
+    print(captured.out, end="")

@@ -71,8 +71,12 @@ _CATALOG: dict[str, dict[str, str]] = {
         "mcp.description": "MCP-Werkzeuge des lokalen KiraBridge-Dienstes nutzen",
         "mcp.help.call": "Ein Werkzeug mit JSON-Argumenten aufrufen",
         "mcp.help.tools": "Freigegebene Werkzeuge auflisten",
+        "chain.usage": "Erwartet werden 2 bis 8 Schritte als JSON-Liste mit api und prompt.",
+        "chain.step": "Schritt {index}/{total} · {agent}",
+        "chain.stopped": "Auftrag bei Schritt {index} angehalten.",
         "repl.help": "Befehle:\n"
         "  /api [PROFIL]  Freigegebene API-Profile anzeigen oder wechseln\n"
+        "  /chain JSON    Mehrere ausdrücklich gewählte API-Schritte ausführen\n"
         "  /model [ID]    Modelle anzeigen oder wechseln\n"
         "  /tools [on|off]  Dateiwerkzeuge von KiraBridge\n"
         "  /cost          Tokens und gemeldete Kosten dieser Sitzung\n"
@@ -346,8 +350,12 @@ _CATALOG: dict[str, dict[str, str]] = {
         "mcp.description": "Use the MCP tools of the local KiraBridge service",
         "mcp.help.call": "Call one tool with JSON arguments",
         "mcp.help.tools": "List the granted tools",
+        "chain.usage": "Provide 2 to 8 steps as a JSON list with api and prompt fields.",
+        "chain.step": "Step {index}/{total} · {agent}",
+        "chain.stopped": "Order stopped at step {index}.",
         "repl.help": "Commands:\n"
         "  /api [PROFILE] list or switch permitted API profiles\n"
+        "  /chain JSON    Run multiple explicitly selected API steps\n"
         "  /model [ID]    list or switch the model\n"
         "  /tools [on|off]  KiraBridge's file tools\n"
         "  /cost          tokens and reported cost of this session\n"
