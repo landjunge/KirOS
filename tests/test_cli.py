@@ -694,3 +694,55 @@ def test_chain_stops_at_uncertain_provider_outcome(bridge, monkeypatch, capsys):
     ]
     assert "assistant: Fertiger Teil" in calls[-1]["prompt"]
     assert "angehalten" in capsys.readouterr().err
+
+
+def test_chain_saves_speech_for_only_the_previous_answer(bridge, monkeypatch, tmp_path, capsys):
+    from base64 import b64encode
+    from dataclasses import replace
+    from hashlib import sha256
+
+    calls, replies = bridge
+    api = replace(ENGINE, agent="openrouter-speech", speech_model="fish-audio/s3-pro:free")
+
+    async def engines(**_):
+        return ENGINE, api
+
+    monkeypatch.setattr(coordinator, "engines", engines)
+    audio = b"ID3synthetic-mp3"
+    ready = done(
+        "Audio bereit",
+        mime_type="audio/mpeg",
+        audio_bytes=len(audio),
+        audio_sha256=sha256(audio).hexdigest(),
+    )
+    ready["result"]["audio_b64"] = b64encode(audio).decode("ascii")
+    replies.extend((done("Sprich diesen Satz."), ready))
+    target = tmp_path / "output.mp3"
+    steps = [
+        {"api": ENGINE.agent, "prompt": "Gib einen Satz aus."},
+        {"api": api.agent, "speech_file": str(target)},
+    ]
+    lines = iter(["/chain " + json.dumps(steps), "/quit"])
+    monkeypatch.setattr(builtins, "input", lambda _: next(lines))
+    assert main([]) == 0
+    assert target.read_bytes() == audio
+    assert calls[1]["prompt"] == "Sprich diesen Satz."
+    assert calls[1]["output"] == "speech"
+    assert calls[1]["tools"] == ()
+    assert "Sprachausgabe gespeichert unter" in capsys.readouterr().out
+
+
+def test_speech_order_preserves_an_existing_file(bridge, tmp_path, capsys):
+    calls, _ = bridge
+    target = tmp_path / "report.mp3"
+    target.write_bytes(b"existing file")
+    assert (
+        main(
+            ["--order-id", "speech-1", "--principal", "kiros", "--speech-file", str(target), "Text"]
+        )
+        == 2
+    )
+    assert target.read_bytes() == b"existing file"
+    assert calls == []
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["error"] == "speech.destination"

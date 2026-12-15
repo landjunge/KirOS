@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from hashlib import sha256
 from pathlib import Path
 
-from kiros import __version__, commands, coordinator
+from kiros import __version__, commands, coordinator, speech
 from kiros.config import MODEL_ID, Config, load_config
 from kiros.errors import KirosError
 from kiros.i18n import LANGUAGES, set_language, t
@@ -45,6 +45,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--order-id", metavar="ID", help=t("help.order_id"))
     parser.add_argument("--instructions-file", metavar="FILE", help=t("help.instructions_file"))
     parser.add_argument("--order-profile", metavar="PROFILE", help=t("help.order_profile"))
+    parser.add_argument("--speech-file", metavar="MP3", help=t("help.speech_file"))
     parser.add_argument(
         "--allow-tool", action="append", metavar="OPERATION", help=t("help.allow_tool")
     )
@@ -139,6 +140,7 @@ class TurnResult:
     detail: KirosError | None = None
     hint: str | None = None
     provider_error: dict = field(default_factory=dict)
+    speech_file: str | None = None
 
 
 async def execute_turn(
@@ -149,18 +151,29 @@ async def execute_turn(
     operations: tuple[str, ...] | None = None,
     task_id: str | None = None,
     on_approval=None,
+    speech_file: Path | None = None,
 ) -> TurnResult:
     """Execute one turn for either surface, with no terminal output or history writes."""
-    prompt = session.prompt_for(text)
+    prompt = text if speech_file else session.prompt_for(text)
     if not text.strip():
         return TurnResult(task_id, error="failed", detail=KirosError("err.prompt_empty"))
     if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
         return TurnResult(task_id, error="failed", detail=KirosError("err.prompt_too_big"))
     wait_for_approval = task_id is None
     use_tools = session.tools if operations is None else bool(operations)
+    model = session.model
     try:
         engine = await runtime.engine()
-        _check_choice(engine, session.model, use_tools)
+        if speech_file:
+            if not engine.speech_model:
+                raise KirosError("speech.unavailable")
+            if model is not None and model != engine.speech_model:
+                raise KirosError("speech.model")
+            if use_tools:
+                raise KirosError("speech.tools")
+            model = engine.speech_model
+        else:
+            _check_choice(engine, model, use_tools)
         if operations is not None and not set(operations).issubset(engine.tool_operations):
             raise KirosError("order.tool_unavailable")
         if use_tools:
@@ -168,6 +181,8 @@ async def execute_turn(
         if operations is None:
             operations = engine.tool_operations if use_tools else ()
         options = dict(runtime.options)
+        if speech_file:
+            options["output"] = "speech"
         if not wait_for_approval:
             options.update(task_id=task_id, wait_for_approval=False)
         task = await coordinator.ask(
@@ -176,7 +191,7 @@ async def execute_turn(
             cwd=os.getcwd(),
             timeout=TURN_TIMEOUT,
             on_approval=on_approval,
-            model=session.model,
+            model=model,
             tools=operations,
             **options,
         )
@@ -202,6 +217,19 @@ async def execute_turn(
             hint=_provider_hint(provider, state),
             provider_error=provider,
         )
+    if speech_file:
+        try:
+            speech.save(speech_file, result, evidence)
+        except KirosError as exc:
+            return TurnResult(task_id, evidence=evidence, state=state, error=exc.key, detail=exc)
+        return TurnResult(
+            task_id,
+            answer=t("speech.saved", path=str(speech_file)),
+            evidence=evidence,
+            state=state,
+            success=True,
+            speech_file=str(speech_file),
+        )
     answer = result.get("text")
     if not isinstance(answer, str) or not answer.strip():
         return TurnResult(
@@ -214,12 +242,20 @@ async def execute_turn(
     return TurnResult(task_id, answer, evidence, state, success=result.get("success") is not False)
 
 
-async def _send(session: Session, text: str, runtime: Runtime, outcome: dict | None = None) -> bool:
+async def _send(
+    session: Session,
+    text: str,
+    runtime: Runtime,
+    outcome: dict | None = None,
+    *,
+    speech_file: Path | None = None,
+) -> bool:
     result = await execute_turn(
         session,
         text,
         runtime,
         on_approval=lambda url: print(t("send.approval", url=visible(url)), file=sys.stderr),
+        speech_file=speech_file,
     )
     if result.detail:
         print(str(result.detail), file=sys.stderr)
@@ -272,10 +308,12 @@ def _provider_hint(provider: dict, state: str | None) -> str | None:
     return text
 
 
-def _run_request(session: Session, text: str, runtime: Runtime) -> bool | None:
+def _run_request(
+    session: Session, text: str, runtime: Runtime, *, speech_file: Path | None = None
+) -> bool | None:
     """Run one turn; Ctrl-C stops waiting (None). An accepted task is never resent."""
     try:
-        return asyncio.run(_send(session, text, runtime))
+        return asyncio.run(_send(session, text, runtime, speech_file=speech_file))
     except (KeyboardInterrupt, asyncio.CancelledError):
         print("\n" + t("send.cancelled", task="kirabridge tasks --state running"), file=sys.stderr)
         return None
@@ -319,14 +357,23 @@ def _run_order(
     runtime: Runtime,
     operations: tuple[str, ...],
     instructions_file: str | None,
+    speech_path: str | None = None,
 ) -> int:
     task_id = order_task_id(order_id, runtime.options["principal"])
     status = 0
     try:
         if instructions_file is not None:
             text = _order_prompt(text, instructions_file)
+        speech_file = speech.destination(speech_path) if speech_path else None
         result = asyncio.run(
-            execute_turn(session, text, runtime, operations=operations, task_id=task_id)
+            execute_turn(
+                session,
+                text,
+                runtime,
+                operations=operations,
+                task_id=task_id,
+                speech_file=speech_file,
+            )
         )
     except KirosError as exc:
         result = TurnResult(task_id, error=exc.key)
@@ -352,6 +399,10 @@ def _run_order(
             "tollgate_decision": tollgate.get("decision") if isinstance(tollgate, dict) else None,
         },
     }
+    if result.speech_file:
+        receipt["speech_file"] = result.speech_file
+        for key in ("audio_bytes", "audio_sha256", "mime_type"):
+            receipt["evidence"][key] = evidence.get(key)
     if result.provider_error:
         receipt["evidence"]["provider_error"] = result.provider_error
     print(json.dumps(receipt, ensure_ascii=False))
@@ -439,27 +490,42 @@ def _run_chain(session: Session, argument: str, runtime: Runtime) -> None:
             raise KirosError("chain.usage") from None
         if not isinstance(steps, list) or not 2 <= len(steps) <= 8:
             raise KirosError("chain.usage")
-        for step in steps:
-            if (
-                not isinstance(step, dict)
-                or set(step) != {"api", "prompt"}
-                or any(not isinstance(value, str) or not value.strip() for value in step.values())
-            ):
-                raise KirosError("chain.usage")
-            try:
-                step["prompt"].encode("utf-8")
-            except UnicodeEncodeError:
-                raise KirosError("chain.usage") from None
         offered = {
             route.agent: route for route in asyncio.run(coordinator.engines(**runtime.options))
         }
-        routes = []
+        prepared = []
+        targets = set()
         for step in steps:
+            if (
+                not isinstance(step, dict)
+                or set(step) - {"api", "prompt", "speech_file"}
+                or "api" not in step
+                or any(not isinstance(value, str) or not value.strip() for value in step.values())
+            ):
+                raise KirosError("chain.usage")
+            text = step.get("prompt")
+            target = speech.destination(step["speech_file"]) if "speech_file" in step else None
+            if text is None and (target is None or not prepared or prepared[-1][2] is not None):
+                raise KirosError("chain.usage")
+            if target is not None:
+                if target in targets:
+                    raise KirosError("speech.destination")
+                targets.add(target)
+            try:
+                if text is not None:
+                    text.encode("utf-8")
+            except UnicodeEncodeError:
+                raise KirosError("chain.usage") from None
             selected = offered.get(step["api"])
             if selected is None:
                 raise KirosError("repl.api_unknown")
-            _check_choice(selected, None, session.tools)
-            routes.append(selected)
+            if target is None:
+                _check_choice(selected, None, session.tools)
+            elif not selected.speech_model:
+                raise KirosError("speech.unavailable")
+            elif session.tools:
+                raise KirosError("speech.tools")
+            prepared.append((selected, text, target))
     except KirosError as exc:
         print(str(exc), file=sys.stderr)
         return
@@ -467,10 +533,12 @@ def _run_chain(session: Session, argument: str, runtime: Runtime) -> None:
     workflow = Runtime(runtime.options)
     try:
         session.model = None
-        for index, (step, route) in enumerate(zip(steps, routes, strict=True), 1):
-            print(t("chain.step", index=index, total=len(steps), agent=route.agent), flush=True)
+        for index, (route, text, target) in enumerate(prepared, 1):
+            print(t("chain.step", index=index, total=len(prepared), agent=route.agent), flush=True)
             workflow.select_api(route)
-            if _run_request(session, step["prompt"], workflow) is not True:
+            if text is None:
+                text = session.history[-1][1]
+            if _run_request(session, text, workflow, speech_file=target) is not True:
                 print(t("chain.stopped", index=index), file=sys.stderr)
                 return
     finally:
@@ -616,6 +684,7 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
         parsed.allow_tool
         or parsed.instructions_file is not None
         or parsed.order_profile is not None
+        or parsed.speech_file is not None
     ):
         print(t("order.usage"), file=sys.stderr)
         return 2
@@ -625,7 +694,7 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
             print(t("err.workdir", path=visible(str(folder))[:256]), file=sys.stderr)
             return 2
         os.chdir(folder)
-    model = parsed.model or config.model
+    model = parsed.model or (config.model if parsed.speech_file is None else None)
     if model is not None and not MODEL_ID.fullmatch(model):
         print(t("model.unknown", model=visible(model)[:128]), file=sys.stderr)
         return 2
@@ -652,6 +721,7 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
             runtime,
             operations,
             instructions_file,
+            parsed.speech_file,
         )
     if parsed.prompt:
         outcome = _run_request(session, " ".join(parsed.prompt), runtime)

@@ -10,7 +10,7 @@ Each chat turn is one `agent.execute` task for the active KiraBridge API profile
 | --- | --- |
 | `kiros --help` | Shows the prompt argument and the chat, order and connection options, plus the subcommand list. `kiros --version` prints `kiros 0.1.0` without contacting KiraBridge. |
 | `kiros "PROMPT"` | Sends one turn to the permitted KiraBridge API profile selected by `--api PROFILE` (`openrouter` preferred by default), with the chosen model (`--model`, config `model`, else KiraBridge's configured model) and, with `--tools` or config `tools = true`, the agent's granted file operations. It waits for the task to end and prints the answer, then a footer `KirOS · model · tokens · tools: N · cost · TollGate: decision` on stdout. A model outside KiraBridge's list, or tools with a model or agent that cannot use them, exits 2 before anything is sent. Errors go to stderr; a failed task, an empty answer or an unreachable service exits 2; Ctrl-C exits 130 without resending. |
-| `kiros --order-id JOB --principal PRINCIPAL [--order-profile PROFILE] [--instructions-file FILE] [--allow-tool OPERATION …] ["PROMPT"]` | Runs one existing order through the same KiraBridge engine and model checks. `--api PROFILE` selects an authorized profile for the order. `--instructions-file` reads one local nonempty regular UTF-8 file, such as a saved prompt or skill document, as the prompt or as instructions before the optional prompt. Tool grants still come from KiraBridge's policy and `--allow-tool`. Each `--allow-tool` adds one operation from the principal's authorized inventory. With zero operations selected, the order runs without file tools. Prints one JSON result with `order_id`, `task_id`, `state`, `success`, `text`, `error` and available model, usage and TollGate evidence. |
+| `kiros --order-id JOB --principal PRINCIPAL [--speech-file MP3] [--order-profile PROFILE] [--instructions-file FILE] [--allow-tool OPERATION …] ["PROMPT"]` | Runs one existing order through the same KiraBridge engine and model checks. `--api PROFILE` selects an authorized profile for the order. `--instructions-file` reads one local nonempty regular UTF-8 file, such as a saved prompt or skill document, as the prompt or as instructions before the optional prompt. Tool grants still come from KiraBridge's policy and `--allow-tool`. Each `--allow-tool` adds one operation from the principal's authorized inventory. With zero operations selected, the order runs without file tools. Prints one JSON result with `order_id`, `task_id`, `state`, `success`, `text`, `error` and available model, usage and TollGate evidence. |
 | `kiros [--api PROFILE]` | Opens the `kiros>` prompt with the default or explicitly selected API profile. Enter submits a nonempty line with the last 8 turns as context. `/quit`, Ctrl-D or Ctrl-C at the prompt closes the session. Ctrl-C during a turn stops waiting and returns to the prompt; the accepted task keeps running in KiraBridge. Line editing uses `readline`; no readline history file is kept. |
 | `/api [PROFILE]` | Lists the API aliases granted by KiraBridge, with the current profile marked `*`. Select an alias for the next turn. OpenRouter aliases can use distinct KiraBridge credential routes. A configured Groq alias uses its own API and default model. Switching profile preserves chat history and uses the new profile's default model. Turn tools must be available on the selected profile. Credentials stay in KiraBridge. |
 | `/model [ID]` | Lists KiraBridge's selectable models (`*` current; free/paid, tools), or switches to one of them. |
@@ -68,6 +68,18 @@ unconfirmed result and keeps completed replies in the conversation.
 ```text
 /chain [{"api":"openrouter","prompt":"Summarize the supplied project status."},{"api":"groq","prompt":"Find any contradictions in the summary."}]
 ```
+
+An order with `--speech-file output.mp3` sends the literal prompt to the selected API profile's
+explicitly configured speech model. KirOS checks the returned MP3 length and checksum before
+saving it at the specified new path. In `/chain`, give a speech step a `speech_file` path and
+optionally a literal `prompt`. Without a prompt, KirOS speaks only the preceding text reply.
+
+```text
+/chain [{"api":"openrouter","prompt":"Write one sentence about the project."},{"api":"openrouter-speech","speech_file":"report.mp3"}]
+```
+
+The audio bytes stay out of subsequent text prompts. Both surfaces use the existing
+`agent.execute` task and its result. A speech step takes no file tools.
 
 ## Session host (`kiros host`)
 

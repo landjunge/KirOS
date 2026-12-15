@@ -86,18 +86,29 @@ def test_workspace_launch_uses_host_config(monkeypatch, tmp_path):
     assert cwd == str(tmp_path)
 
 
+@pytest.mark.parametrize("with_speech", [False, True])
 async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
-    tmp_path, monkeypatch, capsys
+    tmp_path, monkeypatch, capsys, with_speech
 ):
     import asyncio
     import builtins
     import json
+    import os
+    import shutil
     import socket
 
+    import httpx
     import uvicorn
     from kirabridge.bridge_core.config import AgentConfig, WorkflowControlConfig
     from kirabridge.mcp_gateway.http import create_http_app
 
+    if with_speech and "openrouter_speech_model" not in AgentConfig.model_fields:
+        pytest.skip("The supplied KiraBridge host predates the speech adapter")
+    mp3_input = os.environ.get("KIROS_TEST_MP3_INPUT")
+    mp3 = Path(mp3_input).read_bytes() if mp3_input else b"ID3synthetic-mp3"
+    destination = tmp_path / "report.mp3"
+    speech_model = "fish-audio/s3-pro:free"
+    monkeypatch.setenv("OPENROUTER_API_KEY", "synthetic-speech-proof")
     monkeypatch.delenv("KIRABRIDGE_SESSION_FILE", raising=False)
     monkeypatch.setenv("KIROS_CONFIG_HOME", str(tmp_path))
     monkeypatch.setenv("KIROS_CHAIN_TEST_TOKEN", "synthetic-chain-token-" + "0" * 40)
@@ -111,7 +122,10 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
             data_dir=str(tmp_path / "bridge"),
             workflow_control=WorkflowControlConfig(budget=False),
             agents={
-                "openrouter": AgentConfig(kind="openrouter_api"),
+                "openrouter": AgentConfig(
+                    kind="openrouter_api",
+                    **({"openrouter_speech_model": speech_model} if with_speech else {}),
+                ),
                 "groq": AgentConfig(kind="groq_api", model="fixture-model"),
             },
             principals={
@@ -130,10 +144,26 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
             bridge.store.close()
             pytest.skip("The supplied KiraBridge host predates the Groq adapter")
         dispatched = []
+        openrouter = bridge.agents.adapters["openrouter_api"]
+        execute_openrouter = openrouter.execute
+
+        def provider(request):
+            assert str(request.url) == "https://openrouter.ai/api/v1/audio/speech"
+            assert request.headers["authorization"] == "Bearer synthetic-speech-proof"
+            body = json.loads(request.content)
+            assert body["model"] == speech_model and body["input"] == "Teil B prüft Teil A."
+            return httpx.Response(200, headers={"content-type": "audio/mpeg"}, content=mp3)
+
+        def client(**kwargs):
+            return httpx.AsyncClient(transport=httpx.MockTransport(provider), **kwargs)
+
+        monkeypatch.setattr(openrouter, "client_factory", client)
 
         async def fixture_reply(task, args, config, roots, running, progress, **options):
-            await running({"adapter": config.kind, "event": "fixture_request"})
             dispatched.append((task["id"], args.agent, args.prompt))
+            if getattr(args, "output", None) == "speech":
+                return await execute_openrouter(task, args, config, roots, running, progress)
+            await running({"adapter": config.kind, "event": "fixture_request"})
             text = "Teil A bestätigt." if args.agent == "openrouter" else "Teil B prüft Teil A."
             return {
                 "success": True,
@@ -161,6 +191,8 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
             {"api": "openrouter", "prompt": "Fasse das Projekt zusammen."},
             {"api": "groq", "prompt": "Prüfe die Zusammenfassung."},
         ]
+        if with_speech:
+            steps.append({"api": "openrouter", "speech_file": str(destination)})
         lines = iter(["/chain " + json.dumps(steps), "/quit"])
         monkeypatch.setattr(builtins, "input", lambda _: next(lines))
         async with bridge:
@@ -169,7 +201,10 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
                 async with asyncio.timeout(45):
                     await started.wait()
                     assert await asyncio.to_thread(cli.main, ["--principal", "kiros"]) == 0
-                assert [agent for _, agent, _ in dispatched] == ["openrouter", "groq"]
+                expected = (
+                    ["openrouter", "groq", "openrouter"] if with_speech else ["openrouter", "groq"]
+                )
+                assert [agent for _, agent, _ in dispatched] == expected
                 assert "assistant: Teil A bestätigt." in dispatched[1][2]
                 for task_id, _, _ in dispatched:
                     assert bridge.task("kiros", task_id)["state"] == "completed"
@@ -179,4 +214,10 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
     captured = capsys.readouterr()
     assert "Teil A bestätigt." in captured.out
     assert "Teil B prüft Teil A." in captured.out
+    if with_speech:
+        assert destination.read_bytes() == mp3
+        assert "Sprachausgabe gespeichert unter" in captured.out
+        proof = os.environ.get("KIROS_TEST_MP3_OUTPUT")
+        if proof:
+            shutil.copyfile(destination, proof)
     print(captured.out, end="")

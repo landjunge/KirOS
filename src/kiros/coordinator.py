@@ -526,12 +526,15 @@ def turn_request(
     timeout: float,
     model: str | None = None,
     tools: tuple[str, ...] = (),
+    output: str | None = None,
     task_id: str | None = None,
 ) -> dict:
     task_id = task_id or "kiros-" + uuid.uuid4().hex
     arguments: dict[str, Any] = {"agent": agent, "prompt": prompt, "cwd": cwd, "timeout": timeout}
     if model:
         arguments["model"] = model
+    if output:
+        arguments["output"] = output
     if tools:
         arguments["mcp_operations"] = list(tools)
         # Writes need KiraBridge's explicit local-tools scope; reads do not.
@@ -560,13 +563,21 @@ async def ask(
     sleep=asyncio.sleep,
     model: str | None = None,
     tools: tuple[str, ...] = (),
+    output: str | None = None,
     task_id: str | None = None,
     wait_for_approval: bool = True,
 ) -> dict:
     """One KirOS turn through KiraBridge; returns the final task (never resent)."""
     fixed_task_id = task_id
     arguments = turn_request(
-        agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools, task_id=task_id
+        agent,
+        prompt,
+        cwd=cwd,
+        timeout=timeout,
+        model=model,
+        tools=tools,
+        output=output,
+        task_id=task_id,
     )
     task_id = arguments["request"]["task_id"]
     deadline = clock() + timeout + 60
@@ -605,6 +616,7 @@ class Engine:
     models: tuple[Model, ...]
     tool_operations: tuple[str, ...]
     kind: str = "openrouter_api"
+    speech_model: str | None = None
 
     def model(self, model_id: str) -> Model | None:
         return next((m for m in self.models if m.id == model_id), None)
@@ -655,7 +667,17 @@ async def engines(**options) -> tuple[Engine, ...]:
         operations = tuple(
             op for op in item.get("tool_operations") or [] if isinstance(op, str) and op.isascii()
         )
-        candidates.append(Engine(agent, configured, models, operations, kind))
+        speech_model = item.get("speech_model")
+        candidates.append(
+            Engine(
+                agent,
+                configured,
+                models,
+                operations,
+                kind,
+                speech_model if isinstance(speech_model, str) else None,
+            )
+        )
     if not candidates:
         raise KirosError("engine.old" if missing_models else "engine.missing")
     return tuple(
