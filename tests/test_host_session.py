@@ -25,6 +25,12 @@ FAKE_CLI = (
 )
 
 
+@pytest.fixture(autouse=True)
+def linux_host_commands(monkeypatch):
+    # Exercise Linux supervisor behavior on macOS without changing sys.platform.
+    monkeypatch.setattr(host_commands, "platform", "linux")
+
+
 @pytest.fixture
 def fake_cli(tmp_path):
     script = tmp_path / "fake_cli.py"
@@ -423,3 +429,16 @@ def test_explicit_command_checks_for_winner_again_under_lock(capsys, monkeypatch
     assert host_commands.run(["session", "start", team, member, "--command", "unused"]) == 0
     assert json_loads(capsys.readouterr().out)["id"] == "codex#9"
     assert [row["id"] for row in real_read()] == ["codex#9"]
+
+
+@pytest.mark.parametrize("arguments", [[], ["--command", "unused"]])
+def test_macos_start_requires_visible_workspace(capsys, monkeypatch, arguments):
+    monkeypatch.setattr(host_commands, "platform", "darwin")
+    assert host_commands.run(["team", "create", "Mac"]) == 0
+    team = capsys.readouterr().out.strip()
+    assert host_commands.run(["member", "add", team, "--cli", "codex"]) == 0
+    member = capsys.readouterr().out.strip()
+    monkeypatch.setattr(host_commands, "_launch", lambda *_: pytest.fail("must not launch"))
+    assert host_commands.run(["session", "start", team, member, *arguments]) == 2
+    assert "sichtbaren KirOS-Terminal" in capsys.readouterr().err
+    assert host_session.read_registry() == []

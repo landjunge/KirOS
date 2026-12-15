@@ -1,10 +1,9 @@
 """``kiros host``: manage saved teams, profiles, layouts and owned CLI sessions.
 
 The workspace document is shared with the native Family surface. Team, member and
-layout actions edit that document; session actions host one CLI process in an
-owned PTY whose identity survives layout and team changes. ``--command`` hosts an
-explicit command (headless use and tests); without it the launch is prepared
-through KiraBridge's ``kiros_workspace`` gateway, which issues the CLI identity.
+layout actions edit that document. Linux starts an owned CLI process in a PTY
+whose identity survives layout and team changes. On macOS new sessions start
+in the visible KirOS workspace. The gateway issues the normal CLI identity.
 """
 
 from __future__ import annotations
@@ -17,6 +16,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from sys import platform
 from uuid import uuid4
 
 from kirabridge.bridge_core.models import BridgeError
@@ -389,6 +389,8 @@ def _start_session(args) -> dict:
     existing = host_session.find_active(host_session.read_registry(), team["id"], member["id"])
     if existing is not None:
         return _confirmed(existing, team, pane_id)
+    if platform == "darwin":
+        raise KirosError("host.session_visible_required")
     attempt = {
         "origin": origin,
         "reservation_id": uuid4().hex,
