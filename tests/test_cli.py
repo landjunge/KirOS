@@ -645,10 +645,10 @@ def test_chain_uses_explicit_api_profiles_and_reuses_completed_outputs(
     monkeypatch.setattr(coordinator, "engines", engines)
     replies.extend([done(text="Ergebnis A"), done(text="Ergebnis B")])
     steps = [
-        {"api": ENGINE.agent, "prompt": "Fasse das Projekt zusammen."},
+        {"prompt": "Fasse das Projekt zusammen."},
         {"api": second_profile, "prompt": "Prüfe die Zusammenfassung."},
     ]
-    lines = iter(["/chain " + json.dumps(steps), "/quit"])
+    lines = iter([f"/chain-default text {ENGINE.agent}", "/chain " + json.dumps(steps), "/quit"])
     monkeypatch.setattr(builtins, "input", lambda _: next(lines))
     assert main([]) == 0
     captured = capsys.readouterr()
@@ -720,9 +720,9 @@ def test_chain_saves_speech_for_only_the_previous_answer(bridge, monkeypatch, tm
     target = tmp_path / "output.mp3"
     steps = [
         {"api": ENGINE.agent, "prompt": "Gib einen Satz aus."},
-        {"api": api.agent, "speech_file": str(target)},
+        {"speech_file": str(target)},
     ]
-    lines = iter(["/chain " + json.dumps(steps), "/quit"])
+    lines = iter([f"/chain-default speech {api.agent}", "/chain " + json.dumps(steps), "/quit"])
     monkeypatch.setattr(builtins, "input", lambda _: next(lines))
     assert main([]) == 0
     assert target.read_bytes() == audio

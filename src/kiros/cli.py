@@ -95,6 +95,7 @@ class Runtime:
     def __init__(self, options: dict, agent: str | None = None):
         self.options = options
         self._agent = agent
+        self.chain_defaults: dict[str, str] = {}
         self._engine: coordinator.Engine | None = None
 
     async def engine(self) -> coordinator.Engine:
@@ -480,6 +481,32 @@ def _set_api(session: Session, argument: str, runtime: Runtime) -> None:
     )
 
 
+def _set_chain_default(argument: str, runtime: Runtime) -> None:
+    parts = argument.split()
+    if not parts:
+        for capability in ("text", "speech"):
+            profile = runtime.chain_defaults.get(capability, "—")
+            print(t("chain.default", capability=capability, agent=visible(profile)))
+        return
+    try:
+        if len(parts) != 2 or parts[0] not in {"text", "speech"}:
+            raise KirosError("chain.default_usage")
+        capability, profile = parts
+        if profile == "-":
+            runtime.chain_defaults.pop(capability, None)
+        else:
+            offered = asyncio.run(coordinator.engines(**runtime.options))
+            route = next((route for route in offered if route.agent == profile), None)
+            if route is None:
+                raise KirosError("repl.api_unknown")
+            if capability == "speech" and not route.speech_model:
+                raise KirosError("speech.unavailable")
+            runtime.chain_defaults[capability] = route.agent
+        print(t("chain.default", capability=capability, agent=visible(profile)))
+    except KirosError as exc:
+        print(str(exc), file=sys.stderr)
+
+
 def _run_chain(session: Session, argument: str, runtime: Runtime) -> None:
     try:
         if len(argument.encode("utf-8")) > MAX_PROMPT_BYTES:
@@ -499,7 +526,6 @@ def _run_chain(session: Session, argument: str, runtime: Runtime) -> None:
             if (
                 not isinstance(step, dict)
                 or set(step) - {"api", "prompt", "speech_file"}
-                or "api" not in step
                 or any(not isinstance(value, str) or not value.strip() for value in step.values())
             ):
                 raise KirosError("chain.usage")
@@ -516,7 +542,11 @@ def _run_chain(session: Session, argument: str, runtime: Runtime) -> None:
                     text.encode("utf-8")
             except UnicodeEncodeError:
                 raise KirosError("chain.usage") from None
-            selected = offered.get(step["api"])
+            capability = "speech" if target is not None else "text"
+            profile = step.get("api") or runtime.chain_defaults.get(capability)
+            if profile is None:
+                raise KirosError("chain.no_default", capability=capability)
+            selected = offered.get(profile)
             if selected is None:
                 raise KirosError("repl.api_unknown")
             if target is None:
@@ -610,6 +640,8 @@ def _repl(session: Session, runtime: Runtime) -> int:
             print(t("repl.new"))
         elif command == "/api":
             _set_api(session, argument.strip(), runtime)
+        elif command == "/chain-default":
+            _set_chain_default(argument.strip(), runtime)
         elif command == "/chain":
             _run_chain(session, argument.strip(), runtime)
         elif command == "/model":

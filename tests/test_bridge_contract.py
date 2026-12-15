@@ -188,12 +188,14 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
 
         monkeypatch.setattr(server, "startup", startup)
         steps = [
-            {"api": "openrouter", "prompt": "Fasse das Projekt zusammen."},
+            {"prompt": "Fasse das Projekt zusammen."},
             {"api": "groq", "prompt": "Prüfe die Zusammenfassung."},
         ]
+        commands = ["/chain-default text openrouter"]
         if with_speech:
-            steps.append({"api": "openrouter", "speech_file": str(destination)})
-        lines = iter(["/chain " + json.dumps(steps), "/quit"])
+            commands.append("/chain-default speech openrouter")
+            steps.append({"speech_file": str(destination)})
+        lines = iter([*commands, "/chain " + json.dumps(steps), "/quit"])
         monkeypatch.setattr(builtins, "input", lambda _: next(lines))
         async with bridge:
             serving = asyncio.create_task(server.serve(sockets=[listener]))

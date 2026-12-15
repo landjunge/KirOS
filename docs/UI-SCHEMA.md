@@ -59,7 +59,7 @@ allow_tools = []
 With this profile, `kiros --order-id JOB --principal kiros --order-profile hausmeister "Auftrag"`
 reads the named UTF-8 instructions and runs the existing headless order.
 
-In the interactive chat, `/chain` runs one sequence of two to eight explicitly selected API
+In the interactive chat, `/chain` runs one sequence of two to eight API
 steps. KirOS checks the profiles before the first step, uses each profile's configured model
 and retains earlier replies as conversation context for later steps. The regular chat's
 tool selection and KiraBridge permissions apply. It stops at the first unsuccessful or
@@ -68,6 +68,13 @@ unconfirmed result and keeps completed replies in the conversation.
 ```text
 /chain [{"api":"openrouter","prompt":"Summarize the supplied project status."},{"api":"groq","prompt":"Find any contradictions in the summary."}]
 ```
+
+Use `/chain-default text PROFILE` and `/chain-default speech PROFILE` to configure the
+default profiles for the current KirOS session. A step with `speech_file` uses the
+speech capability. A text step uses the text capability. An explicit `api` takes
+precedence. Run `/chain-default` to list the defaults or use `-` as the profile to
+clear a default. Each chain resolves the profiles against the current KiraBridge
+inventory before dispatch.
 
 An order with `--speech-file output.mp3` sends the literal prompt to the selected API profile's
 explicitly configured speech model. KirOS checks the returned MP3 length and checksum before
