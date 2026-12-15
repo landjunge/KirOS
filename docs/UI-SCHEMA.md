@@ -41,7 +41,8 @@ connection. After a timeout, use the same task ID to read its status. Repeating 
 same principal and unchanged input addresses that same task. KiraBridge compares the effective
 prompt, including the contents read from the instructions file. Changes conflict with the original
 task's request. The complete prompt is limited to 256 KiB. A required approval returns
-`approval_required` through the JSON result. Exit status is 0 for success, 2 for an unsuccessful
+`approval_required` through the JSON result. Provider failures include the classified provider, HTTP status and category when KiraBridge provides
+them. Exit status is 0 for success, 2 for an unsuccessful
 or unconfirmed result, and 130 if waiting was interrupted.
 
 An order profile can store a local instructions file and an explicit operation list. KirOS resolves

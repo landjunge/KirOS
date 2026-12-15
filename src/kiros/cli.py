@@ -138,6 +138,7 @@ class TurnResult:
     error: str | None = None
     detail: KirosError | None = None
     hint: str | None = None
+    provider_error: dict = field(default_factory=dict)
 
 
 async def execute_turn(
@@ -191,13 +192,15 @@ async def execute_turn(
     if state != "completed" or error:
         code = (error or {}).get("code") or state or "unknown"
         code = code if isinstance(code, str) and code.replace("_", "").isalnum() else "unknown"
+        provider = _provider_error(task)
         return TurnResult(
             task_id,
             evidence=evidence,
             state=state,
             error=code,
             detail=KirosError("send.failed", code=code),
-            hint=_provider_hint(task),
+            hint=_provider_hint(provider, state),
+            provider_error=provider,
         )
     answer = result.get("text")
     if not isinstance(answer, str) or not answer.strip():
@@ -241,16 +244,30 @@ PROVIDER_HINTS = {
 }
 
 
-def _provider_hint(task: dict) -> str | None:
-    """A plain sentence for a provider refusal KiraBridge classified (never its raw text)."""
+def _provider_error(task: dict) -> dict:
     evidence = task.get("evidence") if isinstance(task.get("evidence"), dict) else {}
     detail = evidence.get("provider_error")
-    category = detail.get("category") if isinstance(detail, dict) else None
-    key = PROVIDER_HINTS.get(category) if isinstance(category, str) else None
+    if not isinstance(detail, dict):
+        return {}
+    public = {}
+    provider, status = detail.get("provider"), detail.get("http_status")
+    category = detail.get("category")
+    if provider in ("openrouter", "groq"):
+        public["provider"] = provider
+    if type(status) is int and 100 <= status <= 599:
+        public["http_status"] = status
+    if isinstance(category, str) and category in {*PROVIDER_HINTS, "provider"}:
+        public["category"] = category
+    return public
+
+
+def _provider_hint(provider: dict, state: str | None) -> str | None:
+    """A plain sentence for a provider refusal KiraBridge classified."""
+    key = PROVIDER_HINTS.get(provider.get("category"))
     if key is None:
         return None
     text = t(key)
-    if task.get("state") == "unknown":
+    if state == "unknown":
         text += " " + t("send.partial")
     return text
 
@@ -335,6 +352,8 @@ def _run_order(
             "tollgate_decision": tollgate.get("decision") if isinstance(tollgate, dict) else None,
         },
     }
+    if result.provider_error:
+        receipt["evidence"]["provider_error"] = result.provider_error
     print(json.dumps(receipt, ensure_ascii=False))
     return status or (0 if result.success else 2)
 

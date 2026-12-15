@@ -602,3 +602,31 @@ def test_order_rejects_nonregular_instructions_without_waiting(bridge, tmp_path,
     )
     assert bridge[0] == []
     assert json.loads(capsys.readouterr().out)["error"] == "order.instructions_unreadable"
+
+
+def test_headless_order_reports_public_provider_failure_evidence(bridge, capsys):
+    _, replies = bridge
+    replies.append(
+        {
+            "state": "unknown",
+            "error": {"code": "provider_rejected"},
+            "evidence": {
+                "provider_error": {
+                    "provider": "openrouter",
+                    "http_status": 401,
+                    "category": "authentication",
+                    "message": "secret provider detail",
+                }
+            },
+        }
+    )
+    assert main(["--order-id", "failed-1", "--principal", "kiros", "Auftrag"]) == 2
+    output = capsys.readouterr().out
+    assert "secret provider detail" not in output
+    receipt = json.loads(output)
+    assert receipt["state"] == "unknown"
+    assert receipt["evidence"]["provider_error"] == {
+        "provider": "openrouter",
+        "http_status": 401,
+        "category": "authentication",
+    }
