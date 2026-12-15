@@ -37,6 +37,10 @@ We built KirOS because several open terminals are hard to keep apart. With Codex
 
 If you know Orca, the side-by-side terminal view is familiar. The workflow we're building around it is provider-independent: choose a coordinator CLI and let it divide one task among other CLIs, even from different providers. [ThreadDesk](https://github.com/landjunge/ThreadDesk) keeps the shared work context, and [KiraBridge](https://github.com/landjunge/KiraBridge) gives you a voice and text entry point. The CLI and workspace are available from source; reliable handoffs across all supported CLIs are still being tested.
 
+![KirOS on macOS with the team sidebar and four terminal panes](assets/readme/kiros-workspace-macos.png)
+
+*KirOS workspace on macOS: a team on the left and four CLI sessions side by side.*
+
 [KiraBridge Family overview](https://github.com/landjunge/KiraBridge#the-kirabridge-family)
 
 **Contribute:** [See open tasks and report issues](https://github.com/landjunge/KirOS/issues).

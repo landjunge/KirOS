@@ -37,6 +37,10 @@ Wir haben KirOS gebaut, weil mehrere offene Terminals schwer auseinanderzuhalten
 
 Wer Orca kennt, kennt die Ansicht mit mehreren Terminals. Bei dem Ablauf, den wir darauf aufbauen, wählst du eine CLI als Koordinator. Sie kann einen Auftrag auf andere CLIs verteilen, auch wenn sie von anderen Anbietern kommen. [ThreadDesk](https://github.com/landjunge/ThreadDesk) hält den gemeinsamen Arbeitsstand fest. Über [KiraBridge](https://github.com/landjunge/KiraBridge) kannst du den Auftrag sprechen oder schreiben. CLI und Arbeitsbereich sind im Quellcode verfügbar; die zuverlässige Übergabe zwischen den verschiedenen CLIs wird weiter getestet.
 
+![KirOS unter macOS mit Team-Seitenleiste und vier Terminalbereichen](assets/readme/kiros-workspace-macos.png)
+
+*KirOS-Arbeitsbereich unter macOS: links das Team, daneben vier CLI-Sitzungen.*
+
 [KiraBridge Family: Übersicht](https://github.com/landjunge/KiraBridge#the-kirabridge-family)
 
 **Mitmachen:** [Offene Aufgaben und Fehler ansehen](https://github.com/landjunge/KirOS/issues).
