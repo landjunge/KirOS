@@ -442,3 +442,14 @@ def test_macos_start_requires_visible_workspace(capsys, monkeypatch, arguments):
     assert host_commands.run(["session", "start", team, member, *arguments]) == 2
     assert "sichtbaren KirOS-Terminal" in capsys.readouterr().err
     assert host_session.read_registry() == []
+
+
+def test_opencode_profile_round_trips_without_launching(capsys):
+    assert host_commands.run(["team", "create", "Team"]) == 0
+    team_id = capsys.readouterr().out.strip()
+    assert host_commands.run(["member", "add", team_id, "--cli", "opencode"]) == 0
+    member_id = capsys.readouterr().out.strip()
+    team = next(team for team in host.load()["teams"] if team["id"] == team_id)
+    assert [member["id"] for member in team["members"]] == [member_id]
+    assert team["members"][0]["cli"] == "opencode"
+    assert host_session.read_registry() == []

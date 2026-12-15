@@ -29,7 +29,7 @@ from uuid import uuid4
 from kiros.errors import KirosError
 
 VERSION = 1
-CLIS = ("codex", "claude", "qwen", "grok", "kiros")
+CLIS = ("codex", "claude", "qwen", "grok", "opencode", "kiros")
 # The v1 workspace is shared with the native Family surface.
 ROLES = ("coordinator", "worker")
 ROLE_PROFILE_FIELDS = ("tasks", "permissions", "tools", "communication")
