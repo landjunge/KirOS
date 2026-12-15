@@ -76,7 +76,7 @@ order. Within a chain, the step's `api` overrides the matching default.
 
 If KiraBridge reports that the user-set budget was reached before dispatch,
 `/chain-resume` continues at the paused step after budget approval. Keep the
-same chat and tool selection while paused. Completed steps stay in the
+same chat while paused. Completed steps stay in the
 conversation and the command rechecks the remaining profiles.
 
 Use `/chain-default text PROFILE` and `/chain-default speech PROFILE` to configure the
@@ -100,7 +100,10 @@ speech result from KiraBridge after an export failure. This reads the existing
 task using the current principal and makes no provider request.
 
 The audio bytes stay out of subsequent text prompts. Both surfaces use the existing
-`agent.execute` task and its result. A speech step omits file tools even when text steps use them.
+`agent.execute` task and its result. Set `"tools": false` on a text step to omit file tools for that API. Text
+steps otherwise use the chat setting unless they explicitly set `"tools": true`.
+Speech steps always omit file tools. On resume, KirOS rechecks the operations
+originally selected for each remaining step.
 
 ## Session host (`kiros host`)
 

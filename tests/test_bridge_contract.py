@@ -211,6 +211,9 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
                 headless_inputs.append((task["id"], args.prompt, tuple(args.mcp_operations)))
             else:
                 dispatched.append((task["id"], args.agent, args.prompt))
+                if with_speech:
+                    expected_tools = ("file.read",) if args.agent == "openrouter" else ()
+                    assert tuple(args.mcp_operations) == expected_tools
             if getattr(args, "output", None) == "speech":
                 return await execute_openrouter(task, args, config, roots, running, progress)
             await running({"adapter": config.kind, "event": "fixture_request"})
@@ -239,7 +242,7 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
         monkeypatch.setattr(server, "startup", startup)
         steps = [
             {"prompt": "Fasse das Projekt zusammen."},
-            {"api": "groq", "prompt": "Prüfe die Zusammenfassung."},
+            {"api": "groq", "prompt": "Prüfe die Zusammenfassung.", "tools": False},
         ]
         commands = ["/chain-default text openrouter"]
         if with_speech:
@@ -292,7 +295,10 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
                             )
                         ]
                         assert bridge.task("kiros", receipt["task_id"])["state"] == "completed"
-                    assert await asyncio.to_thread(cli.main, ["--principal", "kiros"]) == 0
+                    chat = ["--principal", "kiros"]
+                    if with_speech:
+                        chat.append("--tools")
+                    assert await asyncio.to_thread(cli.main, chat) == 0
                 assert [agent for _, agent, _ in dispatched] == [
                     "openrouter",
                     "groq",

@@ -89,7 +89,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "chain.step": "Schritt {index}/{total} · {agent}",
         "chain.paused": "Schritt {index} pausiert. Nach Budgetfreigabe /chain-resume eingeben.",
         "chain.resume_missing": "Keine pausierte Auftragsfolge für /chain-resume verfügbar.",
-        "chain.resume_context": "Gespräch oder Werkzeugauswahl wurde seit der Pause geändert.",
+        "chain.resume_context": "Das Gespräch wurde seit der Pause geändert.",
         "chain.stopped": "Auftrag bei Schritt {index} angehalten.",
         "repl.help": "Befehle:\n"
         "  /api [PROFIL]  Freigegebene API-Profile anzeigen oder wechseln\n"
@@ -387,7 +387,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "chain.step": "Step {index}/{total} · {agent}",
         "chain.paused": "Step {index} paused. Use /chain-resume after budget approval.",
         "chain.resume_missing": "No paused chain available for /chain-resume.",
-        "chain.resume_context": "Conversation context or tool selection changed since the pause.",
+        "chain.resume_context": "Conversation context changed since the pause.",
         "chain.stopped": "Order stopped at step {index}.",
         "repl.help": "Commands:\n"
         "  /api [PROFILE] list or switch permitted API profiles\n"
