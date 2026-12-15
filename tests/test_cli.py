@@ -67,6 +67,27 @@ def test_single_prompt_runs_kiros_on_the_bridge_engine(bridge, capsys):
     assert "$0.000000 USD · TollGate: allow" in out
 
 
+@pytest.mark.parametrize("override", [None, "explicit-api"])
+@pytest.mark.parametrize("order", [False, True])
+def test_configured_text_api_and_explicit_override(bridge, monkeypatch, tmp_path, override, order):
+    from dataclasses import replace
+
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.toml").write_text('[api_defaults]\ntext = "configured-api"\n')
+
+    async def engine(*, agent, **options):
+        return replace(ENGINE, agent=agent)
+
+    monkeypatch.setattr(coordinator, "engine", engine)
+    args = ["--order-id", "api-default", "--principal", "kiros"] if order else []
+    if override is not None:
+        args.extend(("--api", override))
+    calls, _ = bridge
+    assert main([*args, "Auftrag"]) == 0
+    assert calls[0]["agent"] == (override or "configured-api")
+
+
 def test_order_uses_shared_turn_with_stable_identity_and_explicit_tools(bridge, capsys):
     calls, replies = bridge
     task_id = cli.order_task_id("job-1", "hausmeister")
@@ -722,7 +743,10 @@ def test_chain_saves_speech_for_only_the_previous_answer(bridge, monkeypatch, tm
         {"api": ENGINE.agent, "prompt": "Gib einen Satz aus."},
         {"speech_file": str(target)},
     ]
-    lines = iter([f"/chain-default speech {api.agent}", "/chain " + json.dumps(steps), "/quit"])
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.toml").write_text(f'[api_defaults]\nspeech = "{api.agent}"\n')
+    lines = iter(["/chain " + json.dumps(steps), "/quit"])
     monkeypatch.setattr(builtins, "input", lambda _: next(lines))
     assert main([]) == 0
     assert target.read_bytes() == audio

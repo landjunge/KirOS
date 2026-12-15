@@ -733,7 +733,10 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
     tools = config.tools if parsed.tools is None else parsed.tools
     session = Session(model=model, tools=tools)
     principal = parsed.principal or coordinator.default_principal(parsed.bridge_config)
-    runtime = Runtime({"principal": principal, "config_path": parsed.bridge_config}, parsed.api)
+    capability = "speech" if parsed.speech_file is not None else "text"
+    api = parsed.api or config.api_defaults.get(capability)
+    runtime = Runtime({"principal": principal, "config_path": parsed.bridge_config}, api)
+    runtime.chain_defaults.update(config.api_defaults)
     if parsed.order_id is not None:
         profile = config.order_profiles.get(parsed.order_profile) if parsed.order_profile else None
         if parsed.order_profile and profile is None:
@@ -758,7 +761,7 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
     if parsed.prompt:
         outcome = _run_request(session, " ".join(parsed.prompt), runtime)
         return 130 if outcome is None else (0 if outcome else 2)
-    if parsed.api is not None and _engine_or_none(runtime) is None:
+    if api is not None and _engine_or_none(runtime) is None:
         return 2
     current = os.environ.get(SESSION_ENVIRONMENT)
     name = _session_name(current) if current else None

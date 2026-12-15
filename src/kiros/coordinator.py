@@ -30,6 +30,7 @@ from typing import Any
 from kirabridge import kiros_api
 from kirabridge.kiros_api import MCPClientPool, load_bridge_config, local_peer
 
+from kiros.config import API_PROFILE_ID
 from kiros.errors import KirosError
 from kiros.text import visible
 
@@ -622,7 +623,6 @@ class Engine:
         return next((m for m in self.models if m.id == model_id), None)
 
 
-_AGENT_ID = re.compile(r"[a-z][a-z0-9_-]{0,40}")
 _API_KINDS = frozenset({"openrouter_api", "groq_api"})
 
 
@@ -639,7 +639,7 @@ async def engines(**options) -> tuple[Engine, ...]:
         agent, kind = item.get("id"), item.get("kind")
         if not (
             isinstance(agent, str)
-            and _AGENT_ID.fullmatch(agent)
+            and API_PROFILE_ID.fullmatch(agent)
             and isinstance(kind, str)
             and kind in _API_KINDS
         ):

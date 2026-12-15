@@ -18,6 +18,8 @@ from kiros.i18n import LANGUAGES, t
 MODEL_ID = re.compile(r"[a-z0-9][a-z0-9._/:-]{0,127}")
 
 
+API_PROFILE_ID = re.compile(r"[a-z][a-z0-9_-]{0,40}")
+
 ORDER_PROFILE_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 OPERATION_ID = re.compile(r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+")
 
@@ -33,6 +35,7 @@ class Config:
     model: str | None = None
     tools: bool = False
     language: str | None = None
+    api_defaults: dict[str, str] = field(default_factory=dict)
     order_profiles: dict[str, OrderProfile] = field(default_factory=dict)
 
 
@@ -81,6 +84,14 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         if data["language"] not in LANGUAGES:
             raise bad("language")
         values["language"] = data["language"]
+    if "api_defaults" in data:
+        defaults = data["api_defaults"]
+        if not isinstance(defaults, dict) or set(defaults) - {"text", "speech"}:
+            raise bad("api_defaults")
+        for capability, profile in defaults.items():
+            if not isinstance(profile, str) or not API_PROFILE_ID.fullmatch(profile):
+                raise bad(f"api_defaults.{capability}")
+        values["api_defaults"] = defaults
     if "order_profiles" in data:
         profiles = data["order_profiles"]
         if not isinstance(profiles, dict):
