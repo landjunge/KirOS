@@ -134,7 +134,13 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
             data_dir=str(tmp_path / "bridge"),
             workflow_control=WorkflowControlConfig(budget=False),
             agents={
-                "openrouter": AgentConfig(kind="openrouter_api"),
+                "openrouter": AgentConfig(
+                    kind="openrouter_api",
+                    bridge_tools=True,
+                    openrouter_mcp_tools=["read_query"],
+                    openrouter_mcp_operations=["file.read"],
+                    openrouter_mcp_read_roots=[str(tmp_path)],
+                ),
                 **speech_agents,
                 "groq": AgentConfig(kind="groq_api", model="fixture-model"),
             },
@@ -179,6 +185,7 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
 
         monkeypatch.setattr(bridge.agents, "budget_note", budget_note)
         dispatched = []
+        headless_inputs = []
         used_credentials = []
         openrouter = bridge.agents.adapters["openrouter_api"]
         execute_openrouter = openrouter.execute
@@ -200,7 +207,10 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
         monkeypatch.setattr(openrouter, "client_factory", client)
 
         async def fixture_reply(task, args, config, roots, running, progress, **options):
-            dispatched.append((task["id"], args.agent, args.prompt))
+            if task["id"].startswith("kiros-order-"):
+                headless_inputs.append((task["id"], args.prompt, tuple(args.mcp_operations)))
+            else:
+                dispatched.append((task["id"], args.agent, args.prompt))
             if getattr(args, "output", None) == "speech":
                 return await execute_openrouter(task, args, config, roots, running, progress)
             await running({"adapter": config.kind, "event": "fixture_request"})
@@ -252,6 +262,36 @@ async def test_combined_chat_dispatches_two_profiles_through_local_mcp(
             try:
                 async with asyncio.timeout(45):
                     await started.wait()
+                    if with_speech:
+                        (tmp_path / "hausmeister.txt").write_text(
+                            "Prüfe auf Widersprüche.", encoding="utf-8"
+                        )
+                        (tmp_path / "config.toml").write_text(
+                            "[order_profiles.hausmeister]\n"
+                            'instructions_file = "hausmeister.txt"\n'
+                            'allow_tools = ["file.read"]\n',
+                            encoding="utf-8",
+                        )
+                        order = [
+                            "--order-id",
+                            "hausmeister-fixture",
+                            "--principal",
+                            "kiros",
+                            "--order-profile",
+                            "hausmeister",
+                            "Projektstand",
+                        ]
+                        assert await asyncio.to_thread(cli.main, order) == 0
+                        receipt = json.loads(capsys.readouterr().out)
+                        assert receipt["success"] and receipt["state"] == "completed"
+                        assert headless_inputs == [
+                            (
+                                receipt["task_id"],
+                                "Prüfe auf Widersprüche.\n\nProjektstand",
+                                ("file.read",),
+                            )
+                        ]
+                        assert bridge.task("kiros", receipt["task_id"])["state"] == "completed"
                     assert await asyncio.to_thread(cli.main, ["--principal", "kiros"]) == 0
                 assert [agent for _, agent, _ in dispatched] == [
                     "openrouter",
