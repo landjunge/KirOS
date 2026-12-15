@@ -44,6 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--session-file", default=None, help=t("help.session_file"))
     parser.add_argument("--order-id", metavar="ID", help=t("help.order_id"))
     parser.add_argument("--instructions-file", metavar="FILE", help=t("help.instructions_file"))
+    parser.add_argument("--order-profile", metavar="PROFILE", help=t("help.order_profile"))
     parser.add_argument(
         "--allow-tool", action="append", metavar="OPERATION", help=t("help.allow_tool")
     )
@@ -542,7 +543,11 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
         if not ORDER_ID.fullmatch(parsed.order_id) or not parsed.principal or parsed.tools:
             print(t("order.usage"), file=sys.stderr)
             return 2
-    elif parsed.allow_tool or parsed.instructions_file is not None:
+    elif (
+        parsed.allow_tool
+        or parsed.instructions_file is not None
+        or parsed.order_profile is not None
+    ):
         print(t("order.usage"), file=sys.stderr)
         return 2
     if parsed.workdir is not None:
@@ -560,14 +565,24 @@ def _run_session(parsed: argparse.Namespace, config: Config) -> int:
     principal = parsed.principal or coordinator.default_principal(parsed.bridge_config)
     runtime = Runtime({"principal": principal, "config_path": parsed.bridge_config}, parsed.api)
     if parsed.order_id is not None:
-        operations = tuple(sorted(set(parsed.allow_tool or ())))
+        profile = config.order_profiles.get(parsed.order_profile) if parsed.order_profile else None
+        if parsed.order_profile and profile is None:
+            print(t("order.profile_unknown"), file=sys.stderr)
+            return 2
+        configured_tools = profile.allow_tools if profile else ()
+        operations = tuple(
+            sorted(set(parsed.allow_tool if parsed.allow_tool is not None else configured_tools))
+        )
+        instructions_file = parsed.instructions_file
+        if instructions_file is None and profile:
+            instructions_file = profile.instructions_file
         return _run_order(
             parsed.order_id,
             session,
             " ".join(parsed.prompt),
             runtime,
             operations,
-            parsed.instructions_file,
+            instructions_file,
         )
     if parsed.prompt:
         outcome = _run_request(session, " ".join(parsed.prompt), runtime)

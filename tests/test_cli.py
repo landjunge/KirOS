@@ -115,6 +115,34 @@ def test_order_without_tool_flags_does_not_inherit_chat_tool_setting(bridge, tmp
     assert json.loads(capsys.readouterr().out)["success"] is True
 
 
+def test_order_profile_reuses_saved_instructions_and_tool_policy(bridge, tmp_path, capsys):
+    calls, _ = bridge
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    (config_dir / "config.toml").write_text(
+        '[order_profiles.hausmeister]\ninstructions_file = "hausmeister.txt"\n'
+        'allow_tools = ["file.read"]\n'
+    )
+    (config_dir / "hausmeister.txt").write_text("Prüfe auf Widersprüche.", encoding="utf-8")
+    arguments = [
+        "--order-id",
+        "profile-1",
+        "--principal",
+        "kiros",
+        "--order-profile",
+        "hausmeister",
+    ]
+    assert main([*arguments, "Projekt Zeder"]) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["success"]
+    assert calls[0]["prompt"] == "Prüfe auf Widersprüche.\n\nProjekt Zeder"
+    assert calls[0]["tools"] == ("file.read",)
+    calls.clear()
+    assert main([*arguments, "--allow-tool", "file.not_granted", "Projekt Zeder"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"] == "order.tool_unavailable"
+    assert calls == []
+
+
 def test_model_and_tools_flags_and_config(bridge, tmp_path, capsys):
     calls, _ = bridge
     assert main(["--model", "nvidia/x:free", "x"]) == 0
