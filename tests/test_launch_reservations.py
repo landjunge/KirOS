@@ -14,6 +14,8 @@ from kiros import host_session as sessions
 
 @pytest.fixture
 def launch(monkeypatch, capsys, tmp_path):
+    # This fixture exercises the Linux supervisor, bypassed by the visible Mac host.
+    monkeypatch.setattr(commands, "platform", "linux")
     commands.run(["team", "create", "Test"])
     team = capsys.readouterr().out.strip()
     commands.run(["member", "add", team, "--cli", "codex"])
