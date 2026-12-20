@@ -60,6 +60,8 @@ KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in
 
 ## Downloads
 
+**Private test builds:** An installed development build may be newer than the public downloads. Private packages are not public releases.
+
 Use the source ZIP above. A separate public KirOS installer is pending. [KiraBridge packaging source](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
 
 ## Installation
