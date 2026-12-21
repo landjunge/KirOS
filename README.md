@@ -49,6 +49,8 @@ KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in
 
 ## Features
 
+Incoming requests start without local chat history. If the origin check is interrupted, KirOS stops before starting a new turn.
+
 A Team turn requires a new, session-bound claim from KiraBridge. Older bridges without claim_team_turn cannot start this mode.
 
 A partial terminal write reports the confirmed byte count. If delivery becomes uncertain, check the draft before starting a new session. KirOS blocks further input to the affected session.

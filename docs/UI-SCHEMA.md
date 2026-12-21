@@ -6,6 +6,8 @@ Each OpenRouter chat turn is one `agent.execute` task for KiraBridge's OpenRoute
 
 ## Terminal commands
 
+Addressed requests receive an isolated transcript per turn. Usage totals remain cumulative. If interrupted during origin lookup, the client stops. If interrupted while waiting, the remote outcome remains unknown.
+
 Before launching Codex for an addressed request, the client requires a one-shot claim on the same connection. The proof must match both sessions, team, message, body digest, queue revision and nonce. A missing capability or ambiguous reply stops before launch or acknowledgement. Inspect the host record before any further action.
 
 The Python session host reports written characters only after the complete UTF-8 buffer reaches the PTY. The host.input_uncertain error reports confirmed_bytes for this request. The session accepts no further writes, including Return. Inspect the terminal before starting a fresh session. Transport success does not confirm command execution.
