@@ -57,6 +57,8 @@ KirOS hostet sichtbare CLI-Sitzungen in der KiraBridge Family. Du kannst Sitzung
 
 ## Funktionen
 
+Bei einer unterbrochenen Terminaleingabe meldet KirOS die bestätigten Bytes und sperrt weitere Eingaben für diese Sitzung. Prüfe den Entwurf vor einem Neustart.
+
 | Stand | Was du nutzen kannst |
 | --- | --- |
 | CLI-Quellcode | OpenRouter-Chat, Modellwahl, Dateiwerkzeuge, gemeldete Sitzungskosten, Teamnachrichten mit optionaler Sitzungsadresse und Ausgabe auf Deutsch oder Englisch. |

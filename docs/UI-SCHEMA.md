@@ -6,6 +6,8 @@ Each chat turn is one `agent.execute` task for the active KiraBridge API profile
 
 ## Terminal commands
 
+The Python session host reports written characters only after the complete UTF-8 buffer reaches the PTY. The host.input_uncertain error reports confirmed_bytes for this request. The session accepts no further writes, including Return. Inspect the terminal before starting a fresh session. Transport success does not confirm command execution.
+
 | Entry | Behavior |
 | --- | --- |
 | `kiros --help` | Shows the prompt argument and the chat, order and connection options, plus the subcommand list. `kiros --version` prints `kiros 0.1.0` without contacting KiraBridge. |
