@@ -174,6 +174,7 @@ _CATALOG: dict[str, dict[str, str]] = {
             "Eingabe in {session} unklar. {confirmed} Bytes bestätigt. "
             "Keine weiteren Eingaben bis zum Neustart der Sitzung."
         ),
+        "repl.origin_unknown": "Zuordnung unklar. Keine neue Anfrage gestartet.",
         "host.session_ended": "Die Sitzung {session} ist beendet.",
         "host.size": "Zeilen und Spalten müssen größer als 0 sein.",
         "host.session_unknown": "Sitzung {session} ist nicht bekannt.",
@@ -346,6 +347,7 @@ _CATALOG: dict[str, dict[str, str]] = {
             "Input to {session} uncertain. {confirmed} bytes confirmed. "
             "Further input blocked until session restart."
         ),
+        "repl.origin_unknown": "Origin unconfirmed. No new request started.",
         "host.session_ended": "Session {session} has ended.",
         "host.size": "Rows and cols must be greater than 0.",
         "host.session_unknown": "Session {session} is unknown.",
