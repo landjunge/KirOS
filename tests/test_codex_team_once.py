@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 import uvicorn
+from kirabridge import kiros_api
 from kirabridge.bridge_core.bridge import Bridge
 from kirabridge.bridge_core.config import Config, PrincipalConfig, TeamConfig, TeamWorkerConfig
 from kirabridge.mcp_gateway.http import create_http_app
@@ -139,6 +140,71 @@ async def route(tmp_path, monkeypatch):
         bridge.store.close()
 
 
+@pytest.fixture
+def claiming_host(monkeypatch):
+    """Simulate only the proposed one-shot host capability for downstream tests."""
+    seen = set()
+
+    async def claim(pool, **binding):
+        assert binding["message_id"] not in seen
+        seen.add(binding["message_id"])
+        return {**binding, "state": "newly_claimed"}
+
+    monkeypatch.setattr(kiros_api, "claim_team_turn", claim, raising=False)
+
+
+async def test_history_without_claim_never_opens_codex(route, monkeypatch):
+    bridge, session, send, run, starts = route
+    target, file = session("kiros")
+    sender, _ = session("local")
+    monkeypatch.setenv(ENVIRONMENT, str(file))
+    mid = send(target, sender)
+
+    async def unexpected_start(*args, **kwargs):
+        pytest.fail("history opened Codex")
+
+    monkeypatch.setattr(AppServer, "start", unexpected_start)
+    monkeypatch.delattr(kiros_api, "claim_team_turn", raising=False)
+    with pytest.raises(KirosError) as error:
+        await run(mid)
+    assert error.value.key == "codex.team_claim"
+    assert starts() == 0 and stored(mid) is None
+    assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
+    assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"state": "failed"},
+        {"state": "unknown"},
+        {"state": "already_claimed"},
+        {"nonce": "old"},
+        {"revision": "old"},
+        {"recipient_session": "kiros#2"},
+        {"body_sha256": "wrong"},
+        {"message_id": "tm-other"},
+        {"error": "ambiguous"},
+    ],
+)
+async def test_claim_rejects_negative_or_mismatched_proof(monkeypatch, change):
+    async def claim(pool, **binding):
+        return {**binding, "state": "newly_claimed", **change}
+
+    monkeypatch.setattr(kiros_api, "claim_team_turn", claim, raising=False)
+    message = dict(
+        team_id=TEAM,
+        id="tm-one",
+        sender_session="local#1",
+        recipient_session="kiros#1",
+        body="synthetic",
+    )
+    with pytest.raises(KirosError) as error:
+        await coordinator._claim_new_team_turn(None, message, "current")
+    assert error.value.key == "codex.team_claim"
+
+
+@pytest.mark.usefixtures("claiming_host")
 async def test_exact_team_reply_precedes_ack_and_recovers_without_second_turn(
     route, monkeypatch, capsys
 ):
@@ -184,6 +250,7 @@ async def test_exact_team_reply_precedes_ack_and_recovers_without_second_turn(
     assert len(attempts) == 2 and starts() == 1
 
 
+@pytest.mark.usefixtures("claiming_host")
 async def test_cli_addresses_one_session_and_the_origin_reads_the_reply(route, monkeypatch, capsys):
     bridge, session, _, run, starts = route
     origin, origin_file = session("local")
@@ -229,6 +296,7 @@ async def test_cli_addresses_one_session_and_the_origin_reads_the_reply(route, m
     assert bridge.teams._message(TEAM, mid)["acknowledged"] is not None
 
 
+@pytest.mark.usefixtures("claiming_host")
 async def test_wrong_ended_and_held_requests_do_not_start_or_ack(route, monkeypatch):
     bridge, session, send, run, starts = route
     target, target_file = session("kiros")
@@ -252,6 +320,7 @@ async def test_wrong_ended_and_held_requests_do_not_start_or_ack(route, monkeypa
     assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
 
 
+@pytest.mark.usefixtures("claiming_host")
 async def test_unverified_codex_turn_is_not_replayed_or_reported(route, monkeypatch):
     bridge, session, send, run, starts = route
     target, file = session("kiros")
@@ -267,6 +336,7 @@ async def test_unverified_codex_turn_is_not_replayed_or_reported(route, monkeypa
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
 
 
+@pytest.mark.usefixtures("claiming_host")
 async def test_missing_origin_session_does_not_start_or_ack(route, monkeypatch):
     bridge, session, send, run, starts = route
     target, file = session("kiros")
@@ -280,6 +350,7 @@ async def test_missing_origin_session_does_not_start_or_ack(route, monkeypatch):
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
 
 
+@pytest.mark.usefixtures("claiming_host")
 async def test_concurrent_calls_do_not_open_a_second_host_or_change_the_winner(route, monkeypatch):
     bridge, session, send, run, starts = route
     target, file = session("kiros")
@@ -314,6 +385,7 @@ async def test_concurrent_calls_do_not_open_a_second_host_or_change_the_winner(r
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 2
 
 
+@pytest.mark.usefixtures("claiming_host")
 async def test_a_contradiction_while_closing_withdraws_the_read_answer_without_reply_or_ack(
     route, monkeypatch
 ):
@@ -334,6 +406,7 @@ async def test_a_contradiction_while_closing_withdraws_the_read_answer_without_r
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
 
 
+@pytest.mark.usefixtures("claiming_host")
 async def test_an_unfinished_reader_after_the_child_ended_keeps_the_task_unknown(
     route, monkeypatch
 ):
@@ -356,6 +429,7 @@ async def test_an_unfinished_reader_after_the_child_ended_keeps_the_task_unknown
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
 
 
+@pytest.mark.usefixtures("claiming_host")
 async def test_an_error_before_the_close_still_keeps_an_unread_end_unknown(route, monkeypatch):
     bridge, session, send, run, starts = route
     target, file = session("kiros")
@@ -406,3 +480,35 @@ async def test_restart_refuses_completed_record_without_durable_reader_proof(rou
     assert starts() == 0
     assert bridge.teams._message(TEAM, mid)["acknowledged"] is None
     assert bridge.store.db.execute("SELECT COUNT(*) FROM team_messages").fetchone()[0] == 1
+
+
+def test_explicit_turn_excludes_inflight_or_unavailable_mail():
+    direct = dict(
+        delivery_active=False,
+        counts_toward_pending=False,
+        awaiting_ack=False,
+        hold=None,
+        withdrawal=None,
+        archive=None,
+    )
+    assert coordinator._team_entry_available(direct)
+    for field in direct:
+        assert not coordinator._team_entry_available({**direct, field: True})
+        assert not coordinator._team_entry_available(
+            {k: v for k, v in direct.items() if k != field}
+        )
+
+
+def test_old_queue_shape_only_admits_an_active_request_to_claim():
+    entry = dict(
+        delivery_active=True,
+        hold=None,
+        withdrawal=None,
+        history_preserved=True,
+        execution_state="queued",
+    )
+    assert coordinator._team_entry_available(entry)
+    for field in entry:
+        assert not coordinator._team_entry_available({k: v for k, v in entry.items() if k != field})
+    for field in ("archive", "counts_toward_pending", "awaiting_ack"):
+        assert not coordinator._team_entry_available({**entry, field: None})
