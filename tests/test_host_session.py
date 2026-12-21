@@ -422,3 +422,50 @@ def test_explicit_command_checks_for_winner_again_under_lock(capsys, monkeypatch
     assert host_commands.run(["session", "start", team, member, "--command", "unused"]) == 0
     assert json_loads(capsys.readouterr().out)["id"] == "codex#9"
     assert [row["id"] for row in real_read()] == ["codex#9"]
+
+
+@pytest.mark.parametrize("size", [1, 100])
+def test_log_tail_reads_only_requested_bytes(tmp_path, size):
+    log = tmp_path / "terminal"
+    with log.open("wb") as stream:
+        stream.seek(size * 1024 * 1024 - 4096)
+        stream.write(b"x" * 4096)
+    assert host_session._log_tail(log, 4096) == b"x" * 4096
+    assert host_session._log_tail(log, 0) == b""
+    assert host_session._log_tail(log, -1) == b""
+    log.write_bytes(b"short")
+    assert host_session._log_tail(log, 4096) == b"short"
+    log.unlink()
+    with pytest.raises(OSError):
+        host_session._log_tail(log, 4096)
+
+
+def test_log_failure_is_visible(monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        host_session, "client_request", lambda *_: {"error": "host.log_read_failed"}
+    )
+    args = SimpleNamespace(action="read", session="test", tail=4096)
+    assert host_commands._session(args) == 2
+    result = capsys.readouterr()
+    assert not result.out
+    assert "host.log_read_failed" in result.err
+
+
+def test_log_tail_reads_exact_range_and_reports_short_read():
+    import io
+    from unittest.mock import Mock
+
+    stream = io.BytesIO(b"x" * 8192)
+    record = Mock()
+    record.open.return_value = stream
+    stream.read = Mock(wraps=stream.read)
+    assert host_session._log_tail(record, 4096) == b"x" * 4096
+    stream.read.assert_called_once_with(4096)
+    record.open.assert_called_once_with("rb", buffering=0)
+    short = io.BytesIO(b"data")
+    record.open.return_value = short
+    short.read = Mock(return_value=b"d")
+    with pytest.raises(OSError):
+        host_session._log_tail(record, 4)
