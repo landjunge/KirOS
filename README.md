@@ -106,6 +106,8 @@ The REPL supports `/model [ID]`, `/tools [on|off]`, `/cost`, `/new`, `/send`, `/
 
 `kiros host member roles` shows the selectable team profiles from KiraBridge. Use `--bridge-config FILE` to include product-specific references from the operator configuration. Older adapters keep `coordinator` and `worker` available by ID and report that profile details are unavailable.
 
+Terminal reads fetch the requested suffix from disk. A failed read reports an error and exits with status 2.
+
 ## Documentation
 
 Output language is German by default; `--lang en` or `language = "en"` in the config switches to English. The optional read-only config `~/.config/kiros/config.toml` (`KIROS_CONFIG_HOME` or `XDG_CONFIG_HOME` override the location) accepts `model`, `tools` and `language`; command-line flags win, unknown keys or bad values exit with status 2, and a group- or world-readable file triggers a warning.
