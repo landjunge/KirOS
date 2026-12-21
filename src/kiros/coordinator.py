@@ -120,6 +120,16 @@ def _reserve_codex_ledger(path: Path):
 
 def _team_entry_available(entry: dict) -> bool:
     """Check availability only. Neither host format proves a new delivery."""
+    # rc83 has no archive/pending flags. This only permits requesting a
+    # claim. A host without the claim capability still cannot start a turn.
+    if not any(k in entry for k in ("archive", "counts_toward_pending", "awaiting_ack")):
+        return (
+            entry.get("delivery_active") is True
+            and entry.get("hold", False) is None
+            and entry.get("withdrawal", False) is None
+            and entry.get("history_preserved") is True
+            and entry.get("execution_state") == "queued"
+        )
     if any(entry.get(key, False) is not None for key in ("hold", "withdrawal", "archive")):
         return False
     # Older hosts track pending mail. Direct hosts track only the in-flight

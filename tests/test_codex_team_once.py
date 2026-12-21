@@ -497,3 +497,18 @@ def test_explicit_turn_excludes_inflight_or_unavailable_mail():
         assert not coordinator._team_entry_available(
             {k: v for k, v in direct.items() if k != field}
         )
+
+
+def test_old_queue_shape_only_admits_an_active_request_to_claim():
+    entry = dict(
+        delivery_active=True,
+        hold=None,
+        withdrawal=None,
+        history_preserved=True,
+        execution_state="queued",
+    )
+    assert coordinator._team_entry_available(entry)
+    for field in entry:
+        assert not coordinator._team_entry_available({k: v for k, v in entry.items() if k != field})
+    for field in ("archive", "counts_toward_pending", "awaiting_ack"):
+        assert not coordinator._team_entry_available({**entry, field: None})
