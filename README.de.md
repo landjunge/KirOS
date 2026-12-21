@@ -49,6 +49,8 @@ KirOS hostet sichtbare CLI-Sitzungen in der KiraBridge Family. Du kannst Sitzung
 
 ## Funktionen
 
+Normale Eingaben quittieren keine Postfachnachrichten. Eine Teamzuordnung setzt eine frische Bestätigung für die genannte Nachricht und beide Sitzungen voraus.
+
 Eingehende Aufträge beginnen ohne lokalen Gesprächsverlauf. Bei abgebrochener Zuordnung startet KirOS keine neue Anfrage.
 
 Ein Teamauftrag erfordert eine neue, sitzungsgebundene Bestätigung von KiraBridge. Ältere Bridges ohne claim_team_turn können diesen Modus nicht starten.

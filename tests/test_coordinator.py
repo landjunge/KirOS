@@ -323,28 +323,11 @@ REQUEST = {
 }
 
 
-def test_addressed_acknowledges_the_request_with_this_exact_body(daemon):
-    other = {**REQUEST, "id": "m0", "body": "anders"}
-    FakePool.reply = {"messages": [other, {**REQUEST, "kind": "answer"}, REQUEST]}
-    found = asyncio.run(coordinator.addressed(REQUEST["body"], principal="kiros"))
-    assert found["id"] == "m1"
-    assert [tool for tool, _ in FakePool.calls] == ["message_receive", "message_ack"]
-    assert FakePool.calls[1][1] == {"message_id": "m1", "receipt": "r1"}
-
-
-def test_addressed_ignores_typed_lines_and_other_identities(daemon):
-    FakePool.reply = {"messages": [{**REQUEST, "acknowledged": 1.0}]}
-    assert asyncio.run(coordinator.addressed(REQUEST["body"], principal="kiros")) is None
-    assert asyncio.run(coordinator.addressed(REQUEST["body"], principal="local")) is None
-    assert [tool for tool, _ in FakePool.calls] == ["message_receive", "team_messages"]
-
-
-def test_addressed_reports_a_refused_ack_as_no_request(daemon):
-    FakePool.reply = {"messages": [REQUEST], "error": None}
-    assert asyncio.run(coordinator.addressed(REQUEST["body"], principal="kiros"))["id"] == "m1"
-    FakePool.calls.clear()
-    FakePool.reply = {"messages": [REQUEST], "error": {"code": "receipt_conflict"}}
-    assert asyncio.run(coordinator.addressed(REQUEST["body"], principal="kiros")) is None
+@pytest.mark.parametrize("principal", ["kiros", "local"])
+def test_addressed_plain_input_never_claims_equal_messages(daemon, principal):
+    FakePool.reply = {"messages": [REQUEST, {**REQUEST, "id": "m2"}]}
+    assert asyncio.run(coordinator.addressed(REQUEST["body"], principal=principal)) is None
+    assert FakePool.calls == []
 
 
 def test_answer_replies_once_to_the_sender(daemon):
@@ -371,7 +354,7 @@ TEAM_ITEM = {
 }
 
 
-def test_addressed_finds_a_team_request_on_a_later_inbox_page(daemon):
+def test_addressed_does_not_search_other_pages_by_text(daemon):
     FakePool.by_tool = {
         "message_receive": {"messages": []},
         "team_messages": [
@@ -385,19 +368,8 @@ def test_addressed_finds_a_team_request_on_a_later_inbox_page(daemon):
         "team_message_ack": {"id": "tm-1"},
     }
     found = asyncio.run(coordinator.addressed("Teamfrage", principal="kiros"))
-    expected = {
-        "id": "tm-1",
-        "sender": "codex",
-        "team_id": "kirabridge-team",
-        "source": "team",
-        "body": "Teamfrage",
-    }
-    assert found == expected
-    tools = [tool for tool, _ in FakePool.calls]
-    assert tools == ["message_receive", "team_messages", "team_messages", "team_message_ack"]
-    assert FakePool.calls[2][1]["after"] == 7 and FakePool.calls[2][1]["after_direct"] == 3
-    assert FakePool.calls[1][1]["body_chars"] == 4000
-    assert FakePool.calls[3][1] == {"team_id": "kirabridge-team", "message_id": "tm-1"}
+    assert found is None
+    assert FakePool.calls == []
 
 
 def test_addressed_skips_truncated_or_answered_team_items(daemon):
@@ -426,46 +398,93 @@ TM = "tm-" + "a" * 32
 NOTE_LINE = f"Wie viele Tage? [Team kirabridge-team, Nachricht {TM}; Antwort mit: team send]"
 
 
-def test_addressed_reads_the_team_message_named_in_the_routing_note(daemon):
-    team_message = {
-        "id": TM,
-        "team_id": "kirabridge-team",
-        "sender": "codex",
-        "recipient": "kiros",
-        "kind": "question",
-        "body": "Wie viele Tage?",
-        "acknowledged": None,
-    }
+@pytest.fixture
+def bound_request(daemon, monkeypatch):
+    row = dict(
+        id=TM,
+        team_id="kirabridge-team",
+        sender="codex",
+        sender_session="codex#1",
+        recipient="kiros",
+        recipient_session="kiros#1",
+        kind="question",
+        body="Wie viele Tage?",
+        acknowledged=None,
+    )
     FakePool.by_tool = {
-        "message_receive": {"messages": []},
-        "message_get": team_message,
-        "team_message_ack": {"id": TM},
+        "session_whoami": {"principal": "kiros", "session": "kiros#1"},
+        "queue_entry": dict(
+            id=TM,
+            target="kiros",
+            state="queued",
+            revision="r",
+            delivery_active=False,
+            counts_toward_pending=False,
+            awaiting_ack=False,
+            archive=None,
+            hold=None,
+            withdrawal=None,
+        ),
+        "message_get": row,
+        "team_message_ack": {**row, "acknowledged": 1},
     }
+
+    async def claim(pool, **fields):
+        assert len(FakePool.peers) == 1
+        assert fields["message_id"] == TM
+        assert fields["sender_session"] == "codex#1" and fields["recipient_session"] == "kiros#1"
+        assert fields["revision"] == "r"
+        FakePool.calls.append(("claim", fields))
+        return {**fields, "state": "newly_claimed"}
+
+    monkeypatch.setattr(coordinator.kiros_api, "claim_team_turn", claim, raising=False)
+    return row
+
+
+def test_addressed_claim_before_ack_and_session_reply(bound_request):
     found = asyncio.run(coordinator.addressed(NOTE_LINE, principal="kiros"))
-    assert found["body"] == "Wie viele Tage?" and found["sender"] == "codex"
-    assert found["source"] == "team" and found["id"] == TM
+    assert found == {**bound_request, "source": "team"}
     assert [tool for tool, _ in FakePool.calls] == [
-        "message_receive",
+        "session_whoami",
+        "queue_entry",
         "message_get",
+        "claim",
         "team_message_ack",
     ]
-    assert FakePool.calls[1][1] == {"message_id": TM}
+    asyncio.run(coordinator.answer(found, "7", principal="kiros"))
+    request = FakePool.calls[-1][1]["request"]
+    assert request["reply_to"] == TM and request["recipient_session"] == "codex#1"
 
 
 @pytest.mark.parametrize(
     "change",
-    [{"body": "anders"}, {"recipient": "claude"}, {"acknowledged": 1.0}, {"kind": "answer"}],
+    [
+        {"body": "anders"},
+        {"recipient": "claude"},
+        {"acknowledged": 1.0},
+        {"kind": "answer"},
+        {"id": "other"},
+        {"team_id": "other"},
+        {"sender_session": None},
+        {"recipient_session": "kiros#2"},
+    ],
 )
-def test_addressed_refuses_a_note_that_does_not_match_its_message(daemon, change):
-    team_message = {
-        "team_id": "kirabridge-team",
-        "sender": "codex",
-        "recipient": "kiros",
-        "kind": "question",
-        "body": "Wie viele Tage?",
-        "acknowledged": None,
-        **change,
-    }
-    FakePool.by_tool = {"message_receive": {"messages": []}, "message_get": team_message}
-    assert asyncio.run(coordinator.addressed(NOTE_LINE, principal="kiros")) is None
+def test_addressed_refuses_wrong_binding(bound_request, change):
+    bound_request.update(change)
+    with pytest.raises(KirosError):
+        asyncio.run(coordinator.addressed(NOTE_LINE, principal="kiros"))
+    assert not {"claim", "team_message_ack"}.intersection(tool for tool, _ in FakePool.calls)
+
+
+def test_refused_claim_never_acknowledges(bound_request, monkeypatch):
+    monkeypatch.delattr(coordinator.kiros_api, "claim_team_turn")
+    with pytest.raises(KirosError):
+        asyncio.run(coordinator.addressed(NOTE_LINE, principal="kiros"))
     assert "team_message_ack" not in [tool for tool, _ in FakePool.calls]
+
+
+def test_refused_ack_is_not_manual_input(bound_request):
+    FakePool.by_tool["team_message_ack"] = {"error": {"code": "unknown"}}
+    with pytest.raises(KirosError):
+        asyncio.run(coordinator.addressed(NOTE_LINE, principal="kiros"))
+    assert len([1 for tool, _ in FakePool.calls if tool == "team_message_ack"]) == 1

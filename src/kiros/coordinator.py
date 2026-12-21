@@ -337,103 +337,83 @@ async def codex_team_once(
         raise KirosError("codex.team_unconfirmed") from None
 
 
-async def addressed(prompt: str, **options) -> dict | None:
-    """The open request KiraBridge just typed into this session, acknowledged.
-
-    KiraBridge delivers only the message body into the visible KirOS prompt. The
-    matching unacknowledged request to ``kiros`` with exactly this body is that
-    delivery; its acknowledgement tells the sender KirOS took it.
-    """
-    if options.get("principal") != RECEIVER:
-        return None
-    result = await call("message_receive", {"after": 0, "limit": 50}, **options)
-    for message in result.get("messages") or []:
-        if (
-            isinstance(message, dict)
-            and message.get("recipient") == RECEIVER
-            and message.get("body") == prompt
-            and message.get("kind") in REQUEST_KINDS
-            and message.get("acknowledged") is None
-            and isinstance(message.get("receipt"), str)
-            and isinstance(message.get("id"), str)
-        ):
-            acked = await call(
-                "message_ack",
-                {"message_id": message["id"], "receipt": message["receipt"]},
-                **options,
-            )
-            return None if acked.get("error") else message
-    return await _team_request(prompt, **options)
-
-
-INBOX_PAGES = 20
-# KiraBridge's routing note for a team message, on the same line for KirOS.
 TEAM_NOTE = re.compile(
     r"(?P<body>.+) \[Team (?P<team>[^,\]]+), Nachricht (?P<id>tm-[0-9a-f]{32}); "
     r"Antwort mit: team send\]"
 )
 
 
-async def _team_request(prompt: str, **options) -> dict | None:
-    """A team message to ``kiros`` behind this line, acknowledged.
-
-    KiraBridge types the team body plus its routing note with the message id. Without
-    the note, the one inbox is searched for a team request with exactly this body.
-    """
+async def addressed(prompt: str, **options) -> dict | None:
+    """Plain input is local. A routing note identifies a candidate, never a grant."""
     note = TEAM_NOTE.fullmatch(prompt)
-    if note:
-        found = await call("message_get", {"message_id": note["id"]}, **options)
-        if (
-            found.get("recipient") != RECEIVER
-            or found.get("team_id") != note["team"]
-            or found.get("body") != note["body"]
-            or found.get("kind") not in REQUEST_KINDS
-            or found.get("acknowledged") is not None
-        ):
-            return None
-        return await _team_ack(note["team"], note["id"], found.get("sender"), note["body"], options)
-    cursor = {"after": 0, "after_direct": 0}
-    for _ in range(INBOX_PAGES):
-        page = await call("team_messages", {**cursor, "limit": 50, "body_chars": 4000}, **options)
-        for item in page.get("items") or []:
-            if (
-                isinstance(item, dict)
-                and item.get("source") == "team"
-                and item.get("to") == RECEIVER
-                and item.get("body") == prompt
-                and item.get("body_truncated") is False
-                and item.get("kind") in REQUEST_KINDS
-                and item.get("acknowledged") is False
-                and isinstance(item.get("id"), str)
-                and isinstance(item.get("thread"), str)
-            ):
-                return await _team_ack(
-                    item["thread"], item["id"], item.get("from"), prompt, options
-                )
-        following = page.get("next") or {}
-        moved = {
-            "after": following.get("after_team", cursor["after"]),
-            "after_direct": following.get("after_direct", cursor["after_direct"]),
-        }
-        if not page.get("more") or moved == cursor:
-            return None
-        cursor = moved
-    return None
-
-
-async def _team_ack(team_id: str, message_id: str, sender, body: str, options) -> dict | None:
-    acked = await call(
-        "team_message_ack", {"team_id": team_id, "message_id": message_id}, **options
-    )
-    if acked.get("error") or not isinstance(sender, str):
+    if not note:
+        if "[Team " in prompt and "Nachricht " in prompt:
+            raise KirosError("repl.origin_unknown")
         return None
-    return {
-        "id": message_id,
-        "sender": sender,
-        "team_id": team_id,
-        "source": "team",
-        "body": body,
-    }
+    if options.get("principal") != RECEIVER:
+        raise KirosError("repl.origin_unknown")
+    try:
+        config = load_bridge_config(options.get("config_path"))
+        async with MCPClientPool(call_timeout=CALL_TIMEOUT) as pool:
+            await pool.connect(local_peer(config, RECEIVER))
+
+            async def read(tool, arguments):
+                response = await pool.call("daemon", tool, arguments)
+                row = _structured(response)
+                if getattr(response, "isError", False) or "error" in row:
+                    raise KirosError("repl.origin_unknown")
+                return row
+
+            identity = await read("session_whoami", {})
+            session = identity.get("session")
+            if identity.get("principal") != RECEIVER or not isinstance(session, str) or not session:
+                raise KirosError("repl.origin_unknown")
+            mid = note["id"]
+            team = note["team"]
+            entry = await read(
+                "queue_entry", {"queue_id": "team-messages", "item_id": mid, "max_chars": 1}
+            )
+            if (
+                entry.get("id") != mid
+                or entry.get("target") != RECEIVER
+                or entry.get("state") != "queued"
+                or not _team_entry_available(entry)
+            ):
+                raise KirosError("repl.origin_unknown")
+            found = await read("message_get", {"message_id": mid})
+            if (
+                found.get("id") != mid
+                or found.get("team_id") != team
+                or found.get("recipient") != RECEIVER
+                or found.get("recipient_session") != session
+                or found.get("kind") not in REQUEST_KINDS
+                or found.get("body") != note["body"]
+                or found.get("acknowledged", False) is not None
+                or not all(
+                    isinstance(found.get(k), str) and found[k].strip()
+                    for k in ("sender", "sender_session")
+                )
+            ):
+                raise KirosError("repl.origin_unknown")
+            await _claim_new_team_turn(pool, found, entry.get("revision"))
+            ack = await read("team_message_ack", {"team_id": team, "message_id": mid})
+            if not ack.get("acknowledged") or any(
+                ack.get(key) != found[key]
+                for key in (
+                    "team_id",
+                    "id",
+                    "sender",
+                    "sender_session",
+                    "recipient",
+                    "recipient_session",
+                )
+            ):
+                raise KirosError("repl.origin_unknown")
+            return {**found, "source": "team"}
+    except KirosError:
+        raise
+    except Exception:
+        raise KirosError("repl.origin_unknown") from None
 
 
 async def answer(message: dict, text: str, **options) -> dict:
@@ -442,7 +422,12 @@ async def answer(message: dict, text: str, **options) -> dict:
     key = "kiros-answer-" + message["id"]
     if message.get("source") == "team":
         request = send_arguments(
-            message["team_id"], message["sender"], body, kind="answer", reply_to=message["id"]
+            message["team_id"],
+            message["sender"],
+            body,
+            kind="answer",
+            reply_to=message["id"],
+            recipient_session=message.get("sender_session"),
         )
         request["request"]["idempotency_key"] = key
         return await call("team_message_send", request, **options)
