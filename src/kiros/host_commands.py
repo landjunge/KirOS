@@ -217,7 +217,7 @@ def _start_session(args) -> dict:
     # instead of starting a second process under a second identity.
     existing = host_session.find_active(host_session.read_registry(), team["id"], member["id"])
     if existing is not None:
-        return existing
+        return _confirmed_owner(existing)
     if args.workdir is not None and not Path(args.workdir).is_dir():
         raise KirosError("host.workdir", path=args.workdir)
     if args.command:
@@ -228,7 +228,7 @@ def _start_session(args) -> dict:
             records = host_session.read_registry()
             existing = host_session.find_active(records, team["id"], member["id"])
             if existing is not None:
-                return existing
+                return _confirmed_owner(existing)
             session_id = host_session.next_session_id(records, team["id"], member["cli"])
             record = {
                 "id": session_id,
@@ -256,7 +256,7 @@ def _start_session(args) -> dict:
                     host_session.read_registry(), team["id"], member["id"]
                 )
                 if existing is not None:
-                    return existing
+                    return _confirmed_owner(existing)
                 raise KirosError("host.session_conflict") from None
             raise KirosError("host.prepare_failed") from None
         if not bridge_session:
@@ -282,7 +282,7 @@ def _start_session(args) -> dict:
         ):
             raise KirosError("host.session_conflict")
         if record.get("owner") != "python" or record.get("bridge_session") != bridge_session:
-            return record
+            return _confirmed_owner(record)
         record = {**record, "command": command}
     if not Path(cwd).is_dir():
         raise KirosError("host.workdir", path=cwd)
@@ -295,6 +295,14 @@ def _start_session(args) -> dict:
                 return status
         time.sleep(0.1)
     raise KirosError("host.start_timeout", session=session_id)
+
+
+def _confirmed_owner(record):
+    if record.get("state") != "running" or (
+        record.get("owner") == "python" and (not record.get("pid") or not record.get("generation"))
+    ):
+        raise KirosError("host.session_conflict")
+    return record
 
 
 def run(argv: list[str]) -> int:
