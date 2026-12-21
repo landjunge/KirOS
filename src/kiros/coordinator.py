@@ -476,6 +476,9 @@ def turn_request(
     }
 
 
+TURN_GRACE = 60
+
+
 async def ask(
     agent: str,
     prompt: str,
@@ -499,24 +502,36 @@ async def ask(
         raise _bridge_error(exc) from None
     arguments = turn_request(agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools)
     task_id = arguments["request"]["task_id"]
-    deadline = clock() + timeout + 60
+    duration = timeout + TURN_GRACE
+    deadline = clock() + duration
+    guard = asyncio.timeout(duration)
     try:
-        async with (pool_factory or MCPClientPool)(call_timeout=CALL_TIMEOUT) as pool:
-            await pool.connect(peer)
-            task = _structured(await pool.call("daemon", "task_request", arguments))
-            if task.get("approval_required") and on_approval is not None:
-                on_approval(task.get("local_approval_url") or "")
-            while not task.get("error") and task.get("state") not in TERMINAL_STATES:
-                if clock() >= deadline:
-                    raise KirosError("send.unconfirmed", task=task_id)
-                await sleep(POLL_INTERVAL)
-                task = _structured(await pool.call("daemon", "task_get", {"task_id": task_id}))
-    except KirosError:
-        raise
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        raise _bridge_error(exc, default="coord.unreachable") from None
+        async with guard:
+            try:
+                async with (pool_factory or MCPClientPool)(call_timeout=CALL_TIMEOUT) as pool:
+                    await pool.connect(peer)
+                    if clock() >= deadline:
+                        raise KirosError("send.unconfirmed", task=task_id)
+                    task = _structured(await pool.call("daemon", "task_request", arguments))
+                    if task.get("approval_required") and on_approval is not None:
+                        on_approval(task.get("local_approval_url") or "")
+                    while not task.get("error") and task.get("state") not in TERMINAL_STATES:
+                        if clock() >= deadline:
+                            raise KirosError("send.unconfirmed", task=task_id)
+                        await sleep(min(POLL_INTERVAL, max(0.0, deadline - clock())))
+                        if clock() >= deadline:
+                            raise KirosError("send.unconfirmed", task=task_id)
+                        task = _structured(
+                            await pool.call("daemon", "task_get", {"task_id": task_id})
+                        )
+            except KirosError:
+                raise
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                raise _bridge_error(exc, default="coord.unreachable") from None
+    except TimeoutError:
+        raise KirosError("send.unconfirmed", task=task_id) from None
     return {**task, "id": task.get("id") or task_id}
 
 
