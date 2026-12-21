@@ -547,6 +547,9 @@ def turn_request(
     }
 
 
+TURN_GRACE = 60
+
+
 async def ask(
     agent: str,
     prompt: str,
@@ -579,48 +582,69 @@ async def ask(
         housekeeper_order=housekeeper_order,
     )
     task_id = arguments["request"]["task_id"]
-    deadline = clock() + timeout + 60
-    async with connection(
-        principal=principal, config_path=config_path, pool_factory=pool_factory
-    ) as invoke:
-        supports_pause = False
-        if on_budget_pause is not None and invoke.expected_session is not None:
-            supports_pause = await invoke.budget_pause_supported(principal)
-        else:
-            await invoke.verify_bound(principal, require_account=fixed_task_id is not None)
-        if supports_pause:
-            arguments["request"]["arguments"]["pause_on_budget"] = True
-        task = await invoke("task_request", arguments)
-        handled_pauses = set()
-        if task.get("approval_required") and on_approval is not None:
-            on_approval(task.get("local_approval_url") or "")
-        while not task.get("error") and task.get("state") not in TERMINAL_STATES:
-            if task.get("approval_required") and not wait_for_approval:
-                break
-            if clock() >= deadline:
-                raise KirosError("send.unconfirmed", task=task_id)
-            evidence = task.get("evidence")
-            if (
-                supports_pause
-                and task.get("id") == task_id
-                and isinstance(evidence, dict)
-                and evidence.get("event") == "tollgate_budget_paused"
-            ):
-                pause_id = evidence.get("pause_id")
-                if not isinstance(pause_id, str) or re.fullmatch(r"[a-f0-9]{32}", pause_id) is None:
+    duration = timeout + TURN_GRACE
+    deadline = clock() + duration
+    guard = asyncio.timeout(duration)
+    paused = 0.0
+    try:
+        async with guard:
+            async with connection(
+                principal=principal, config_path=config_path, pool_factory=pool_factory
+            ) as invoke:
+                supports_pause = False
+                if on_budget_pause is not None and invoke.expected_session is not None:
+                    supports_pause = await invoke.budget_pause_supported(principal)
+                else:
+                    await invoke.verify_bound(principal, require_account=fixed_task_id is not None)
+                if supports_pause:
+                    arguments["request"]["arguments"]["pause_on_budget"] = True
+                if clock() >= deadline:
                     raise KirosError("send.unconfirmed", task=task_id)
-                if pause_id not in handled_pauses:
-                    handled_pauses.add(pause_id)
-                    on_budget_pause()
-                    resume = await invoke(
-                        "task_resume_budget", {"task_id": task_id, "pause_id": pause_id}
-                    )
-                    if resume.get("resumed") is not True or resume.get("id") != task_id:
+                task = await invoke("task_request", arguments)
+                handled_pauses = set()
+                if task.get("approval_required") and on_approval is not None:
+                    on_approval(task.get("local_approval_url") or "")
+                while not task.get("error") and task.get("state") not in TERMINAL_STATES:
+                    if task.get("approval_required") and not wait_for_approval:
+                        break
+                    if clock() >= deadline:
                         raise KirosError("send.unconfirmed", task=task_id)
-            await sleep(POLL_INTERVAL)
-            task = await invoke("task_get", {"task_id": task_id})
-    if fixed_task_id is not None and task.get("id") not in (None, fixed_task_id):
-        raise KirosError("send.unconfirmed", task=task_id)
+                    evidence = task.get("evidence")
+                    if (
+                        supports_pause
+                        and task.get("id") == task_id
+                        and isinstance(evidence, dict)
+                        and evidence.get("event") == "tollgate_budget_paused"
+                    ):
+                        pause_id = evidence.get("pause_id")
+                        if (
+                            not isinstance(pause_id, str)
+                            or re.fullmatch(r"[a-f0-9]{32}", pause_id) is None
+                        ):
+                            raise KirosError("send.unconfirmed", task=task_id)
+                        if pause_id not in handled_pauses:
+                            handled_pauses.add(pause_id)
+                            started = clock()
+                            on_budget_pause()
+                            elapsed = max(0.0, clock() - started)
+                            paused += elapsed
+                            deadline += elapsed
+                            guard.reschedule(guard.when() + elapsed)
+                            resume = await invoke(
+                                "task_resume_budget", {"task_id": task_id, "pause_id": pause_id}
+                            )
+                            if resume.get("resumed") is not True or resume.get("id") != task_id:
+                                raise KirosError("send.unconfirmed", task=task_id)
+                    await sleep(min(POLL_INTERVAL, max(0.0, deadline - clock())))
+                    if clock() >= deadline:
+                        raise KirosError("send.unconfirmed", task=task_id)
+                    task = await invoke("task_get", {"task_id": task_id})
+            if fixed_task_id is not None and task.get("id") not in (None, fixed_task_id):
+                raise KirosError("send.unconfirmed", task=task_id)
+    except TimeoutError:
+        raise KirosError("send.unconfirmed", task=task_id) from None
+    if paused:
+        task = {**task, "budget_pause_seconds": paused}
     return {**task, "id": task.get("id") or task_id}
 
 

@@ -1161,6 +1161,10 @@ async def test_budget_resume_uses_the_same_task_and_pause_once(daemon, monkeypat
 
     monkeypatch.setattr(coordinator, "_expected_session", lambda _: "kiros#42")
     prompts = []
+
+    def prompt():
+        prompts.append("continue")
+
     result = await coordinator.ask(
         "openrouter",
         "hi",
@@ -1169,11 +1173,13 @@ async def test_budget_resume_uses_the_same_task_and_pause_once(daemon, monkeypat
         task_id="same-task",
         sleep=no_wait,
         pool_factory=BudgetPool,
-        on_budget_pause=lambda: prompts.append("continue"),
+        on_budget_pause=prompt,
+        clock=lambda: 120.0 * len(prompts),
     )
     assert result["state"] == "completed"
     tools = [tool for tool, _ in FakePool.calls]
     assert tools.count("task_request") == 1
+    assert result.get("budget_pause_seconds", 0) == 120 * int(supports_pause)
     assert tools.count("task_resume_budget") == len(prompts) == int(supports_pause)
 
 
@@ -1195,3 +1201,27 @@ def test_model_prices_are_shown_only_for_confirmed_matching_quotes():
     assert coordinator._model_price({"paid": False, "prices": prices}) is None
     assert coordinator._model_price({"paid": True, "prices": prices + prices[:1]}) is None
     assert coordinator._model_price({"paid": True, "prices": prices[:1]}) is None
+
+
+@pytest.mark.parametrize("stage", ["connect", "task_request", "task_get"])
+async def test_shared_turn_deadline_never_resends(daemon, monkeypatch, stage):
+    monkeypatch.setattr(coordinator, "TURN_GRACE", 0)
+    monkeypatch.setattr(coordinator, "POLL_INTERVAL", 0)
+    requests = []
+
+    class SlowPool(FakePool):
+        async def connect(self, peer):
+            if stage == "connect":
+                await asyncio.Event().wait()
+
+        async def call(self, peer_id, tool, arguments):
+            requests.append(tool)
+            if stage == tool:
+                await asyncio.Event().wait()
+            return SimpleNamespace(structuredContent={"state": "running"})
+
+    with pytest.raises(KirosError) as error:
+        await coordinator.ask("qwen", "hi", cwd="/w", timeout=0.05, pool_factory=SlowPool)
+    assert error.value.key == "send.unconfirmed"
+    assert requests.count("task_request") == int(stage != "connect")
+    assert requests.count("task_get") == int(stage == "task_get")

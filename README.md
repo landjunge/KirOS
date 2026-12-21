@@ -169,6 +169,8 @@ Launch preparation uses the host’s KiraBridge configuration even outside an ac
 
 Terminal reads fetch the requested suffix from disk. A failed read reports an error and exits with status 2.
 
+Connection, submission and polling share one turn deadline. Expiry leaves the task unconfirmed and never retries it.
+
 ## Documentation
 
 Output language is German by default; `--lang en` or `language = "en"` in the config switches to English. The optional read-only config `~/.config/kiros/config.toml` (`KIROS_CONFIG_HOME` or `XDG_CONFIG_HOME` override the location) accepts `model`, `tools` and `language`; command-line flags win, unknown keys or bad values exit with status 2, and a group- or world-readable file triggers a warning.
