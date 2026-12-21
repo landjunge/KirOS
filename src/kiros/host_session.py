@@ -31,6 +31,7 @@ import termios
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Lock
 from uuid import UUID
 
 from kiros.errors import KirosError
@@ -322,6 +323,8 @@ class HostSession:
         self.returncode: int | None = None
         self.detached = False
         self._buffer = bytearray()
+        self._write_lock = Lock()
+        self._input_uncertain = False
 
     @classmethod
     def start(
@@ -384,15 +387,27 @@ class HostSession:
         return True
 
     def write(self, data: bytes) -> None:
-        if not self.running:
-            raise KirosError("host.session_ended", session=self.id)
-        try:
-            os.write(self.master_fd, data)
-        except OSError as error:
-            if error.errno == errno.EIO:
-                self.poll()
-                raise KirosError("host.session_ended", session=self.id) from None
-            raise
+        with self._write_lock:
+            if not self.running:
+                raise KirosError("host.session_ended", session=self.id)
+            if self._input_uncertain:
+                raise KirosError("host.input_uncertain", session=self.id, confirmed=0)
+            remaining = memoryview(data)
+            # If interrupted even between syscalls, never append to an unknown draft.
+            self._input_uncertain = True
+            try:
+                while remaining:
+                    count = os.write(self.master_fd, remaining)
+                    if not 0 < count <= len(remaining):
+                        raise OSError("invalid PTY write count")
+                    remaining = remaining[count:]
+            except OSError as error:
+                if error.errno == errno.EIO:
+                    self.poll()
+                raise KirosError(
+                    "host.input_uncertain", session=self.id, confirmed=len(data) - len(remaining)
+                ) from None
+            self._input_uncertain = False
 
     def read(self, timeout: float = 0.2) -> bytes:
         """Available output (non-blocking); an ended pipe yields what is left."""
@@ -673,6 +688,18 @@ def _serve_request(session: HostSession, request: dict, log: Path) -> dict:
         rows = read_registry()
         if not any(row.get("state") == "running" and _same_process(row, session) for row in rows):
             return {"error": "host.session_conflict"}
+        # Keep the verified generation reserved through the nonblocking write.
+        if request.get("action") == "write":
+            text = request.get("text", "")
+            try:
+                session.write(text.encode("utf-8"))
+            except KirosError as error:
+                return {
+                    "id": session.id,
+                    "error": error.key,
+                    "confirmed_bytes": error.kw.get("confirmed", 0),
+                }
+            return {"id": session.id, "written": len(text)}
     action = request.get("action")
     if action == "status":
         session.poll()
@@ -684,10 +711,6 @@ def _serve_request(session: HostSession, request: dict, log: Path) -> dict:
         except OSError:
             data = b""
         return {"id": session.id, "output": data.decode("utf-8", "replace")}
-    if action == "write":
-        text = request.get("text", "")
-        session.write(text.encode("utf-8"))
-        return {"id": session.id, "written": len(text)}
     if action == "resize":
         session.resize(int(request.get("rows", 24)), int(request.get("cols", 80)))
         return {"id": session.id, "rows": request.get("rows"), "cols": request.get("cols")}

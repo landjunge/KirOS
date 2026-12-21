@@ -5,8 +5,17 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 OUTLINES = {
-    "README.md": ("Benefits", "Features", "Downloads", "Installation", "Documentation", "License"),
+    "README.md": (
+        "Start here",
+        "Benefits",
+        "Features",
+        "Downloads",
+        "Installation",
+        "Documentation",
+        "License",
+    ),
     "README.de.md": (
+        "Einstieg",
         "Nutzen",
         "Funktionen",
         "Downloads",

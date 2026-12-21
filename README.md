@@ -49,6 +49,8 @@ KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in
 
 ## Features
 
+A partial terminal write reports the confirmed byte count. If delivery becomes uncertain, check the draft before starting a new session. KirOS blocks further input to the affected session.
+
 | Status | What you can use |
 | --- | --- |
 | CLI source | OpenRouter chat, model choice, file tools, reported session costs, Team messages with optional session addressing, and German or English output. |
