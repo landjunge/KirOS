@@ -169,6 +169,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "host.pane_unknown": "Platz {pane} ist nicht bekannt.",
         "host.registry_unreadable": "Das Sitzungsverzeichnis ist nicht lesbar.",
         "host.command": "Leerer Befehl; nichts wurde gestartet.",
+        "host.input_uncertain": (
+            "Eingabe in {session} unklar. {confirmed} Bytes bestätigt. "
+            "Keine weiteren Eingaben bis zum Neustart der Sitzung."
+        ),
         "host.session_ended": "Die Sitzung {session} ist beendet.",
         "host.size": "Zeilen und Spalten müssen größer als 0 sein.",
         "host.session_unknown": "Sitzung {session} ist nicht bekannt.",
@@ -336,6 +340,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "host.pane_unknown": "Slot {pane} is unknown.",
         "host.registry_unreadable": "The session registry is not readable.",
         "host.command": "Empty command; nothing was started.",
+        "host.input_uncertain": (
+            "Input to {session} uncertain. {confirmed} bytes confirmed. "
+            "Further input blocked until session restart."
+        ),
         "host.session_ended": "Session {session} has ended.",
         "host.size": "Rows and cols must be greater than 0.",
         "host.session_unknown": "Session {session} is unknown.",
