@@ -470,8 +470,10 @@ def test_repl_switches_between_authorized_api_profiles(bridge, monkeypatch, caps
         "groq",
     ]
     assert [turn["model"] for turn in calls] == ["nvidia/x:free", None, None, None]
-    assert "user: first" in calls[1]["prompt"]
-    assert "user: third" in calls[3]["prompt"]
+    assert calls[1]["prompt"] == "second"
+    assert "user: second" in calls[2]["prompt"]
+    assert "user: first" not in calls[2]["prompt"]
+    assert calls[3]["prompt"] == "fourth"
     out = capsys.readouterr()
     assert "* openrouter (openrouter_api)" in out.out
     assert "groq (groq_api)" in out.out and "konfigurierte Modell groq-model" in out.out
