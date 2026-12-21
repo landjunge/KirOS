@@ -488,3 +488,27 @@ def test_refused_ack_is_not_manual_input(bound_request):
     with pytest.raises(KirosError):
         asyncio.run(coordinator.addressed(NOTE_LINE, principal="kiros"))
     assert len([1 for tool, _ in FakePool.calls if tool == "team_message_ack"]) == 1
+
+
+@pytest.mark.parametrize("stage", ["connect", "task_request", "task_get"])
+async def test_shared_turn_deadline_never_resends(daemon, monkeypatch, stage):
+    monkeypatch.setattr(coordinator, "TURN_GRACE", 0)
+    monkeypatch.setattr(coordinator, "POLL_INTERVAL", 0)
+    requests = []
+
+    class SlowPool(FakePool):
+        async def connect(self, peer):
+            if stage == "connect":
+                await asyncio.Event().wait()
+
+        async def call(self, peer_id, tool, arguments):
+            requests.append(tool)
+            if stage == tool:
+                await asyncio.Event().wait()
+            return SimpleNamespace(structuredContent={"state": "running"})
+
+    with pytest.raises(KirosError) as error:
+        await coordinator.ask("qwen", "hi", cwd="/w", timeout=0.05, pool_factory=SlowPool)
+    assert error.value.key == "send.unconfirmed"
+    assert requests.count("task_request") == int(stage != "connect")
+    assert requests.count("task_get") == int(stage == "task_get")
