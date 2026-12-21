@@ -49,6 +49,8 @@ KirOS hosts visible CLI sessions in the KiraBridge Family app. Group sessions in
 
 ## Features
 
+A Team turn requires a new, session-bound claim from KiraBridge. Older bridges without claim_team_turn cannot start this mode.
+
 A partial terminal write reports the confirmed byte count. If delivery becomes uncertain, check the draft before starting a new session. KirOS blocks further input to the affected session.
 
 | Status | What you can use |
