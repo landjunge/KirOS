@@ -804,6 +804,19 @@ async def _supervise(session: HostSession, sock_path: Path, log_handle) -> None:
         _mark_ended(session)
 
 
+def _log_tail(log: Path, tail: int) -> bytes:
+    if tail <= 0:
+        return b""
+    with log.open("rb", buffering=0) as stream:
+        end = stream.seek(0, os.SEEK_END)
+        count = min(tail, end)
+        stream.seek(end - count)
+        data = stream.read(count)
+        if len(data) != count:
+            raise OSError("incomplete terminal log read")
+        return data
+
+
 def _serve_request(session: HostSession, request: dict, log: Path) -> dict:
     # Re-check the active binding before a supervisor accepts any operation.
     with _registry_lock():
@@ -827,11 +840,14 @@ def _serve_request(session: HostSession, request: dict, log: Path) -> dict:
         session.poll()
         return session.record()
     if action == "read":
-        tail = int(request.get("tail", 4096))
         try:
-            data = log.read_bytes()[-tail:] if tail > 0 else b""
+            tail = int(request.get("tail", 4096))
+        except (ValueError, TypeError, OverflowError):
+            return {"id": session.id, "error": "host.invalid_tail"}
+        try:
+            data = _log_tail(log, tail)
         except OSError:
-            data = b""
+            return {"id": session.id, "error": "host.log_read_failed"}
         return {"id": session.id, "output": data.decode("utf-8", "replace")}
     if action == "resize":
         session.resize(int(request.get("rows", 24)), int(request.get("cols", 80)))
