@@ -687,6 +687,9 @@ def _session(args) -> int:
         request["rows"], request["cols"] = args.rows, args.cols
     response = host_session.client_request(args.session, request)
     if action == "read":
+        if response.get("error"):
+            print(response["error"], file=sys.stderr)
+            return 2
         print(response.get("output", ""), end="")
     else:
         _print(response, True)
