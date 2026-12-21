@@ -118,29 +118,76 @@ def read_registry(env=None, *, private: bool = False) -> list[dict]:
         return []
     except (OSError, ValueError):
         raise KirosError("host.registry_unreadable") from None
-    return data if isinstance(data, list) else []
+    if not isinstance(data, list):
+        raise KirosError("host.registry_unreadable")
+    seen = set()
+    for row in data:
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"]:
+            raise KirosError("host.registry_unreadable")
+        key = row["id"].replace("#", "-").casefold()
+        if key in seen:
+            raise KirosError("host.registry_unreadable")
+        seen.add(key)
+    return data
+
+
+def _save_registry_data(path, data):
+    import tempfile
+
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".sessions-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(parent)
+        finally:
+            os.close(parent)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 def write_registry(records: list[dict], env=None) -> None:
-    path = registry_path(env)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
+    _save_registry_data(registry_path(env), records)
 
 
-def next_session_id(records: list[dict], team_id: str, cli: str) -> str:
-    highest = 0
-    prefix = f"{cli}#"
+def next_session_id(records: list[dict], team_id: str, cli: str, env=None) -> str:
+    """Reserve a number under the caller's registry lock, across all teams.
+
+    The counter outlives removal of a session. A failed launch can skip a
+    number, but cannot leave a subsequent launch using the old socket or log.
+    """
+    path = state_dir(env) / ".session-sequence.json"
+    try:
+        counters = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        counters = {}
+    except (OSError, ValueError):
+        raise KirosError("host.registry_unreadable") from None
+    if not isinstance(counters, dict) or any(
+        type(n) is not int or n < 0 for n in counters.values()
+    ):
+        raise KirosError("host.registry_unreadable")
+    key = cli.replace("#", "-").casefold()
+    highest = counters.get(key, 0)
     for record in records:
-        if same_workspace_id(record.get("team_id"), team_id) and str(
-            record.get("id", "")
-        ).startswith(prefix):
-            suffix = record["id"][len(prefix) :]
-            if suffix.isdigit():
-                highest = max(highest, int(suffix))
+        prefix, _, suffix = record["id"].replace("#", "-").casefold().rpartition("-")
+        if prefix == key and suffix.isascii() and suffix.isdecimal():
+            highest = max(highest, int(suffix))
+    counters[key] = highest + 1
+    _save_registry_data(path, counters)
     return f"{cli}#{highest + 1}"
+
+
+def _same_process(row, session):
+    return session.generation and all(
+        row.get(key) == getattr(session, key)
+        for key in ("id", "team_id", "member_id", "owner", "generation", "cli", "pid")
+    )
 
 
 def pid_alive(pid: int) -> bool:
@@ -263,6 +310,18 @@ def register_external(record: dict, env=None, *, exclusive: bool = False) -> dic
         entry["owner_confirmed"] = True
     with _registry_lock(env):
         records = read_registry(env)
+        for saved in records:
+            if saved["id"].replace("#", "-").casefold() != entry["id"].replace("#", "-").casefold():
+                continue
+            if (
+                saved["id"] != entry["id"]
+                or saved.get("owner") != entry["owner"]
+                or not same_workspace_id(saved.get("team_id"), entry["team_id"])
+                or not same_workspace_id(saved.get("member_id"), entry["member_id"])
+                or saved.get("cli") != entry["cli"]
+                or (saved.get("generation") and saved["generation"] != entry.get("generation"))
+            ):
+                raise KirosError("host.session_invalid")
         if exclusive:
             team, member = entry["team_id"], entry["member_id"]
             if not isinstance(team, str) or not team or not isinstance(member, str) or not member:
@@ -433,7 +492,10 @@ class HostSession:
         try:
             done, status = os.waitpid(self.pid, os.WNOHANG)
         except ChildProcessError:
-            done, status = self.pid, 0
+            # The child has been reaped elsewhere. Its status is unknown.
+            self.returncode = None
+            self.ended = time.time()
+            return False
         if done == self.pid:
             self.returncode = os.waitstatus_to_exitcode(status)
             self.ended = time.time()
@@ -500,7 +562,9 @@ class HostSession:
                 os.killpg(os.getpgid(self.pid), signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 pass
-            self.poll()
+            deadline = time.monotonic() + END_TIMEOUT
+            while self.poll() and time.monotonic() < deadline:
+                time.sleep(0.05)
         self._close()
 
     def _close(self) -> None:
@@ -555,7 +619,7 @@ class SessionHost:
     ) -> HostSession:
         with _registry_lock(self.env):
             records = read_registry(self.env)
-            session_id = next_session_id(records, team_id, cli)
+            session_id = next_session_id(records, team_id, cli, self.env)
             session = HostSession.start(
                 command,
                 session_id=session_id,
@@ -568,8 +632,12 @@ class SessionHost:
                 bridge_session=bridge_session,
                 origin=host_origin.workspace_snapshot(team_id, member_id, cli, self.env),
             )
-            records.append(session.record())
-            write_registry(records, self.env)
+            try:
+                records.append(session.record())
+                write_registry(records, self.env)
+            except BaseException:
+                session.terminate()
+                raise
         self.sessions[session_id] = session
         return session
 
@@ -577,6 +645,12 @@ class SessionHost:
         session = self.sessions.get(session_id)
         if session is None:
             raise KirosError("host.session_unknown", session=session_id)
+        with _registry_lock(self.env):
+            if not any(
+                row.get("state") == "running" and _same_process(row, session)
+                for row in read_registry(self.env)
+            ):
+                raise KirosError("host.session_conflict")
         return session
 
     def detach(self, session_id: str) -> HostSession:
@@ -601,10 +675,7 @@ class SessionHost:
         with _registry_lock(self.env):
             records = read_registry(self.env)
             for index, record in enumerate(records):
-                if (
-                    record.get("id") == session.id
-                    and record.get("generation") == session.generation
-                ):
+                if _same_process(record, session):
                     records[index] = session.record()
                     break
             write_registry(records, self.env)
@@ -719,6 +790,11 @@ async def _supervise(session: HostSession, sock_path: Path, log_handle) -> None:
 
 
 def _serve_request(session: HostSession, request: dict, log: Path) -> dict:
+    # Re-check the active binding before a supervisor accepts any operation.
+    with _registry_lock():
+        rows = read_registry()
+        if not any(row.get("state") == "running" and _same_process(row, session) for row in rows):
+            return {"error": "host.session_conflict"}
     action = request.get("action")
     if action == "status":
         session.poll()
@@ -755,7 +831,7 @@ def _mark_ended(session: HostSession) -> None:
     with _registry_lock():
         records = read_registry()
         for index, record in enumerate(records):
-            if record.get("id") == session.id and record.get("generation") == session.generation:
+            if _same_process(record, session):
                 records[index] = session.record()
         write_registry(records)
 
@@ -782,24 +858,31 @@ def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> in
         bridge_session=record.get("bridge_session"),
         origin=record.get("origin"),
     )
-    with _registry_lock():
-        records = read_registry()
-        for index, item in enumerate(records):
-            if (
-                item.get("id") == session.id
-                and item.get("reservation_id") == record["reservation_id"]
-                and item.get("state") == "launching"
-                and item.get("origin") == record.get("origin")
-                and item.get("owner") == "python"
-                and item.get("pid") is None
-                and item.get("generation") is None
-            ):
-                records[index] = {**session.record(), "reservation_id": record["reservation_id"]}
-                write_registry(records)
-                break
-        else:
-            session.terminate()
-            return 2
+    try:
+        with _registry_lock():
+            records = read_registry()
+            for index, item in enumerate(records):
+                if (
+                    item.get("id") == session.id
+                    and item.get("reservation_id") == record["reservation_id"]
+                    and item.get("state") == "launching"
+                    and item.get("origin") == record.get("origin")
+                    and item.get("owner") == "python"
+                    and item.get("pid") is None
+                    and item.get("generation") is None
+                ):
+                    records[index] = {
+                        **session.record(),
+                        "reservation_id": record["reservation_id"],
+                    }
+                    write_registry(records)
+                    break
+            else:
+                session.terminate()
+                return 2
+    except BaseException:
+        session.terminate()
+        raise
     sock = socket_path(session.id)
     log = log_path(session.id)
     log.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

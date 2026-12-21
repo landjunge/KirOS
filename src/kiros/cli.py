@@ -93,7 +93,8 @@ def _workspace_worker_model(session_id: str) -> str | None:
     from kiros import host, host_session
 
     matches = [
-        row for row in host_session.read_registry()
+        row
+        for row in host_session.read_registry()
         if session_id in (row.get("id"), row.get("bridge_session"))
     ]
     if not matches:
@@ -102,9 +103,12 @@ def _workspace_worker_model(session_id: str) -> str | None:
         raise KirosError("model.workspace_unconfirmed")
     row = matches[0]
     if (
-        row.get("id") != session_id or row.get("bridge_session") != session_id
-        or row.get("cli") != "kiros" or row.get("pid") != os.getpid()
-        or row.get("state") != "running" or row.get("ended") is not None
+        row.get("id") != session_id
+        or row.get("bridge_session") != session_id
+        or row.get("cli") != "kiros"
+        or row.get("pid") != os.getpid()
+        or row.get("state") != "running"
+        or row.get("ended") is not None
     ):
         raise KirosError("model.workspace_unconfirmed")
     matches = [
@@ -275,7 +279,12 @@ def _confirm_budget_resume() -> None:
 
 
 async def _send(
-    session: Session, text: str, runtime: Runtime, outcome: dict | None = None, *, interactive=False,
+    session: Session,
+    text: str,
+    runtime: Runtime,
+    outcome: dict | None = None,
+    *,
+    interactive=False,
 ) -> bool:
     result = await execute_turn(
         session,
@@ -380,7 +389,11 @@ def _run_order(
             text = _order_prompt(text, instructions_file)
         result = asyncio.run(
             execute_turn(
-                session, text, runtime, operations=operations, task_id=task_id,
+                session,
+                text,
+                runtime,
+                operations=operations,
+                task_id=task_id,
                 housekeeper_order=order_id if housekeeper else None,
             )
         )

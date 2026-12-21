@@ -107,17 +107,18 @@ class _Invocation:
 
             await verify_account(self, principal)
 
-
     async def budget_pause_supported(self, principal: str) -> bool:
         if self.expected_session is None:
             return False
         who = await self("session_whoami", {})
         if (
-            who.get("error") or who.get("principal") != principal
+            who.get("error")
+            or who.get("principal") != principal
             or who.get("session") != self.expected_session
         ):
             raise KirosError("work.sender_mismatch")
         return who.get("tollgate_budget_resume_v1") is True
+
 
 @asynccontextmanager
 async def connection(
@@ -583,7 +584,13 @@ async def ask(
     """One KirOS turn through KiraBridge; returns the final task (never resent)."""
     fixed_task_id = task_id
     arguments = turn_request(
-        agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools, task_id=task_id,
+        agent,
+        prompt,
+        cwd=cwd,
+        timeout=timeout,
+        model=model,
+        tools=tools,
+        task_id=task_id,
         housekeeper_order=housekeeper_order,
     )
     task_id = arguments["request"]["task_id"]
@@ -609,7 +616,9 @@ async def ask(
                 raise KirosError("send.unconfirmed", task=task_id)
             evidence = task.get("evidence")
             if (
-                supports_pause and task.get("id") == task_id and isinstance(evidence, dict)
+                supports_pause
+                and task.get("id") == task_id
+                and isinstance(evidence, dict)
                 and evidence.get("event") == "tollgate_budget_paused"
             ):
                 pause_id = evidence.get("pause_id")
@@ -618,7 +627,9 @@ async def ask(
                 if pause_id not in handled_pauses:
                     handled_pauses.add(pause_id)
                     on_budget_pause()
-                    resume = await invoke("task_resume_budget", {"task_id": task_id, "pause_id": pause_id})
+                    resume = await invoke(
+                        "task_resume_budget", {"task_id": task_id, "pause_id": pause_id}
+                    )
                     if resume.get("resumed") is not True or resume.get("id") != task_id:
                         raise KirosError("send.unconfirmed", task=task_id)
             await sleep(POLL_INTERVAL)

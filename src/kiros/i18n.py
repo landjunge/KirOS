@@ -20,7 +20,9 @@ _CATALOG: dict[str, dict[str, str]] = {
         "model.price": "USD je 1 Mio. Tokens: Eingabe {input} / Ausgabe {output}",
         "model.price_unavailable": "Preis nicht verfügbar",
         "model.tools": "Werkzeuge",
-        "model.workspace_unconfirmed": "Das gespeicherte Modell dieser KirOS-Sitzung ist nicht bestätigt.",
+        "model.workspace_unconfirmed": (
+            "Das gespeicherte Modell dieser KirOS-Sitzung ist nicht bestätigt."
+        ),
         "model.unknown": "Modell {model} steht nicht auf der KiraBridge-Liste; /model zeigt sie.",
         "repl.api_unknown": "API-Profil nicht verfügbar. /api zeigt freigegebene Profile.",
         "repl.api_selected": "API-Profil {agent} · Modell {model}",
@@ -115,8 +117,13 @@ _CATALOG: dict[str, dict[str, str]] = {
         "send.failed": "KiraBridge meldet einen Fehler ({code}).",
         "send.rate_limit": "OpenRouter drosselt gerade (Rate-Limit). Die kostenlosen Modelle "
         "teilen sich ein Kontingent; versuche es später erneut.",
-        "send.tollgate_resume": "Nach der Freigabe in TollGate mit Eingabetaste fortsetzen. Strg+C beendet das Warten. ",
-        "send.tollgate_budget": "TollGate hat diesen Teilaufruf vor dem Anbieter gestoppt. Prüfe Budget und Freigabe in TollGate.",
+        "send.tollgate_resume": (
+            "Nach der Freigabe in TollGate mit Eingabetaste fortsetzen. Strg+C beendet das Warten. "
+        ),
+        "send.tollgate_budget": (
+            "TollGate hat diesen Teilaufruf vor dem "
+            "Anbieter gestoppt. Prüfe Budget und Freigabe in TollGate."
+        ),
         "send.payment": "OpenRouter verlangt Guthaben für diese Anfrage.",
         "send.authentication": "OpenRouter hat den Schlüssel abgelehnt. Prüfe ihn in KiraBridge.",
         "send.partial": "Schritte davor können schon ausgeführt sein; prüfe den Arbeitsordner, "
@@ -301,7 +308,9 @@ _CATALOG: dict[str, dict[str, str]] = {
         "model.price": "USD per 1M tokens: input {input} / output {output}",
         "model.price_unavailable": "price unavailable",
         "model.tools": "tools",
-        "model.workspace_unconfirmed": "The saved model for this KirOS session could not be confirmed.",
+        "model.workspace_unconfirmed": (
+            "The saved model for this KirOS session could not be confirmed."
+        ),
         "model.unknown": "Model {model} is not on the KiraBridge list; /model shows it.",
         "repl.api_unknown": "API profile unavailable. Use /api to list permitted profiles.",
         "repl.api_selected": "API profile {agent} · Model {model}",
@@ -393,8 +402,13 @@ _CATALOG: dict[str, dict[str, str]] = {
         "send.failed": "KiraBridge reports an error ({code}).",
         "send.rate_limit": "OpenRouter is throttling right now (rate limit). The free models "
         "share one quota; try again later.",
-        "send.tollgate_resume": "After approval in TollGate, press Enter to continue. Ctrl+C stops waiting. ",
-        "send.tollgate_budget": "TollGate stopped this step before it reached the provider. Check the budget and approval in TollGate.",
+        "send.tollgate_resume": (
+            "After approval in TollGate, press Enter to continue. Ctrl+C stops waiting. "
+        ),
+        "send.tollgate_budget": (
+            "TollGate stopped this step before it "
+            "reached the provider. Check the budget and approval in TollGate."
+        ),
         "send.payment": "OpenRouter requires credit for this request.",
         "send.authentication": "OpenRouter rejected the key. Check it in KiraBridge.",
         "send.partial": "Earlier steps may already have run; check the work folder before "
