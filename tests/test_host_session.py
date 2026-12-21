@@ -390,9 +390,8 @@ def test_gateway_start_conflict_rechecks_the_registry(capsys, monkeypatch, winne
     result = host_commands.run(["session", "start", team, member])
     output = capsys.readouterr()
     if winner:
-        assert result == 0
-        assert json_loads(output.out) == host_session.read_registry()[0]
-        assert json_loads(output.out)["state"] == "starting"
+        assert result == 2 and not output.out
+        assert host_session.read_registry()[0]["state"] == "starting"
     else:
         assert result == 2 and "konnte nicht bestätigt" in output.err
         assert host_session.read_registry() == []
