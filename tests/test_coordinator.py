@@ -1127,7 +1127,8 @@ async def test_budget_resume_uses_the_same_task_and_pause_once(daemon, monkeypat
                 self.reads += 1
                 if supports_pause and self.reads <= 2:
                     reply = {
-                        "id": "same-task", "state": "running",
+                        "id": "same-task",
+                        "state": "running",
                         "evidence": {"event": "tollgate_budget_paused", "pause_id": pause_id},
                     }
                 else:
@@ -1142,8 +1143,14 @@ async def test_budget_resume_uses_the_same_task_and_pause_once(daemon, monkeypat
     monkeypatch.setattr(coordinator, "_expected_session", lambda _: "kiros#42")
     prompts = []
     result = await coordinator.ask(
-        "openrouter", "hi", cwd="/w", timeout=30, task_id="same-task", sleep=no_wait,
-        pool_factory=BudgetPool, on_budget_pause=lambda: prompts.append("continue"),
+        "openrouter",
+        "hi",
+        cwd="/w",
+        timeout=30,
+        task_id="same-task",
+        sleep=no_wait,
+        pool_factory=BudgetPool,
+        on_budget_pause=lambda: prompts.append("continue"),
     )
     assert result["state"] == "completed"
     tools = [tool for tool, _ in FakePool.calls]
@@ -1153,8 +1160,17 @@ async def test_budget_resume_uses_the_same_task_and_pause_once(daemon, monkeypat
 
 def test_model_prices_are_shown_only_for_confirmed_matching_quotes():
     prices = [
-        {"component": component, "amount": amount, "currency": "USD", "unit": unit, "status": "current"}
-        for component, amount, unit in (("input", "0.001", "1k_tokens"), ("output", "2.50", "1M_tokens"))
+        {
+            "component": component,
+            "amount": amount,
+            "currency": "USD",
+            "unit": unit,
+            "status": "current",
+        }
+        for component, amount, unit in (
+            ("input", "0.001", "1k_tokens"),
+            ("output", "2.50", "1M_tokens"),
+        )
     ]
     assert coordinator._model_price({"paid": True, "prices": prices}) == ("1", "2.5")
     assert coordinator._model_price({"paid": False, "prices": prices}) is None

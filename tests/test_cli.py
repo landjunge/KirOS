@@ -591,6 +591,7 @@ def test_workspace_model_switch_applies_next_turn_without_resetting_conversation
     bridge, monkeypatch, tmp_path, capsys
 ):
     import os
+
     from kiros import host, host_session
 
     calls, _ = bridge
@@ -600,7 +601,8 @@ def test_workspace_model_switch_applies_next_turn_without_resetting_conversation
         model = member["model"]
         inventory_reads.append(model)
         return coordinator.Engine(
-            agent="openrouter", configured_model=model,
+            agent="openrouter",
+            configured_model=model,
             models=tuple(row for row in ENGINE.models if row.id == model),
             tool_operations=ENGINE.tool_operations,
         )
@@ -611,8 +613,13 @@ def test_workspace_model_switch_applies_next_turn_without_resetting_conversation
     member = {"id": "member", "cli": "kiros", "model": ENGINE.models[0].id}
     team = {"id": "team", "members": [member]}
     row = {
-        "id": "kiros#7", "bridge_session": "kiros#7", "pid": os.getpid(),
-        "team_id": "team", "member_id": "member", "cli": "kiros", "state": "running",
+        "id": "kiros#7",
+        "bridge_session": "kiros#7",
+        "pid": os.getpid(),
+        "team_id": "team",
+        "member_id": "member",
+        "cli": "kiros",
+        "state": "running",
     }
     registry = [row]
     monkeypatch.setattr(host, "load", lambda: {"teams": [team]})
@@ -640,18 +647,34 @@ def test_housekeeper_mode_keeps_existing_order_and_uses_same_core_id(bridge, cap
     order_id = "overview-review-synthetic"
     expected_task = cli.order_task_id(order_id, "hausmeister")
     replies.append(dict(done(), id=expected_task))
-    assert main([
-        "--housekeeper", "--order-id", order_id, "--principal", "hausmeister", "Saved review",
-    ]) == 0
+    assert (
+        main(
+            [
+                "--housekeeper",
+                "--order-id",
+                order_id,
+                "--principal",
+                "hausmeister",
+                "Saved review",
+            ]
+        )
+        == 0
+    )
     receipt = json.loads(capsys.readouterr().out)
     assert receipt["order_id"] == order_id and receipt["task_id"] == expected_task
     (call,) = calls
     assert (call["housekeeper_order"], call["task_id"], call["prompt"]) == (
-        order_id, expected_task, "Saved review",
+        order_id,
+        expected_task,
+        "Saved review",
     )
     request = coordinator.turn_request(
-        "openrouter", "Saved review", cwd="/tmp", timeout=1,
-        housekeeper_order=order_id, task_id=expected_task,
+        "openrouter",
+        "Saved review",
+        cwd="/tmp",
+        timeout=1,
+        housekeeper_order=order_id,
+        task_id=expected_task,
     )["request"]
     assert request["arguments"]["housekeeper_order"] == order_id
     assert request["idempotency_key"] == request["task_id"] == expected_task
