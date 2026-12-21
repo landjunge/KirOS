@@ -434,16 +434,24 @@ def _receive_turn(session: Session, text: str, runtime: Runtime) -> None:
     print(t("repl.working"), flush=True)
     try:
         message = asyncio.run(coordinator.addressed(text, **runtime.options))
-    except (KirosError, KeyboardInterrupt):
-        message = None
+    except (KirosError, KeyboardInterrupt, asyncio.CancelledError):
+        print(t("repl.origin_unknown"), file=sys.stderr)
+        return
     # A team delivery carries KiraBridge's routing note; the model gets the request only.
     request = message["body"] if message and isinstance(message.get("body"), str) else text
     outcome: dict = {}
+    # Addressed turns share usage totals, never the interactive transcript.
+    local_history = session.history
+    if message is not None:
+        session.history = []
     try:
         asyncio.run(_send(session, request, runtime, outcome, interactive=sys.stdin.isatty()))
     except (KeyboardInterrupt, asyncio.CancelledError):
         outcome = {"error": "cancelled"}
         print("\n" + t("send.cancelled", task="kirabridge tasks --state running"), file=sys.stderr)
+        return
+    finally:
+        session.history = local_history
     if message is None:
         return
     reply = outcome.get("text") or t("reply.failed", code=outcome.get("error", "unknown"))
@@ -485,6 +493,8 @@ def _set_api(session: Session, argument: str, runtime: Runtime) -> None:
     except KirosError as exc:
         print(str(exc), file=sys.stderr)
         return
+    if selected.agent != current_agent:
+        session.reset_conversation()
     runtime.select_api(selected)
     session.model = model
     print(

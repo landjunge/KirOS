@@ -6,6 +6,8 @@ Each chat turn is one `agent.execute` task for the active KiraBridge API profile
 
 ## Terminal commands
 
+Addressed requests receive an isolated transcript per turn. Switching API profiles clears the local transcript. A rejected switch keeps the current context. Usage totals remain cumulative. If interrupted during origin lookup, the client stops. If interrupted while waiting, the remote outcome remains unknown.
+
 The Python session host reports written characters only after the complete UTF-8 buffer reaches the PTY. The host.input_uncertain error reports confirmed_bytes for this request. The session accepts no further writes, including Return. Inspect the terminal before starting a fresh session. Transport success does not confirm command execution.
 
 | Entry | Behavior |

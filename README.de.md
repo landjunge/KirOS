@@ -57,6 +57,8 @@ KirOS hostet sichtbare CLI-Sitzungen in der KiraBridge Family. Du kannst Sitzung
 
 ## Funktionen
 
+Eingehende Aufträge beginnen ohne lokalen Gesprächsverlauf. Bei abgebrochener Zuordnung startet KirOS keine neue Anfrage.
+
 Bei einer unterbrochenen Terminaleingabe meldet KirOS die bestätigten Bytes und sperrt weitere Eingaben für diese Sitzung. Prüfe den Entwurf vor einem Neustart.
 
 | Stand | Was du nutzen kannst |
