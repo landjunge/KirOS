@@ -316,12 +316,13 @@ wheels = [
 
 [[package]]
 name = "kirabridge"
-version = "0.8.0rc83"
-source = { git = "https://github.com/landjunge/KiraBridge.git?rev=e39b14aca6d06730c49c42bc8a9c96649d94c6cf#e39b14aca6d06730c49c42bc8a9c96649d94c6cf" }
+version = "0.8.0rc91"
+source = { git = "https://github.com/landjunge/KiraBridge.git?rev=83c1b67d0011e0e76733ae43b4cdce800b2968c2#83c1b67d0011e0e76733ae43b4cdce800b2968c2" }
 dependencies = [
     { name = "cryptography", marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
     { name = "httpx" },
     { name = "mcp" },
+    { name = "pypdf" },
     { name = "uvicorn" },
     { name = "websockets" },
 ]
@@ -330,22 +331,20 @@ dependencies = [
 name = "kiros"
 version = "0.1.0"
 source = { editable = "." }
-dependencies = [
-    { name = "kirabridge" },
-]
 
 [package.dev-dependencies]
 dev = [
+    { name = "kirabridge" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "ruff" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "kirabridge", git = "https://github.com/landjunge/KiraBridge.git?rev=e39b14aca6d06730c49c42bc8a9c96649d94c6cf" }]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "kirabridge", git = "https://github.com/landjunge/KiraBridge.git?rev=83c1b67d0011e0e76733ae43b4cdce800b2968c2" },
     { name = "pytest", specifier = ">=8,<10" },
     { name = "pytest-asyncio", specifier = ">=1,<2" },
     { name = "ruff", specifier = ">=0.14,<1" },
@@ -590,6 +589,15 @@ wheels = [
 [package.optional-dependencies]
 crypto = [
     { name = "cryptography" },
+]
+
+[[package]]
+name = "pypdf"
+version = "6.21.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1e/e1/ec8f4d155c997c45917153a5521e60d6ee6389d68abdcbc8e44e564caffc/pypdf-6.21.4.tar.gz", hash = "sha256:c8817e3f888d47a087872ded69812c1ef30cacb871d6e053e0c00bbaf0bc2163", size = 7109255, upload-time = "2026-10-28T17:00:54.81Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/3f/4b/77e8ad4ac42c9d93600f40541a50e9feb3a61d2bbee2d76f659346072051/pypdf-6.21.4-py3-none-any.whl", hash = "sha256:33e4fb41ca352810eb4e9838aa0d82d6888a5f8bf682f43e99cce5faa666255c", size = 410430, upload-time = "2026-10-28T17:00:53.146Z" },
 ]
 
 [[package]]
