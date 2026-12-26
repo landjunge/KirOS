@@ -20,6 +20,22 @@
   <a href="https://github.com/landjunge/BlockDesign#readme" title="BlockDesign"><img src="assets/readme/normalized/BlockDesign-small.svg" alt="BlockDesign" width="48" height="48"></a>
 </p>
 
+<!-- README-MEDIA:START -->
+## Screenshots
+
+Actual macOS screenshots from 26 December 2026. Image previews open the full-size originals. The screenshots will be replaced as the UI is updated.
+
+_macOS 0.8.0 RC91 · empty team overview; further session views will follow._
+
+<p align="center">
+  <a href="assets/readme/media/kiros-01-overview.png" title="Team overview"><img src="assets/readme/media/kiros-01-overview.png" alt="Team overview" width="220"></a>
+</p>
+
+Additional views are being prepared.
+
+<!-- README-MEDIA:END -->
+
+
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/design/wordmarks/KirOS-dark.svg"><img src="assets/design/wordmarks/KirOS-light.svg" alt="KirOS" width="160"></picture></p>
 
 <!-- AUTO-DOWNLOADS:START -->
