@@ -80,6 +80,7 @@ def test_order_uses_shared_turn_with_stable_identity_and_explicit_tools(bridge, 
         assert receipt["success"] is True and receipt["text"] == "answer"
         assert receipt["evidence"]["selected_model"] == ENGINE.configured_model
         assert receipt["evidence"]["reported_cost_usd"] == "0"
+        assert receipt["evidence"]["tollgate_catalog_revision"] is None
     first, second = calls
     assert first["agent"] == second["agent"] == ENGINE.agent
     assert first["principal"] == second["principal"] == "hausmeister"
@@ -642,6 +643,30 @@ def test_workspace_model_switch_applies_next_turn_without_resetting_conversation
     assert inventory_reads == [row.id for row in ENGINE.models]
     assert "First message" in calls[1]["prompt"] and "answer" in calls[1]["prompt"]
     assert "nicht bestätigt" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("catalog", "expected"),
+    [
+        ({"epoch": "test", "revision": 7, "extra": "omit"}, {"epoch": "test", "revision": 7}),
+        ({"epoch": "test", "revision": 0}, {"epoch": "test", "revision": 0}),
+        ({"epoch": "test", "revision": True}, None),
+        ({"epoch": "test", "revision": -1}, None),
+        ({"epoch": {}, "revision": 7}, None),
+        ({"revision": 7}, None),
+        ("unknown", None),
+    ],
+)
+def test_housekeeper_receipt_projects_catalog_revision(bridge, capsys, catalog, expected):
+    calls, replies = bridge
+    task_id = cli.order_task_id("review", "hausmeister")
+    replies.append(dict(done(tollgate_catalog_revision=catalog), id=task_id))
+    args = ["--housekeeper", "--order-id", "review", "--principal", "hausmeister", "Review"]
+    assert main(args) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["evidence"]["tollgate_catalog_revision"] == expected
+    assert receipt["evidence"]["tollgate_decision"] == "allow"
+    assert len(calls) == 1
 
 
 def test_housekeeper_mode_keeps_existing_order_and_uses_same_core_id(bridge, capsys):

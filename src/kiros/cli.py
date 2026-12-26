@@ -373,6 +373,17 @@ def _order_prompt(text: str, instructions_file: str) -> str:
     return f"{instructions}\n\n{text}" if text else instructions
 
 
+def _catalog_revision(value: object) -> dict | None:
+    if not isinstance(value, dict):
+        return None
+    epoch, revision = value.get("epoch"), value.get("revision")
+    if not isinstance(epoch, str) or not epoch.strip():
+        return None
+    if type(revision) is not int or revision < 0:
+        return None
+    return {"epoch": epoch, "revision": revision}
+
+
 def _run_order(
     order_id: str,
     session: Session,
@@ -418,6 +429,9 @@ def _run_order(
             "completion_tokens": evidence.get("completion_tokens"),
             "tool_call_count": evidence.get("tool_call_count"),
             "reported_cost_usd": str(cost) if cost is not None else None,
+            "tollgate_catalog_revision": _catalog_revision(
+                evidence.get("tollgate_catalog_revision")
+            ),
             "tollgate_decision": tollgate.get("decision") if isinstance(tollgate, dict) else None,
         },
     }
