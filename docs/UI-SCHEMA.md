@@ -179,3 +179,11 @@ execution, and 130 means the user stopped waiting. An uncertain submission
 is never replayed. A matching negative admission diagnostic means blocked.
 
 See [Worker guide](WORKER.md) for spending controls, storage and recovery.
+
+### Standalone housekeeper source tools
+
+The terminal wizard at scripts/housekeeper/configure.py selects the execution host,
+profile, app, runtime and model. API configuration accepts a TollGate account ID only.
+Setup starts paused. Activation, status and history are separate from the main CLI.
+Debian role.py controls the catalog observer and the daily offer independently
+of owner approval in 4AllPass. See scripts/housekeeper/README.md.

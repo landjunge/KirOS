@@ -1,0 +1,7 @@
+[Unit]
+Description=KirOS Hausmeister schedule check %i
+[Timer]
+OnCalendar=*-*-* *:*:00
+Persistent=true
+[Install]
+WantedBy=timers.target

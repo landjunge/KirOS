@@ -1,0 +1,9 @@
+[Unit]
+Description=KirOS Hausmeister – read-only TollGate catalog comparison
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/state/kiros/hausmeister-490
+ExecStart=%h/.config/kirabridge/releases/0.8.0rc91-57e9a21e32c9/.venv/bin/python -B observe.py
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=90

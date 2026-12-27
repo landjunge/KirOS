@@ -1,0 +1,10 @@
+[Unit]
+Description=KirOS Hausmeister local or quota profile %i
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/state/kiros/hausmeister-490
+ExecStart=/usr/bin/python3 -B runtime.py tick --profile %i
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=420
+StandardOutput=null
