@@ -1,0 +1,7 @@
+[Unit]
+Description=KirOS Hausmeister after the TollGate provider refresh
+[Timer]
+OnCalendar=*-*-* 03:05:00 Europe/Berlin
+Persistent=true
+[Install]
+WantedBy=timers.target

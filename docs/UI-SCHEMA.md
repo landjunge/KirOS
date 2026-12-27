@@ -91,3 +91,11 @@ The left sidebar uses the selected team as context. The right sidebar shows work
 ## Verification
 
 Run `uv run --locked pytest -q` for the CLI, host probe, isolated KiraBridge Team, workspace host and owned-session tests. The Team test sends to one session, verifies the sibling session cannot read the request and reads the correlated response after acknowledgement. The host tests cover the saved workspace (validation, optimistic concurrency, layout frames for every mode) and owned PTY sessions: one process and identity survive layout, team, maximize, detach and re-attach changes, and a detached supervisor serves start/read/write/resize/detach/stop across CLI invocations. `uv run --locked kiros --version` and `uv run --locked kiros --help` need no KiraBridge service. [CLI tests](../tests/test_cli.py) · [Team pilot test](../tests/test_codex_team_once.py) · [Host tests](../tests/test_host.py) · [Session tests](../tests/test_host_session.py) · [CI workflow](../.github/workflows/ci.yml)
+
+### Standalone housekeeper source tools
+
+The terminal wizard at scripts/housekeeper/configure.py selects the execution host,
+profile, app, runtime and model. API configuration accepts a TollGate account ID only.
+Setup starts paused. Activation, status and history are separate from the main CLI.
+Debian role.py controls the catalog observer and the daily offer independently
+of owner approval in 4AllPass. See scripts/housekeeper/README.md.
