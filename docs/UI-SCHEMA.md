@@ -4,6 +4,17 @@ The KirOS Family workspace hosts its own CLI sessions. The bundled `kiros` execu
 
 Each chat turn is one `agent.execute` task for the active KiraBridge API profile. OpenRouter is the default when configured and authorized. Keys, the model list, file tools, approvals and the TollGate budget check come through KiraBridge. Chat history stays in the running process. The separate Codex pilot stores task evidence locally. [Specification](SPEC.md) · [Codex pilot](CODEX-HOST.md)
 
+## Owner-reviewed vault request (development contract)
+
+`kiros vault-request --model MODEL` reads a bounded prompt from stdin and prints
+an **unapproved** request envelope. It never dispatches, accesses an API key,
+grants permission or reports a completed model call. Only the two proven free
+model IDs are accepted; this contract is independent of the housekeeper.
+The matching 4AllPass owner gate can validate an exact UI-reviewed request and
+use TollGate reservation/dispatch/settlement. The native vault review and
+transport still require integration; do not enable production dispatch until
+that is implemented and tested. There is no OpenCode fallback.
+
 ## Terminal commands
 
 Plain input remains local even if an inbox item has the same body. A Team note must resolve to one active message with matching sessions and a single-use claim before acknowledgement. Unconfirmed routes stop. Legacy ticket-only routing cannot provide this proof.
