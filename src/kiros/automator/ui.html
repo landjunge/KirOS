@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KirOS · Automator im Testbereich</title>
+<style>
+:root {
+  color-scheme:light dark;
+  --bg:#f4f6f9; --panel:white; --wash:#f6f8fb; --line:#dce1e8;
+  --fg:#142238; --muted:#52647a; --accent:#1859b4; --primary:#1658b5;
+  --light:#e9f1ff; --ok:#14654c; --green:#e3f6ed; --warn:#91510b;
+  --gold:#fff2d6; --bad:#a52733; --grid:#d6dfe9;
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme:dark) {
+ :root {
+   --bg:#101822; --panel:#192433; --wash:#131e2c; --line:#34445a;
+   --fg:#edf3fb; --muted:#b3c2d7; --accent:#9dc6ff; --light:#233c60;
+   --ok:#89e2be; --green:#1d413a; --warn:#ffd691; --gold:#513a1a;
+   --bad:#ff9da7; --grid:#344158;
+ }
+}
+* {box-sizing:border-box;min-width:0}
+body {margin:0;background:var(--bg);color:var(--fg);overflow-wrap:anywhere}
+h1,h2,h3,p {margin:0}
+h1 {font-size:1.55rem;letter-spacing:-.03em}
+h2 {font-size:1.13rem;letter-spacing:-.015em}
+h3 {font-size:1rem}
+small,.small,dt {font-size:.87rem;color:var(--muted)}
+button,select {
+  background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:8px;
+  max-width:100%;padding:.55rem .8rem;font:inherit;font-weight:550;cursor:pointer
+}
+select {width:100%;text-overflow:ellipsis}
+button:hover:enabled,select:hover {color:var(--accent);border-color:var(--accent)}
+button:disabled,select:disabled {opacity:.55;cursor:not-allowed}
+button[aria-pressed=true] {color:var(--accent);background:var(--light);border-color:var(--accent)}
+button.primary:enabled {color:white;background:var(--primary);border-color:var(--primary)}
+button.primary:hover:enabled {background:#0d438e}
+.danger {color:var(--bad)}
+:focus-visible {outline:3px solid var(--accent);outline-offset:3px}
+label {display:grid;gap:5px;font-weight:600}
+header {background:var(--panel);border-bottom:1px solid var(--line)}
+.frame {width:min(1440px,96%);margin:auto}
+.row {display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.between {justify-content:space-between}
+.brand {padding:17px 0}
+.logo {background:var(--primary);border-radius:12px;padding:8px;display:grid}
+nav {display:flex;gap:10px;overflow:auto}
+nav button {flex:none;border:none;background:none;border-radius:0;color:var(--muted);padding:12px 9px;border-bottom:3px solid transparent}
+nav [aria-current] {border-bottom-color:var(--accent);color:var(--accent)}
+main {padding:18px 0 42px}
+.stack {display:grid;gap:14px;align-content:start}
+.box {border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:18px}
+.cols {display:grid;gap:14px;grid-template-columns: minmax(200px, .75fr) minmax(365px,1.65fr) minmax(280px,1fr);align-items:start}
+.tiles {display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
+.tag {display:inline-flex;font-weight:600;background:var(--wash);color:var(--muted);
+      padding:4px 10px;font-size:.84rem;border-radius:10px}
+.ok {background:var(--green);color:var(--ok)}
+.warn {background:var(--gold);color:var(--warn)}
+.inf {color:var(--accent);background:var(--light)}
+.notice {border-radius:10px;padding:11px 15px;white-space:pre-wrap}
+.notice:empty {display:none}
+.mono {font: .84rem/1.55 ui-monospace,Menlo,monospace}
+dl {display:grid;grid-template-columns: minmax(75px,32%) 1fr;gap:8px 10px;margin:0}
+dd {margin:0}
+.divider {padding-top:12px;border-top:1px solid var(--line)}
+.pick {border:1px solid var(--line);text-align:left;padding:12px;display:grid;gap:4px;width:100%}
+.canvas {padding:15px;background-color:var(--wash);border:1px solid var(--line);border-radius:12px}
+.graph {background-image:radial-gradient(var(--grid) 1px,transparent 1px);background-size:15px 15px}
+ol.flow {list-style:none;padding:0;margin:0}
+.graph li {position:relative;margin:0 auto;width:min(100%,375px)}
+.graph li+li {padding-top:27px}
+.graph li+li:before {content:'↓';position:absolute;top:-2px;left:48%;color:var(--muted);font-size:20px}
+.node {display:flex;align-items:center;gap:10px;background:var(--panel);padding:11px;
+       border:1px solid var(--line);border-radius:10px}
+.node .pick {background:transparent;border:none;padding:0;flex:1}
+.node.focus {border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.node.focus .pick {color:var(--accent)}
+.node .move {padding:5px 10px}
+.num {border-radius:10px;min-width:29px;height:29px;display:grid;place-items:center;
+      font-size:.9rem;font-weight:650;background:var(--light);color:var(--accent)}
+.list li+li {margin-top:7px}
+.list .node {border-radius:5px;padding:8px}
+.list .target {display:none}
+.actionbar {display:flex;flex-wrap:wrap;gap:8px}
+.actionbar button {flex:1 1 43%;padding:10px}
+.timeline {padding:0 0 0 22px;margin:0}
+.timeline li {margin:0 0 14px;padding:0 0 12px 5px;border-bottom:1px solid var(--line)}
+.timeline li::marker {color:var(--accent);font-weight:600}
+.runs {display:grid;grid-template-columns:minmax(210px,1fr) 2fr;gap:14px;align-items:start}
+progress {accent-color:var(--accent);width:100%}
+summary {cursor:pointer;color:var(--accent);font-weight:600}
+pre {white-space:pre-wrap;background:var(--wash);padding:12px;border-radius:8px}
+@media(max-width:1060px) {
+  .cols {grid-template-columns:1fr 1fr}
+  .cols>aside:first-child {grid-column:1/-1}
+  .choices {display:flex;gap:8px;overflow:auto;padding:5px}
+  .choices button {min-width:180px}
+}
+@media(max-width:730px) {
+  .frame {width:94%}
+  .cols,.runs {grid-template-columns:1fr}
+  .box {padding:13px}
+  .canvas {padding:10px}
+  .node {padding:8px;gap:6px}
+  .node .move {padding:7px}
+  .brand {padding-bottom:8px}
+  .cols>aside:first-child .choices {display:none}
+}
+@media(min-width:731px) {.compact {display:none}}
+</style>
+</head>
+<body>
+<header>
+ <div class="frame">
+  <div class="brand row between">
+   <div class="row">
+    <span class="logo" aria-hidden="true">
+     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="white" stroke-width="2">
+      <path d="M6 9v8m3-12h6q5 0 5 5v7M9 20h8"/><circle cx="6" cy="5" r="3"/>
+      <circle cx="6" cy="20" r="3"/><circle cx="20" cy="20" r="3"/>
+     </svg>
+    </span>
+    <div><small>KirOS · Agenten</small><h1>Automator</h1></div>
+   </div>
+   <div class="row"><span id="context" class="small"></span>
+    <span class="tag warn">Testbereich · lokal</span>
+    <button data-action="refresh">Aktualisieren</button>
+   </div>
+  </div>
+  <nav aria-label="Automator"></nav>
+ </div>
+</header>
+<main class="frame stack">
+ <p class="small">Nur Testdaten. Keine Live-Hooks, externen Dienste oder echten Kosten.</p>
+ <div id="notice" class="notice inf" role="status" aria-live="polite">Testbereich wird geladen …</div>
+ <div id="view" class="stack"></div>
+</main>
+<script>
+'use strict';
+const pages = ['Übersicht','Vorlagen','Workflows','Skills','Hooks','Läufe'];
+const states = {
+  ready:'Bereit',running:'Läuft',paused:'Pausiert',stopping:'Stop angefordert',
+  stopped:'Gestoppt',unknown:'Wirkung unklar',blocked:'Blockiert',retry:'Erneuter Versuch',
+  failed:'Fehlgeschlagen',waiting:'Wartet',completed:'Abgeschlossen'
+};
+const $ = selector => document.querySelector(selector);
+const h = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;')
+  .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+const detail = pairs => '<dl>'+pairs.map(([label,value]) =>
+  '<dt>'+h(label)+'</dt><dd>'+h(value ?? '–')+'</dd>').join('')+'</dl>';
+const action = (id,label,enabled=true,style='') =>
+  '<button class="'+style+'" data-action="'+id+'" '+(enabled?'':'disabled')+'>'+h(label)+'</button>';
+const tag = (text,style='') => '<span class="tag '+style+'">'+h(text)+'</span>';
+const status = state => tag(states[state] ?? state,
+  state==='completed'?'ok':['blocked','unknown','failed','waiting'].includes(state)?'warn':'inf');
+const active = template => template.active ? tag('Aktiv','ok') : tag('Inaktiv');
+let data, chosen, runID, page='Workflows', draft, focus=0, graph=true, busy=false;
+const template = () => data.templates.find(t=>t.id===chosen);
+const run = () => data.runs.find(r=>r.id===runID);
+const title = id => data.templates.find(t=>t.id===id)?.title ?? id;
+const draftSteps = () => draft.order.map(id=>template().steps.find(step=>step.id===id));
+const modified = () => draft.worker!==template().worker ||
+  draft.order.some((id,i)=>template().steps[i].id!==id);
+const unavailable = () => 'Für diese Auswahl liegen keine Testdaten vor.';
+function selectTemplate(t) {
+  chosen=t.id;
+  focus=0;
+  draft={version:t.version, worker:t.worker, order:t.steps.map(s=>s.id),
+         tested:false, previewed:false};
+}
+function message(text='',warning=false) {
+  $('#notice').className='notice '+(warning?'warn':'inf');
+  $('#notice').textContent=text;
+}
+function picker(t,label,what='edit') {
+  return `<button data-action="${what}" data-id="${h(t.id)}">${h(label)}</button>`;
+}
+function hooks(t) {
+  return detail([['Quelle',t.source],['Auslöser',t.kind],['Bereich',t.scope],
+    ['Bedingungen',Object.entries(t.filters||{}).map(([k,v])=>k+' = '+v).join(', ')||'Keine'],
+    ['Team',t.team||'Ohne Team'],['Worker',t.worker],['Workflow',t.title],
+    ['Version',t.version],['Ursprung',t.origin],['Letzter Grund',t.last_reason||'Noch kein Ereignis'],
+    ['Status',states[t.last_status]||t.last_status||'–'],
+    ['Wirkung',t.steps.map(s=>s.action+' → '+s.target).join(' · ')]]);
+}
+function catalog() {
+  const tiles=[];
+  for(const t of data.templates) {
+    if(page==='Skills') {
+      t.steps.forEach((s,i)=>tiles.push(`
+        <section class="box stack">
+         <small>${h(t.title)} · v${h(t.version)}</small><h2>${h(describe(s.action))}</h2>
+         ${detail([['Schritt',s.id],['Ziel',s.target],['Rechte',s.rights.join(', ')||'Keine'],
+                     ['Testeinheiten',s.cost]])}
+         <button data-action="edit" data-id="${h(t.id)}" data-index="${i}">Im Ablauf öffnen</button>
+        </section>`));
+    } else {
+      tiles.push(`<section class="box stack"><div class="row between">
+        <small>${h(t.source)} · v${h(t.version)}</small>${active(t)}</div>
+        <h2>${h(t.title)}</h2>
+        ${page==='Hooks'?hooks(t):detail([['Wenn',describe(t.kind)],['Dann',t.steps.map(s=>describe(s.action)).join(' → ')],
+        ['Worker',t.worker],['Bereich',t.scope]])}
+        ${picker(t,'Ablauf öffnen')}</section>`);
+    }
+  }
+  return '<div class="tiles">'+tiles.join('')+'</div>';
+}
+function flow(t) {
+  const steps=draftSteps();
+  return `<div class="canvas ${graph?'graph':'list'}"><ol class="flow">
+    <li><div class="node"><span class="tag ok">Wenn</span>
+      <div><strong>${h(describe(t.kind))}</strong><br><small>${h(t.source)}</small></div></div></li>
+    ${steps.map((s,i)=>`<li>
+      <div class="node ${focus===i?'focus':''}">
+       <span class="num">${i+1}</span>
+       <button class="pick" data-action="focus" data-index="${i}" aria-pressed="${focus===i}">
+         ${h(describe(s.action))}<small class="target">${h(s.target)}</small>
+       </button>
+       <button class="move" data-action="up" data-index="${i}"
+        aria-label="Schritt ${i+1} nach oben" ${i?'':'disabled'}>↑</button>
+       <button class="move" data-action="down" data-index="${i}"
+        aria-label="Schritt ${i+1} nach unten" ${i+1<steps.length?'':'disabled'}>↓</button>
+      </div></li>`).join('')}
+    <li><div class="node"><span class="tag inf">Ende</span> Ergebnis im Laufprotokoll</div></li>
+  </ol></div>`;
+}
+function editor(t) {
+  const steps=draftSteps(), current=steps[focus];
+  const rights=[...new Set(steps.flatMap(s=>s.rights))];
+  const cost=steps.reduce((n,s)=>n+s.cost,0);
+  return `<div class="cols">
+   <aside class="box stack">
+    <h2>Workflows</h2>
+    <select aria-label="Workflow" id="workflow" class="compact">${data.templates.map(x=>
+      `<option value="${h(x.id)}" ${x.id===chosen?'selected':''}>${h(x.title)}</option>`).join('')}</select>
+    <div class="stack choices">${data.templates.map(x=>
+      `<button class="pick" data-action="edit" data-id="${h(x.id)}" aria-pressed="${x.id===chosen}">
+       <small>${h(x.source)} · v${h(x.version)}</small>${h(x.title)}</button>`).join('')}</div>
+    <details class="divider"><summary>Hook und Herkunft</summary>${hooks(t)}</details>
+   </aside>
+   <section class="box stack">
+    <div class="row between"><small>Workflow · v${h(t.version)}</small>
+     <div class="row">${modified()?tag('Entwurf','warn'):''}${active(t)}</div></div>
+    <h2>${h(t.title)}</h2>
+    <div class="row">
+     <button data-action="graph" aria-pressed="${graph}">Graph</button>
+     <button data-action="list" aria-pressed="${!graph}">Liste</button>
+     ${action('reset','Zurücksetzen',modified())}
+    </div>
+    ${flow(t)}
+    <small>Schritt auswählen oder mit den Pfeilen verschieben. Die Vorschau prüft die Reihenfolge.</small>
+    ${t.id==='prices'?'<small>Bestand und Angebote lassen sich in beliebiger Reihenfolge lesen. Der Vergleich folgt zum Schluss.</small>':''}
+   </section>
+   <aside class="stack">
+    <section class="box stack">
+     <h2>Wer führt aus?</h2>
+     <label for="worker"><small>${h(t.team||'Ohne Team')} · Worker</small>
+      <select id="worker">${data.workers.map(w=>`<option ${w===draft.worker?'selected':''}
+        value="${h(w)}">${h(w)}</option>`).join('')}</select></label>
+     ${current?`<h3 class="divider">Schritt ${focus+1} · ${h(describe(current.action))}</h3>
+       ${detail([['Ziel',current.target],['Rechte',current.rights.join(', ')||'Keine'],
+         ['Einheiten',current.cost]])}`:''}
+    </section>
+    <section class="box stack">
+     <div class="row between"><h2>Prüfung</h2>
+      ${draft.tested?tag('Getestet','ok'):draft.previewed?tag('Vorschau geprüft','inf'):tag('Offen')}</div>
+     ${detail([['Testkosten',cost+' von '+t.budget+' Einheiten'],['Rechte',rights.join(', ')||'Keine'],
+       ['Ziele',[...new Set(steps.map(s=>s.target))].join(', ')]])}
+     <div class="actionbar">
+      ${action('preview','Vorschau',true,!draft.previewed?'primary':'')}
+      ${action('test','Isoliert testen',draft.previewed,!draft.tested?'primary':'')}
+      ${action('activate','Aktivieren',draft.tested,'primary')}
+      ${action('rollback','Rückfall',t.active)}
+     </div>
+     ${action('trigger','Testereignis auslösen',t.active&&!modified(),'primary')}
+     <small>${t.active&&!modified()?'Der Lauf beginnt mit der aktiven Version. Schritte einzeln im Lauf ausführen.':
+       'Vor dem Auslösen Vorschau prüfen, isoliert testen und im Testbereich aktivieren.'}</small>
+    </section>
+   </aside>
+  </div>`;
+}
+const words={
+  'td.record':'Ergebnis ablegen','td.verify':'Eintrag zurücklesen','kb.ack':'Empfang quittieren',
+  'ci.resolve':'Commit und Worker prüfen','ci.assign':'Prüffehler zuweisen',
+  'app.inspect':'App-Version ermitteln','app.verify':'Karte abgleichen',
+  'prices.baseline':'Bestand lesen','prices.read':'Angebote lesen','prices.diff':'Änderungen zeigen',
+  'vault.preview':'Kandidaten ermitteln','vault.mark':'Papierkorb simulieren',
+  'completion':'Worker fertig','check_run':'Prüflauf','schedule':'Termin erreicht',
+  'app.updated':'App aktualisiert','cleanup.preview':'Bereinigung angefragt',
+  'deadline':'Zeitlimit erreicht','accepted':'Angenommen','receipt':'Wirkung bestätigt','pause':'Pause angefordert',
+  'resume':'Fortgesetzt','stop':'Stop angefordert','dispatch':'An Worker übergeben',
+  'owner verification needed':'Wirkung beim Eigentümer prüfen'
+};
+const describe = key => Object.hasOwn(words,key)?words[key]:key;
+function runButton(r) {
+  return `<button class="pick" data-action="show" data-id="${h(r.id)}" aria-pressed="${r.id===runID}">
+    ${h(title(r.template))}
+    <span class="row between"><small>${h(r.worker)} · ${h(r.id.slice(0,8))}</small>
+    ${status(r.state)}</span></button>`;
+}
+function overview() {
+  const attention = ['unknown','blocked','failed','waiting','paused','retry'];
+  const final = ['completed','stopped'];
+  const groups = [
+    ['In Arbeit',r=>!attention.includes(r.state)&&!final.includes(r.state)],
+    ['Braucht Aufmerksamkeit',r=>attention.includes(r.state)],
+    ['Beendet',r=>final.includes(r.state)]
+  ];
+  return `<div class="tiles">${groups.map(([label,filter])=>{
+    const rows=data.runs.filter(filter);
+    return `<section class="box stack"><div class="row between"><h2>${label}</h2>
+      ${tag(rows.length,'inf')}</div>${rows.map(runButton).join('')||'<small>Keine Läufe</small>'}</section>`;
+  }).join('')}</div>
+  <div class="box stack"><h2>Zuordnungen</h2>
+    <div class="tiles">${data.workers.map(w=>{
+      const list=data.templates.filter(t=>t.worker===w);
+      return `<section class="stack divider"><h3>${h(w)}</h3>
+        ${list.map(t=>picker(t,t.title+' · '+(t.active?'aktiv':'inaktiv'))).join('')||
+          '<small>Keine Zuordnung</small>'}</section>`;
+    }).join('')}</div></div>`;
+}
+function logs(r) {
+  return `<ol class="timeline">${r.log.map(entry=>{
+    if(typeof entry==='string')return '<li>'+h(entry)+'</li>';
+    const when=new Date(entry.at*1000).toLocaleString('de-DE');
+    return `<li><div class="row between"><b>${h(describe(entry.reason))}</b>${status(entry.state)}</div>
+      <small>${h(when)} · ${h(entry.worker)} · Generation ${h(entry.generation)}
+      · ${h(entry.step)} bestätigt · Versuch ${h(entry.attempt)}</small>
+      ${entry.key?`<div class="mono">${h(entry.key)}</div>`:''}</li>`;
+    }).join('')}</ol>`;
+}
+function runs() {
+  const r=run()||data.runs[0];
+  if(!r)return '<section class="box stack"><h2>Noch kein Lauf</h2>'+
+    '<p>Öffne eine Vorlage und löse nach dem Test ein Ereignis aus.</p>'+
+    picker(template(),'Zum Workflow')+'</section>';
+  runID=r.id;
+  const steps=r.steps || [];
+  const original=data.templates.find(t=>t.id===r.template);
+  const sameVersion=original?.active&&original.version===r.version&&!!r.occurrence;
+  const ready=['ready','retry','waiting'].includes(r.state);
+  const controlled=['paused','blocked'].includes(r.state);
+  const done=['completed','failed','stopped'].includes(r.state);
+  return `<div class="runs">
+    <aside class="box stack"><h2>Läufe</h2>${data.runs.map(runButton).join('')}</aside>
+    <section class="box stack">
+      <div class="row between"><h2>${h(title(r.template))}</h2>${status(r.state)}</div>
+      ${detail([['Lauf',r.id],['Ereignis',r.event],['Worker',r.worker],['Version',r.version],
+        ['Verbraucht',r.spent+' Testeinheiten'],['Reserviert',r.reserved??0]])}
+      <div>
+        <div class="row between"><b>${h(r.step)} von ${steps.length} Schritten bestätigt</b>
+          <small>${done?'':h(describe(steps[r.step]?.action))}</small></div>
+        <progress aria-label="Bestätigte Schritte" max="${steps.length||1}" value="${h(r.step)}"></progress>
+      </div>
+      ${r.state==='unknown'?'<p class="notice warn">Wirkung am Original prüfen. Kein erneuter Versand.</p>':''}
+      <div class="row">
+        ${action('advance','Nächster Schritt',ready,'primary')}
+        ${action('pause','Pause',ready||r.state==='running')}
+        ${action('resume','Fortsetzen',controlled)}
+        ${action('stop','Stop anfordern',!done&&r.state!=='stopping','danger')}
+        ${action('redeliver','Duplikat testen',sameVersion)}
+        ${picker({id:r.template},'Zum Workflow')}
+      </div>
+      <h3 class="divider">Belege</h3>
+      <div>${(r.receipts||[]).map(receipt=>'<p class="mono">'+h(receipt)+'</p>').join('')||
+        '<small>Noch keine bestätigte Wirkung</small>'}</div>
+      ${r.result?`<pre>${h(JSON.stringify(r.result,null,2))}</pre>`:''}
+      <h3 class="divider">Protokoll</h3>${logs(r)}
+      <details><summary>Laufdaten ansehen</summary><pre>${h(JSON.stringify(r,null,2))}</pre></details>
+    </section>
+  </div>`;
+}
+function render() {
+  const t=template();
+  $('nav').innerHTML=pages.map(name=>`<button data-action="nav" data-page="${name}"
+    ${name===page?'aria-current="page"':''}>${name}</button>`).join('');
+  $('#context').textContent='Demo · '+(page==='Läufe'?run()?.scope||t?.scope:t?.scope);
+  $('#view').innerHTML=!t?unavailable():page==='Übersicht'?overview():
+    page==='Workflows'?editor(t):page==='Läufe'?runs():catalog();
+}
+function invalidate() {
+  draft.previewed=false;
+  draft.tested=false;
+  message('Entwurf geändert. Bitte die Vorschau erneut prüfen.');
+}
+const runActions=['advance','pause','resume','stop'];
+async function request(command) {
+  if(busy)return;
+  busy=true;
+  const refresh=command==='refresh';
+  const restore=document.activeElement;
+  const previous=new Set((data?.runs||[]).map(r=>r.id));
+  const options={cache:'no-store'};
+  if(!refresh) {
+    const payload={action:command,template:chosen,worker:draft.worker,
+                   version:draft.version,steps:draft.order};
+    if(command==='trigger')payload.event_id=crypto.randomUUID();
+    if(command==='redeliver') {
+      const current=run();
+      Object.assign(payload,{action:'trigger',event_id:current.occurrence,template:current.template,
+        worker:current.worker,version:current.version,steps:current.steps.map(s=>s.id)});
+    }
+    if(runActions.includes(command)) {
+      const current=run();
+      Object.assign(payload,{run:current.id,expected_step:current.step,template:current.template,worker:current.worker,
+        version:current.version,steps:current.steps.map(s=>s.id)});
+    }
+    options.method='POST';
+    options.headers={'Content-Type':'application/json'};
+    options.body=JSON.stringify(payload);
+  }
+  $('main').setAttribute('aria-busy','true');
+  document.querySelectorAll('button,select').forEach(el=>{el.disabled=true;});
+  let received=false;
+  try {
+    const res=await fetch('/api',options);
+    const next=await res.json();
+    received=true;
+    if(res.status===400&&command==='advance') {
+      const updated=await fetch('/api',{cache:'no-store'});
+      const actual=await updated.json();
+      if(updated.ok&&Array.isArray(actual.runs)&&Array.isArray(actual.templates))data=actual;
+      throw new Error((next.error||next.message||'Schritt abgelehnt.')+
+        ' Laufstand erneut gelesen. Kein erneuter Versand.');
+    }
+    if(!res.ok||next.error||next.ok===false)
+      throw new Error(next.error||next.message||'Die Anfrage wurde abgelehnt.');
+    if(!Array.isArray(next.templates)||!Array.isArray(next.runs)||!Array.isArray(next.workers))
+      throw new Error('Unvollständige Antwort. Bitte den Zustand erneut lesen.');
+    data=next;
+    const t=template()||data.templates[0];
+    if(t&&(!draft||chosen!==t.id||refresh||draft.version!==t.version||
+            command==='activate'||command==='rollback'))selectTemplate(t);
+    if(command==='preview'){draft.previewed=true;draft.tested=false;}
+    if(command==='test')draft.tested=true;
+    if(command==='trigger') {
+      const created=data.runs.find(r=>!previous.has(r.id)&&r.template===chosen);
+      if(created){runID=created.id;page='Läufe';}
+    }
+    message(runActions.includes(command)?'Lauf · '+(states[run()?.state]||run()?.state):next.message||'');
+  } catch(error) {
+    if(command==='preview'||command==='test'||command==='activate')invalidate();
+    message(received?error.message:refresh?'Testbereich nicht erreichbar.':
+      'Ausgang unbekannt. Erst aktualisieren und den Lauf prüfen. Keine automatische Wiederholung.',true);
+  } finally {
+    busy=false;
+    $('main').removeAttribute('aria-busy');
+    if(data)render();
+    $('[data-action="refresh"]').disabled=false;
+    if(restore?.dataset.action===command)
+      document.querySelector('[data-action="'+command+'"]:enabled')?.focus({preventScroll:true});
+  }
+}
+document.addEventListener('change',event=>{
+  if(busy)return;
+  if(event.target.id==='worker') {
+    draft.worker=event.target.value;
+    invalidate();
+  } else if(event.target.id==='workflow') {
+    selectTemplate(data.templates.find(t=>t.id===event.target.value));
+    message();
+  } else return;
+  render();
+  document.getElementById(event.target.id)?.focus({preventScroll:true});
+});
+document.addEventListener('click',event=>{
+  const button=event.target.closest('button[data-action]');
+  if(!button||busy||button.disabled)return;
+  const {action:command,page:dest,id,index}=button.dataset;
+  const i=Number(index);
+  message();
+  switch(command) {
+    case 'nav':page=dest;break;
+    case 'edit':
+      if(chosen!==id)selectTemplate(data.templates.find(t=>t.id===id));
+      focus=i||0;
+      page='Workflows';
+      break;
+    case 'show':runID=id;page='Läufe';break;
+    case 'focus':focus=i;break;
+    case 'graph':case 'list':graph=command==='graph';break;
+    case 'reset':selectTemplate(template());break;
+    case 'up':case 'down': {
+      focus=i+(command==='up'?-1:1);
+      const order=draft.order;
+      [order[i],order[focus]]=[order[focus],order[i]];
+      invalidate();
+      break;
+    }
+    default:request(command);return;
+  }
+  render();
+  if(['focus','up','down'].includes(command))
+    $('[data-action="focus"][data-index="'+focus+'"]')?.focus();
+  else if(command==='nav')$('nav [aria-current]')?.focus();
+  else if(command==='edit'||command==='show')window.scrollTo(0,0);
+  else document.querySelector('[data-action="'+command+'"]')?.focus({preventScroll:true});
+});
+request('refresh');
+</script>
+</body>
+</html>

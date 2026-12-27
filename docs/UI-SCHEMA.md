@@ -91,3 +91,10 @@ The left sidebar uses the selected team as context. The right sidebar shows work
 ## Verification
 
 Run `uv run --locked pytest -q` for the CLI, host probe, isolated KiraBridge Team, workspace host and owned-session tests. The Team test sends to one session, verifies the sibling session cannot read the request and reads the correlated response after acknowledgement. The host tests cover the saved workspace (validation, optimistic concurrency, layout frames for every mode) and owned PTY sessions: one process and identity survive layout, team, maximize, detach and re-attach changes, and a detached supervisor serves start/read/write/resize/detach/stop across CLI invocations. `uv run --locked kiros --version` and `uv run --locked kiros --help` need no KiraBridge service. [CLI tests](../tests/test_cli.py) · [Team pilot test](../tests/test_codex_team_once.py) · [Host tests](../tests/test_host.py) · [Session tests](../tests/test_host_session.py) · [CI workflow](../.github/workflows/ci.yml)
+
+## Optional Automator fixture lab
+
+Run `PYTHONPATH=src python3.11 -m kiros.automator` from the source checkout and open the
+printed loopback URL. This separate German-language lab has no launcher entry, native
+session binding, background subscription or connection to a product. Closing the server
+ends the simulation. See [Automator lab](AUTOMATOR-LAB.md) for the UI, card and tests.

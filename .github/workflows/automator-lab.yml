@@ -1,0 +1,29 @@
+name: Automator lab
+on:
+  push:
+    branches: [feat/automator-490-isolated]
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.11"
+      - name: Run isolated contracts and restart tests
+        run: python -m unittest discover -s tests/automator -v
+      - name: Prepare disposable browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.58.2
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install chromium --only-shell
+      - name: Exercise the UI and card on loopback
+        run: NODE_PATH="$RUNNER_TEMP/browser/node_modules" python tests/automator/browser.py
