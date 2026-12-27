@@ -18,6 +18,8 @@ def isolated_env(tmp_path, monkeypatch):
     # A short socket directory: macOS caps AF_UNIX paths at 104 bytes.
     runtime = tempfile.mkdtemp(prefix="kiros-rt-")
     monkeypatch.setenv("KIROS_RUNTIME_DIR", runtime)
+    # An inherited sender belongs to the invoking CLI, never to a test's fake peer.
+    monkeypatch.delenv("KIRABRIDGE_SESSION_FILE", raising=False)
     # Never reach the real KiraBridge service from a test.
     monkeypatch.setenv("KIRABRIDGE_CONFIG", str(tmp_path / "no-bridge" / "config.toml"))
     set_language("de")

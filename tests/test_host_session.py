@@ -25,6 +25,12 @@ FAKE_CLI = (
 )
 
 
+@pytest.fixture(autouse=True)
+def linux_host_commands(monkeypatch):
+    # Exercise Linux supervisor behavior on macOS without changing sys.platform.
+    monkeypatch.setattr(host_commands, "platform", "linux")
+
+
 @pytest.fixture
 def fake_cli(tmp_path):
     script = tmp_path / "fake_cli.py"
@@ -50,6 +56,7 @@ def test_session_host_start_read_write_and_identity(fake_cli, tmp_path):
             fake_cli.split(), cli="codex", team_id="team-a", member_id="m1", cwd=str(tmp_path)
         )
         assert session.id == "codex#1" and session.running
+        assert session.record()["cwd"] == str(tmp_path.resolve())
         pid, generation = session.pid, session.generation
         read_until(lambda: session.read(0.1).decode("utf-8", "replace"), "FAKE-CLI-READY")
         session.write(b"hello\n")
@@ -130,6 +137,24 @@ def test_cli_supervisor_start_read_write_detach_stop(fake_cli, tmp_path, capsys)
     status = json_loads(capsys.readouterr().out)
     session_id = status["id"]
     assert status["state"] == "running" and status["pid"]
+    bounded = host_session.client_request(
+        session_id, {"action": "status"}, max_response_bytes=8192, timeout=1
+    )
+    assert bounded["cwd"] == status["cwd"]
+    assert host_session.read_registry(private=True)[0]["id"] == session_id
+    if sys.platform == "linux":
+        with open(f"/proc/{status['pid']}/stat") as proc:
+            parent = int(proc.read().rsplit(")", 1)[1].split()[1])
+        assert (
+            host_session.client_request(session_id, {"action": "status"}, owner_pid=parent)["pid"]
+            == status["pid"]
+        )
+        with pytest.raises(KirosError):
+            host_session.client_request(session_id, {"action": "status"}, owner_pid=os.getpid())
+    with pytest.raises(KirosError):
+        host_session.client_request(
+            session_id, {"action": "status"}, max_response_bytes=1, timeout=1
+        )
     pid, generation = status["pid"], status["generation"]
 
     def read_output():
@@ -363,7 +388,7 @@ def test_cli_lists_and_adopts_gateway_native_uuid_spellings(capsys, monkeypatch)
     assert host.workspace_path().read_bytes() == before
 
 
-@pytest.mark.parametrize("winner", [True, False])
+@pytest.mark.parametrize("winner", ["running", "starting", None])
 def test_gateway_start_conflict_rechecks_the_registry(capsys, monkeypatch, winner):
     assert host_commands.run(["team", "create", "Alpha"]) == 0
     team = capsys.readouterr().out.strip()
@@ -378,7 +403,7 @@ def test_gateway_start_conflict_rechecks_the_registry(capsys, monkeypatch, winne
                     "owner": "swift",
                     "team_id": team.lower(),
                     "member_id": member.lower(),
-                    "state": "starting",
+                    "state": winner,
                 }
             )
         raise BridgeError("session_already_running", "Synthetic gateway conflict")
@@ -389,12 +414,13 @@ def test_gateway_start_conflict_rechecks_the_registry(capsys, monkeypatch, winne
     )
     result = host_commands.run(["session", "start", team, member])
     output = capsys.readouterr()
-    if winner:
-        assert result == 2 and not output.out
-        assert host_session.read_registry()[0]["state"] == "starting"
+    if winner == "running":
+        assert result == 0
+        assert json_loads(output.out) == host_session.read_registry()[0]
+        assert json_loads(output.out)["state"] == "running"
     else:
         assert result == 2 and "konnte nicht bestätigt" in output.err
-        assert host_session.read_registry() == []
+        assert [r["state"] for r in host_session.read_registry()] == ([winner] if winner else [])
 
 
 def test_explicit_command_checks_for_winner_again_under_lock(capsys, monkeypatch):
@@ -422,6 +448,30 @@ def test_explicit_command_checks_for_winner_again_under_lock(capsys, monkeypatch
     assert host_commands.run(["session", "start", team, member, "--command", "unused"]) == 0
     assert json_loads(capsys.readouterr().out)["id"] == "codex#9"
     assert [row["id"] for row in real_read()] == ["codex#9"]
+
+
+@pytest.mark.parametrize("arguments", [[], ["--command", "unused"]])
+def test_macos_start_requires_visible_workspace(capsys, monkeypatch, arguments):
+    monkeypatch.setattr(host_commands, "platform", "darwin")
+    assert host_commands.run(["team", "create", "Mac"]) == 0
+    team = capsys.readouterr().out.strip()
+    assert host_commands.run(["member", "add", team, "--cli", "codex"]) == 0
+    member = capsys.readouterr().out.strip()
+    monkeypatch.setattr(host_commands, "_launch", lambda *_: pytest.fail("must not launch"))
+    assert host_commands.run(["session", "start", team, member, *arguments]) == 2
+    assert "sichtbaren KirOS-Terminal" in capsys.readouterr().err
+    assert host_session.read_registry() == []
+
+
+def test_opencode_profile_round_trips_without_launching(capsys):
+    assert host_commands.run(["team", "create", "Team"]) == 0
+    team_id = capsys.readouterr().out.strip()
+    assert host_commands.run(["member", "add", team_id, "--cli", "opencode"]) == 0
+    member_id = capsys.readouterr().out.strip()
+    team = next(team for team in host.load()["teams"] if team["id"] == team_id)
+    assert [member["id"] for member in team["members"]] == [member_id]
+    assert team["members"][0]["cli"] == "opencode"
+    assert host_session.read_registry() == []
 
 
 @pytest.mark.parametrize("size", [1, 100])

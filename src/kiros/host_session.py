@@ -26,14 +26,17 @@ import os
 import pty
 import select
 import signal
+import stat
 import struct
 import termios
 import time
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from threading import Lock
 from uuid import UUID
 
+from kiros import host_origin
 from kiros.errors import KirosError
 
 READ_CHUNK = 65536
@@ -90,10 +93,28 @@ def _registry_lock(env=None):
         os.close(fd)
 
 
-def read_registry(env=None) -> list[dict]:
+def read_registry(env=None, *, private: bool = False) -> list[dict]:
     path = registry_path(env)
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        if private:
+            maximum = 2 * 1024 * 1024
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as handle:
+                before = os.fstat(handle.fileno())
+                if (
+                    not stat.S_ISREG(before.st_mode)
+                    or before.st_uid != os.getuid()
+                    or before.st_mode & 0o077
+                    or before.st_size > maximum
+                ):
+                    raise KirosError("host.registry_unreadable")
+                raw = handle.read(maximum + 1)
+                after = os.fstat(handle.fileno())
+                if len(raw) != before.st_size or before.st_mtime_ns != after.st_mtime_ns:
+                    raise KirosError("host.registry_unreadable")
+            data = json.loads(raw)
+        else:
+            data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return []
     except (OSError, ValueError):
@@ -195,6 +216,52 @@ def same_workspace_id(left: object, right: object) -> bool:
         return False
 
 
+# Gateway registration runs inside asyncio.run and shares this context, even
+# when prepare fails before it can return the issued session ID.
+launch_attempt = ContextVar("launch_attempt", default=None)
+
+
+_RESERVATION_KEYS = (
+    "reservation_id",
+    "team_id",
+    "member_id",
+    "cli",
+    "bridge_session",
+    "origin",
+    "started",
+)
+
+
+def transition_reservation(expected: dict, state: str, target: str) -> bool:
+    """Fence cancellation against late supervisors and replacement owners."""
+    if (
+        (state, target)
+        not in {("starting", "launching"), ("starting", "unconfirmed"), ("unconfirmed", "ended")}
+        or not expected.get("reservation_id")
+        or expected.get("owner") != "python"
+    ):
+        return False
+    with _registry_lock():
+        rows = read_registry()
+        for row in rows:
+            if row.get("id") != expected["id"]:
+                continue
+            if (
+                row.get("owner") != "python"
+                or row.get("state") != state
+                or row.get("pid") is not None
+                or row.get("generation") is not None
+                or any(row.get(k) != expected.get(k) for k in _RESERVATION_KEYS)
+            ):
+                return False
+            row["state"] = target
+            if target == "ended":
+                row["ended"] = time.time()
+            write_registry(rows)
+            return True
+    return False
+
+
 def register_external(record: dict, env=None, *, exclusive: bool = False) -> dict:
     """Record a session owned by another holder (the native surface) under its
     canonical identity. One record per id; a repeat call refreshes it in place.
@@ -210,7 +277,11 @@ def register_external(record: dict, env=None, *, exclusive: bool = False) -> dic
         "team_id": record.get("team_id"),
         "member_id": record.get("member_id"),
         "owner": record["owner"],
-        "bridge_session": record.get("bridge_session") or record["id"],
+        "bridge_session": (
+            None
+            if record.get("state") == "unconfirmed"
+            else record.get("bridge_session") or record["id"]
+        ),
         "pid": record.get("pid"),
         "generation": record.get("generation"),
         "state": record.get("state", "running"),
@@ -220,6 +291,34 @@ def register_external(record: dict, env=None, *, exclusive: bool = False) -> dic
         "returncode": record.get("returncode"),
         "command": record.get("command", []),
     }
+    attempt = launch_attempt.get()
+    ours = (
+        attempt is not None
+        and entry["owner"] == "python"
+        and entry["pid"] is None
+        and entry["generation"] is None
+        and entry["state"] in {"running", "starting"}
+        and entry["bridge_session"] == entry["id"]
+        and entry["cli"] == attempt["cli"]
+        and same_workspace_id(entry["team_id"], attempt["team_id"])
+        and same_workspace_id(entry["member_id"], attempt["member_id"])
+    )
+    if ours:
+        exclusive = True
+        entry.update(state="starting", reservation_id=attempt["reservation_id"])
+        if "origin" in attempt:
+            entry["origin"] = attempt["origin"].copy()
+    elif (
+        entry["pid"] is None
+        and entry["state"] == "running"
+        and (entry["owner"] == "python" or (exclusive and record.get("bridge_session")))
+    ):
+        # An issuance claim precedes the native launch. Only the owner can
+        # later publish a running session through an explicit registration.
+        entry["state"] = "starting"
+    elif entry["owner"] == "swift" and entry["state"] == "running":
+        # Old pidless rows cannot distinguish an issuance from a native report.
+        entry["owner_confirmed"] = True
     with _registry_lock(env):
         records = read_registry(env)
         for saved in records:
@@ -241,18 +340,38 @@ def register_external(record: dict, env=None, *, exclusive: bool = False) -> dic
             existing = find_active(records, team, member)
             if existing is not None:
                 return existing
-        for index, existing in enumerate(records):
-            if existing.get("id") == entry["id"]:
-                if exclusive and not (
-                    same_workspace_id(existing.get("team_id"), entry["team_id"])
-                    and same_workspace_id(existing.get("member_id"), entry["member_id"])
-                ):
-                    raise KirosError("host.session_invalid")
-                records[index] = entry
-                break
-        else:
+        index = next((i for i, row in enumerate(records) if row.get("id") == entry["id"]), None)
+        existing = records[index] if index is not None else None
+        if existing is not None:
+            if existing.get("reservation_id") and existing.get("state") != "ended":
+                raise KirosError("host.session_conflict")
+            if exclusive and not (
+                same_workspace_id(existing.get("team_id"), entry["team_id"])
+                and same_workspace_id(existing.get("member_id"), entry["member_id"])
+            ):
+                raise KirosError("host.session_invalid")
+        if existing and existing.get("state") != "ended":
+            # Never reconstruct a legacy launch from a later registration.
+            entry.pop("origin", None)
+            if isinstance(existing.get("origin"), dict):
+                origin = existing["origin"].copy()
+                generation = existing.get("generation") or entry.get("generation")
+                if generation:
+                    origin.setdefault("generation", generation)
+                entry["origin"] = origin
+        elif "origin" not in entry and entry["state"] in ("starting", "running"):
+            entry["origin"] = host_origin.workspace_snapshot(
+                entry["team_id"], entry["member_id"], entry["cli"], env
+            )
+            if entry["generation"]:
+                entry["origin"]["generation"] = entry["generation"]
+        if index is None:
             records.append(entry)
+        else:
+            records[index] = entry
         write_registry(records, env)
+        if ours:
+            attempt["record"] = entry.copy()
     return entry
 
 
@@ -279,10 +398,10 @@ def find_active(records: list[dict], team_id: str, member_id: str) -> dict | Non
             record.get("member_id"), member_id
         ):
             continue
-        if record.get("state") in {"starting", "launching", "unconfirmed"}:
-            return record
-        if record.get("state") != "running":
+        if record.get("state") == "ended":
             continue
+        if record.get("state") != "running":
+            return record
         pid = record.get("pid")
         if record.get("owner") == "python" and isinstance(pid, int) and pid > 0:
             if not pid_alive(pid):
@@ -307,6 +426,7 @@ class HostSession:
         command,
         owner="python",
         bridge_session=None,
+        cwd=None,
     ):
         self.id = session_id
         self.cli = cli
@@ -316,7 +436,9 @@ class HostSession:
         self.master_fd = master_fd
         self.generation = generation
         self.command = command
+        self.cwd = cwd
         self.owner = owner
+        self.origin = None
         self.bridge_session = bridge_session
         self.started = time.time()
         self.ended: float | None = None
@@ -339,10 +461,12 @@ class HostSession:
         env=None,
         owner="python",
         bridge_session=None,
+        origin=None,
     ) -> HostSession:
         if not command:
             raise KirosError("host.command")
         environment = dict(os.environ if env is None else env)
+        cwd = os.path.realpath(cwd)
         pid, master_fd = pty.fork()
         if pid == 0:  # child: own session, controlling tty, then exec the CLI
             try:
@@ -352,7 +476,7 @@ class HostSession:
                 os._exit(127)
         generation = f"{pid}-{time.time_ns()}"
         os.set_blocking(master_fd, False)
-        return cls(
+        session = cls(
             session_id=session_id,
             cli=cli,
             team_id=team_id,
@@ -363,7 +487,12 @@ class HostSession:
             command=list(command),
             owner=owner,
             bridge_session=bridge_session,
+            cwd=cwd,
         )
+
+        if origin is not None:
+            session.origin = {**origin, "generation": generation}
+        return session
 
     @property
     def running(self) -> bool:
@@ -481,6 +610,7 @@ class HostSession:
             "member_id": self.member_id,
             "owner": self.owner,
             "bridge_session": self.bridge_session,
+            **({"origin": self.origin.copy()} if self.origin is not None else {}),
             "pid": self.pid,
             "generation": self.generation,
             "state": "running" if self.running else "ended",
@@ -489,6 +619,7 @@ class HostSession:
             "ended": self.ended,
             "returncode": self.returncode,
             "command": self.command,
+            **({"cwd": self.cwd} if self.cwd is not None else {}),
         }
 
 
@@ -524,6 +655,7 @@ class SessionHost:
                 env=env,
                 owner=owner,
                 bridge_session=bridge_session,
+                origin=host_origin.workspace_snapshot(team_id, member_id, cli, self.env),
             )
             try:
                 records.append(session.record())
@@ -759,22 +891,10 @@ def _mark_detached(session: HostSession) -> None:
 
 def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> int:
     """Entry point of the detached supervisor process (not the calling CLI)."""
-    # Reserve one launch before attempting to start a child. A failed
-    # or unconfirmed launch cannot be adopted as a running owner.
-    with _registry_lock():
-        rows = read_registry()
-        pending = next((row for row in rows if row["id"] == record["id"]), None)
-        fields = ("team_id", "member_id", "cli", "owner", "bridge_session", "started")
-        if (
-            not pending
-            or pending.get("state") not in {"starting", "running"}
-            or pending.get("pid") is not None
-            or pending.get("generation") is not None
-            or any(pending.get(k) != record.get(k) for k in fields)
-        ):
-            return 2
-        pending["state"] = "launching"
-        write_registry(rows)
+    # Commit before fork. A crash from here on has an uncertain outcome and
+    # must never be treated as proof that no process started.
+    if not transition_reservation(record, "starting", "launching"):
+        return 2
     session = HostSession.start(
         command,
         session_id=record["id"],
@@ -785,13 +905,24 @@ def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> in
         env=env,
         owner=record.get("owner", "python"),
         bridge_session=record.get("bridge_session"),
+        origin=record.get("origin"),
     )
     try:
         with _registry_lock():
             records = read_registry()
             for index, item in enumerate(records):
-                if item == pending:
-                    records[index] = session.record()
+                if (
+                    item.get("id") == session.id
+                    and all(item.get(k) == record.get(k) for k in _RESERVATION_KEYS)
+                    and item.get("state") == "launching"
+                    and item.get("owner") == "python"
+                    and item.get("pid") is None
+                    and item.get("generation") is None
+                ):
+                    records[index] = {
+                        **session.record(),
+                        "reservation_id": record["reservation_id"],
+                    }
                     write_registry(records)
                     break
             else:
@@ -811,7 +942,15 @@ def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> in
     return 0
 
 
-def client_request(session_id: str, request: dict, env=None) -> dict:
+def client_request(
+    session_id: str,
+    request: dict,
+    env=None,
+    *,
+    max_response_bytes: int | None = None,
+    timeout: float = SESSION_SOCKET_TIMEOUT,
+    owner_pid: int | None = None,
+) -> dict:
     """Send one JSON request to a running session's supervisor socket."""
     import socket
 
@@ -819,18 +958,32 @@ def client_request(session_id: str, request: dict, env=None) -> dict:
     if not path.exists():
         raise KirosError("host.session_offline", session=session_id)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-        connection.settimeout(SESSION_SOCKET_TIMEOUT)
+        deadline = time.monotonic() + timeout
+        connection.settimeout(timeout)
         try:
             connection.connect(str(path))
-        except OSError:
+            if owner_pid is not None:
+                size = struct.calcsize("3i")
+                peer = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, size)
+                pid, uid, _ = struct.unpack("3i", peer)
+                if pid != owner_pid or uid != os.getuid():
+                    raise KirosError("host.session_offline", session=session_id)
+        except (OSError, AttributeError):
             raise KirosError("host.session_offline", session=session_id) from None
         connection.sendall(json.dumps(request).encode() + b"\n")
         buffer = b""
         while not buffer.endswith(b"\n"):
+            if max_response_bytes is not None:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise KirosError("host.session_offline", session=session_id)
+                connection.settimeout(remaining)
             chunk = connection.recv(READ_CHUNK)
             if not chunk:
                 break
             buffer += chunk
+            if max_response_bytes is not None and len(buffer) > max_response_bytes:
+                raise KirosError("host.session_offline", session=session_id)
     try:
         return json.loads(buffer)
     except ValueError:

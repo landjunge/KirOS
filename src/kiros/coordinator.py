@@ -2,8 +2,8 @@
 
 KirOS opens the same authenticated MCP connection ``kirabridge team`` uses
 (``load_bridge_config`` -> ``local_peer`` -> ``MCPClientPool``). KirOS is its own CLI
-agent; its model calls run through KiraBridge's OpenRouter agent (kind
-``openrouter_api``): one ``agent.execute`` task per turn (``task_request``, then
+agent; its model calls run through a KiraBridge API profile: one
+``agent.execute`` task per turn (``task_request``, then
 ``task_get`` until it ends), with the chosen model and, when switched on, KiraBridge's
 reviewed file tools. KiraBridge holds keys, model list, approvals and the TollGate
 budget check. KirOS never forwards prompts to other agents' windows; it reaches them
@@ -21,8 +21,9 @@ import re
 import sqlite3
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
+from decimal import Decimal, localcontext
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -59,15 +60,74 @@ def _structured(response: Any) -> dict:
     return {"error": {"code": "invalid_response"}}
 
 
-async def call(
-    tool: str,
-    arguments: dict,
+SESSION_ENVIRONMENT = "KIRABRIDGE_SESSION_FILE"
+SENDER_TOOLS = frozenset(
+    {
+        "team_work_create",
+        "team_work_claim",
+        "team_work_progress",
+        "team_work_complete",
+        "team_coordinator_handoff",
+    }
+)
+
+
+def _expected_session(peer) -> str | None:
+    """Pin only the public ID from the exact peer about to connect. Never reopen the file."""
+    from kiros.team_work import LOCAL_SESSION
+
+    header = getattr(peer, "session", None)
+    if header is None and not os.environ.get(SESSION_ENVIRONMENT):
+        return None
+    if not isinstance(header, str):
+        raise KirosError("work.sender_mismatch")
+    identity, _, credential = header.partition(":")
+    if not LOCAL_SESSION.fullmatch(identity) or not credential:
+        raise KirosError("work.sender_mismatch")
+    return identity
+
+
+@dataclass(frozen=True, repr=False)
+class _Invocation:
+    pool: Any
+    expected_session: str | None
+
+    async def __call__(self, tool: str, arguments: dict) -> dict:
+        return _structured(await self.pool.call("daemon", tool, arguments))
+
+    async def verified_sender(self, principal: str) -> dict:
+        from kiros.team_work import verify_account
+
+        session = await verify_account(self, principal, require_sender_v1=True)
+        return {"principal": principal, "session": session}
+
+    async def verify_bound(self, principal: str, *, require_account: bool = False) -> None:
+        if require_account or self.expected_session is not None:
+            from kiros.team_work import verify_account
+
+            await verify_account(self, principal)
+
+    async def budget_pause_supported(self, principal: str) -> bool:
+        if self.expected_session is None:
+            return False
+        who = await self("session_whoami", {})
+        if (
+            who.get("error")
+            or who.get("principal") != principal
+            or who.get("session") != self.expected_session
+        ):
+            raise KirosError("work.sender_mismatch")
+        return who.get("tollgate_budget_resume_v1") is True
+
+
+@asynccontextmanager
+async def connection(
     *,
     principal: str = "local",
     config_path: str | None = None,
     pool_factory=None,
-) -> dict:
-    """One daemon MCP tool call; errors come back as ``{"error": {...}}``."""
+):
+    """Share one authenticated daemon connection across related reads."""
     try:
         config = load_bridge_config(config_path)
         peer = local_peer(config, principal)
@@ -75,12 +135,27 @@ async def call(
         raise _bridge_error(exc) from None
     try:
         async with (pool_factory or MCPClientPool)(call_timeout=CALL_TIMEOUT) as pool:
+            invoke = _Invocation(pool, _expected_session(peer))
             await pool.connect(peer)
-            return _structured(await pool.call("daemon", tool, arguments))
+            yield invoke
     except KirosError:
         raise
     except Exception as exc:
         raise _bridge_error(exc, default="coord.unreachable") from None
+
+
+async def call(tool: str, arguments: dict, **options) -> dict:
+    """One daemon MCP tool call; errors come back as ``{"error": {...}}``."""
+    async with connection(**options) as invoke:
+        # Generic MCP calls may write, including message sends and acknowledgements.
+        if tool in SENDER_TOOLS:
+            sender = await invoke.verified_sender(options.get("principal", "local"))
+            if "expected_sender" in arguments and arguments["expected_sender"] != sender:
+                raise KirosError("work.sender_mismatch")
+            arguments = {**arguments, "expected_sender": sender}
+        elif tool not in {"session_whoami", "team_coordinator_status", "agent_inventory"}:
+            await invoke.verify_bound(options.get("principal", "local"))
+        return await invoke(tool, arguments)
 
 
 RECEIVER = "kiros"
@@ -181,6 +256,7 @@ async def codex_team_once(
     try:
         config = load_bridge_config(config_path)
         peer = local_peer(config, RECEIVER)
+        expected = _expected_session(peer)
         async with MCPClientPool(call_timeout=CALL_TIMEOUT) as pool:
             await pool.connect(peer)
 
@@ -191,6 +267,7 @@ async def codex_team_once(
             session = identity.get("session")
             if (
                 identity.get("principal") != RECEIVER
+                or (expected is not None and session != expected)
                 or not isinstance(session, str)
                 or not re.fullmatch(r"kiros#[1-9][0-9]{0,6}", session)
             ):
@@ -457,11 +534,15 @@ def turn_request(
     timeout: float,
     model: str | None = None,
     tools: tuple[str, ...] = (),
+    task_id: str | None = None,
+    housekeeper_order: str | None = None,
 ) -> dict:
-    task_id = "kiros-" + uuid.uuid4().hex
+    task_id = task_id or "kiros-" + uuid.uuid4().hex
     arguments: dict[str, Any] = {"agent": agent, "prompt": prompt, "cwd": cwd, "timeout": timeout}
     if model:
         arguments["model"] = model
+    if housekeeper_order is not None:
+        arguments["housekeeper_order"] = housekeeper_order
     if tools:
         arguments["mcp_operations"] = list(tools)
         # Writes need KiraBridge's explicit local-tools scope; reads do not.
@@ -489,49 +570,91 @@ async def ask(
     config_path: str | None = None,
     pool_factory=None,
     on_approval=None,
+    on_budget_pause=None,
     clock=time.monotonic,
     sleep=asyncio.sleep,
     model: str | None = None,
     tools: tuple[str, ...] = (),
+    task_id: str | None = None,
+    wait_for_approval: bool = True,
+    housekeeper_order: str | None = None,
 ) -> dict:
     """One KirOS turn through KiraBridge; returns the final task (never resent)."""
-    try:
-        config = load_bridge_config(config_path)
-        peer = local_peer(config, principal)
-    except Exception as exc:
-        raise _bridge_error(exc) from None
-    arguments = turn_request(agent, prompt, cwd=cwd, timeout=timeout, model=model, tools=tools)
+    fixed_task_id = task_id
+    arguments = turn_request(
+        agent,
+        prompt,
+        cwd=cwd,
+        timeout=timeout,
+        model=model,
+        tools=tools,
+        task_id=task_id,
+        housekeeper_order=housekeeper_order,
+    )
     task_id = arguments["request"]["task_id"]
     duration = timeout + TURN_GRACE
     deadline = clock() + duration
     guard = asyncio.timeout(duration)
+    paused = 0.0
     try:
         async with guard:
-            try:
-                async with (pool_factory or MCPClientPool)(call_timeout=CALL_TIMEOUT) as pool:
-                    await pool.connect(peer)
+            async with connection(
+                principal=principal, config_path=config_path, pool_factory=pool_factory
+            ) as invoke:
+                supports_pause = False
+                if on_budget_pause is not None and invoke.expected_session is not None:
+                    supports_pause = await invoke.budget_pause_supported(principal)
+                else:
+                    await invoke.verify_bound(principal, require_account=fixed_task_id is not None)
+                if supports_pause:
+                    arguments["request"]["arguments"]["pause_on_budget"] = True
+                if clock() >= deadline:
+                    raise KirosError("send.unconfirmed", task=task_id)
+                task = await invoke("task_request", arguments)
+                handled_pauses = set()
+                if task.get("approval_required") and on_approval is not None:
+                    on_approval(task.get("local_approval_url") or "")
+                while not task.get("error") and task.get("state") not in TERMINAL_STATES:
+                    if task.get("approval_required") and not wait_for_approval:
+                        break
                     if clock() >= deadline:
                         raise KirosError("send.unconfirmed", task=task_id)
-                    task = _structured(await pool.call("daemon", "task_request", arguments))
-                    if task.get("approval_required") and on_approval is not None:
-                        on_approval(task.get("local_approval_url") or "")
-                    while not task.get("error") and task.get("state") not in TERMINAL_STATES:
-                        if clock() >= deadline:
+                    evidence = task.get("evidence")
+                    if (
+                        supports_pause
+                        and task.get("id") == task_id
+                        and isinstance(evidence, dict)
+                        and evidence.get("event") == "tollgate_budget_paused"
+                    ):
+                        pause_id = evidence.get("pause_id")
+                        if (
+                            not isinstance(pause_id, str)
+                            or re.fullmatch(r"[a-f0-9]{32}", pause_id) is None
+                        ):
                             raise KirosError("send.unconfirmed", task=task_id)
-                        await sleep(min(POLL_INTERVAL, max(0.0, deadline - clock())))
-                        if clock() >= deadline:
-                            raise KirosError("send.unconfirmed", task=task_id)
-                        task = _structured(
-                            await pool.call("daemon", "task_get", {"task_id": task_id})
-                        )
-            except KirosError:
-                raise
-            except asyncio.CancelledError:
-                raise
-            except Exception as exc:
-                raise _bridge_error(exc, default="coord.unreachable") from None
+                        if pause_id not in handled_pauses:
+                            handled_pauses.add(pause_id)
+                            started = clock()
+                            on_budget_pause()
+                            elapsed = max(0.0, clock() - started)
+                            paused += elapsed
+                            deadline += elapsed
+                            guard.reschedule(guard.when() + elapsed)
+                            resume = await invoke(
+                                "task_resume_budget", {"task_id": task_id, "pause_id": pause_id}
+                            )
+                            if resume.get("resumed") is not True or resume.get("id") != task_id:
+                                raise KirosError("send.unconfirmed", task=task_id)
+                    await sleep(min(POLL_INTERVAL, max(0.0, deadline - clock())))
+                    if clock() >= deadline:
+                        raise KirosError("send.unconfirmed", task=task_id)
+                    task = await invoke("task_get", {"task_id": task_id})
+            if fixed_task_id is not None and task.get("id") not in (None, fixed_task_id):
+                raise KirosError("send.unconfirmed", task=task_id)
     except TimeoutError:
         raise KirosError("send.unconfirmed", task=task_id) from None
+    if paused:
+        task = {**task, "budget_pause_seconds": paused}
     return {**task, "id": task.get("id") or task_id}
 
 
@@ -540,57 +663,129 @@ class Model:
     id: str
     paid: bool
     tools: bool
+    price_per_million: tuple[str, str] | None = None
+
+
+def _model_price(row: dict) -> tuple[str, str] | None:
+    prices = row.get("prices")
+    if not isinstance(prices, list):
+        return None
+    scale = {"1M_tokens": 0, "1k_tokens": 3, "token": 6}
+    amounts = {}
+    for price in prices:
+        if not isinstance(price, dict):
+            return None
+        component, amount = price.get("component"), price.get("amount")
+        unit = price.get("unit")
+        if (
+            not isinstance(component, str)
+            or component in amounts
+            or price.get("currency") != "USD"
+            or not isinstance(unit, str)
+            or unit not in scale
+            or price.get("status") not in ("official", "current", "ok")
+            or not isinstance(amount, str)
+            or not re.fullmatch(r"[0-9]{1,16}(?:\.[0-9]{1,24})?", amount)
+        ):
+            return None
+        with localcontext(prec=48):
+            amounts[component] = Decimal(amount).scaleb(scale[unit]).normalize()
+    nonzero = {component for component, amount in amounts.items() if amount}
+    if not {"input", "output"} <= amounts.keys() or nonzero - {"input", "output"}:
+        return None
+    if bool(nonzero) != (row.get("paid") is True):
+        return None
+    return format(amounts["input"], "f"), format(amounts["output"], "f")
 
 
 @dataclass(frozen=True)
 class Engine:
-    """KiraBridge's OpenRouter agent that runs KirOS turns, and what it offers."""
+    """An API profile granted by the KiraBridge agent inventory."""
 
     agent: str
     configured_model: str | None
     models: tuple[Model, ...]
     tool_operations: tuple[str, ...]
+    kind: str = "openrouter_api"
 
     def model(self, model_id: str) -> Model | None:
         return next((m for m in self.models if m.id == model_id), None)
 
 
-async def engine(**options) -> Engine:
-    """The permitted ``openrouter_api`` agent (``openrouter`` first) from the inventory."""
+_AGENT_ID = re.compile(r"[a-z][a-z0-9_-]{0,40}")
+_API_KINDS = frozenset({"openrouter_api", "groq_api"})
+
+
+async def engines(**options) -> tuple[Engine, ...]:
+    """Read granted API aliases. KiraBridge retains endpoint and credential selection."""
     result = await call("agent_inventory", {}, **options)
     if result.get("error"):
         raise _bridge_error(SimpleNamespace(code=result["error"].get("code")))
     candidates = []
+    missing_models = False
     for item in result.get("agents") or []:
-        if not isinstance(item, dict) or item.get("kind") != "openrouter_api":
+        if not isinstance(item, dict):
+            continue
+        agent, kind = item.get("id"), item.get("kind")
+        if not (
+            isinstance(agent, str)
+            and _AGENT_ID.fullmatch(agent)
+            and isinstance(kind, str)
+            and kind in _API_KINDS
+        ):
             continue
         handoff = item.get("visible_handoff")
         permission = handoff.get("permission") if isinstance(handoff, dict) else None
         if not isinstance(permission, dict) or permission.get("authorized") is not True:
             continue
-        if isinstance(item.get("id"), str):
-            candidates.append(item)
+        configured = item.get("configured_model")
+        configured = configured if isinstance(configured, str) else None
+        if kind == "groq_api":
+            # The Groq inventory reports its configured model, with no list of choices.
+            if configured:
+                candidates.append(Engine(agent, configured, (), (), kind))
+            continue
+        rows = item.get("selectable_models")
+        if not isinstance(rows, list):
+            missing_models = True
+            continue
+        models = tuple(
+            Model(
+                visible(row["id"])[:128],
+                row.get("paid") is True,
+                row.get("tools") is True,
+                _model_price(row),
+            )
+            for row in rows
+            if isinstance(row, dict) and isinstance(row.get("id"), str)
+        )
+        operations = tuple(
+            op for op in item.get("tool_operations") or [] if isinstance(op, str) and op.isascii()
+        )
+        candidates.append(Engine(agent, configured, models, operations, kind))
     if not candidates:
-        raise KirosError("engine.missing")
-    item = min(candidates, key=lambda c: (c["id"] != "openrouter", c["id"]))
-    rows = item.get("selectable_models")
-    if not isinstance(rows, list):
-        raise KirosError("engine.old")
-    models = tuple(
-        Model(visible(row["id"])[:128], row.get("paid") is True, row.get("tools") is True)
-        for row in rows
-        if isinstance(row, dict) and isinstance(row.get("id"), str)
+        raise KirosError("engine.old" if missing_models else "engine.missing")
+    return tuple(
+        sorted(
+            candidates, key=lambda e: (e.kind != "openrouter_api", e.agent != "openrouter", e.agent)
+        )
     )
-    operations = tuple(
-        op for op in item.get("tool_operations") or [] if isinstance(op, str) and op.isascii()
-    )
-    configured = item.get("configured_model")
-    return Engine(
-        agent=item["id"],
-        configured_model=configured if isinstance(configured, str) else None,
-        models=models,
-        tool_operations=operations,
-    )
+
+
+def default_engine(offered: tuple[Engine, ...]) -> Engine | None:
+    return next((profile for profile in offered if profile.kind == "openrouter_api"), None)
+
+
+async def engine(*, agent: str | None = None, **options) -> Engine:
+    """Choose an exact authorized alias or the existing OpenRouter default."""
+    offered = await engines(**options)
+    if agent is None:
+        selected = default_engine(offered)
+    else:
+        selected = next((profile for profile in offered if profile.agent == agent), None)
+    if selected is None:
+        raise KirosError("engine.missing" if agent is None else "repl.api_unknown")
+    return selected
 
 
 async def list_tools(

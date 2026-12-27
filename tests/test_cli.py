@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import json
 
 import pytest
 
@@ -64,6 +65,55 @@ def test_single_prompt_runs_kiros_on_the_bridge_engine(bridge, capsys):
     assert out.startswith("answer\n")
     assert "KirOS · particle-ai/particle-1:free · Prompt 4 + Antwort 2 Tokens" in out
     assert "$0.000000 USD · TollGate: allow" in out
+
+
+def test_order_uses_shared_turn_with_stable_identity_and_explicit_tools(bridge, capsys):
+    calls, replies = bridge
+    task_id = cli.order_task_id("job-1", "hausmeister")
+    replies.extend(dict(done(), id=task_id) for _ in range(2))
+    order = ["--order-id", "job-1", "--principal", "hausmeister", "--allow-tool", "file.read"]
+    for _ in range(2):
+        assert main([*order, "Auftrag"]) == 0
+        receipt = json.loads(capsys.readouterr().out)
+        assert receipt["order_id"] == "job-1"
+        assert receipt["task_id"] == task_id
+        assert receipt["success"] is True and receipt["text"] == "answer"
+        assert receipt["evidence"]["selected_model"] == ENGINE.configured_model
+        assert receipt["evidence"]["reported_cost_usd"] == "0"
+        assert receipt["evidence"]["tollgate_catalog_revision"] is None
+    first, second = calls
+    assert first["agent"] == second["agent"] == ENGINE.agent
+    assert first["principal"] == second["principal"] == "hausmeister"
+    assert first["prompt"] == second["prompt"] == "Auftrag"
+    assert first["task_id"] == second["task_id"]
+    assert first["wait_for_approval"] is False
+    assert first["tools"] == second["tools"] == ("file.read",)
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [[], ["--tools"], ["--allow-tool", "not.granted"]],
+)
+def test_order_rejects_missing_principal_or_broader_tool_scope(bridge, capsys, flags):
+    calls, _ = bridge
+    principal = ["--principal", "hausmeister"] if flags else []
+    assert main(["--order-id", "job-1", *principal, *flags, "Auftrag"]) == 2
+    assert calls == []
+    if flags[:1] == ["--allow-tool"]:
+        result = json.loads(capsys.readouterr().out)
+        assert result["error"] == "order.tool_unavailable"
+        assert result["success"] is False
+
+
+def test_order_without_tool_flags_does_not_inherit_chat_tool_setting(bridge, tmp_path, capsys):
+    calls, _ = bridge
+    path = tmp_path / "config" / "config.toml"
+    path.parent.mkdir()
+    path.write_text("tools = true\n")
+    path.chmod(0o600)
+    assert main(["--order-id", "job-1", "--principal", "hausmeister", "Auftrag"]) == 0
+    assert calls[0]["tools"] == ()
+    assert json.loads(capsys.readouterr().out)["success"] is True
 
 
 def test_model_and_tools_flags_and_config(bridge, tmp_path, capsys):
@@ -336,17 +386,324 @@ def test_rate_limit_is_explained_in_plain_words(bridge, capsys):
     assert "provider_rejected" in err and "Rate-Limit" in err and "Arbeitsordner" in err
 
 
-def test_session_file_makes_kiros_speak_as_its_own_session(bridge, tmp_path, monkeypatch, capsys):
+def test_tollgate_budget_denial_is_distinct_from_provider_refusal(bridge, capsys):
+    calls, replies = bridge
+    replies.append({"id": "k", "state": "failed", "error": {"code": "tollgate_budget_denied"}})
+    assert main(["x"]) == 2
+    err = capsys.readouterr().err
+    assert "vor dem Anbieter gestoppt" in err
+    assert "Budget und Freigabe in TollGate" in err
+    assert "Arbeitsordner" in err
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("inherited", [None, "parent.json", ""])
+def test_session_file_makes_kiros_speak_as_its_own_session(
+    bridge, tmp_path, monkeypatch, capsys, inherited
+):
     import json
     import os
 
-    monkeypatch.delenv("KIRABRIDGE_SESSION_FILE", raising=False)
+    key = "KIRABRIDGE_SESSION_FILE"
+    if inherited is not None:
+        monkeypatch.setenv(key, inherited)
+    assert os.environ.get(key) == inherited
     path = tmp_path / "kiros-2.json"
     path.write_text(json.dumps({"session": "kiros#2", "key": "geheim" * 8}))
-    lines = iter(["/quit"])
-    monkeypatch.setattr(builtins, "input", lambda _p: next(lines))
-    assert main(["--session-file", str(path)]) == 0
-    assert os.environ["KIRABRIDGE_SESSION_FILE"] == str(path)
+    argv = ["--session-file", str(path)]
+
+    def quit_repl(_prompt):
+        assert os.environ[key] == str(path)
+        return "/quit"
+
+    monkeypatch.setattr(builtins, "input", quit_repl)
+    assert main(argv) == 0
+    assert os.environ.get(key) == inherited
     out = capsys.readouterr().out
     assert "Sitzung kiros#2" in out and "geheim" not in out
+    assert main([*argv, "--workdir", str(tmp_path / "missing")]) == 2
+    assert os.environ.get(key) == inherited
     assert main(["--session-file", str(tmp_path / "fehlt.json"), "x"]) == 2
+    assert os.environ.get(key) == inherited
+
+    def interrupt(_prompt):
+        assert os.environ[key] == str(path)
+        raise RuntimeError("interrupted")
+
+    monkeypatch.setattr(builtins, "input", interrupt)
+    with pytest.raises(RuntimeError, match="interrupted"):
+        main(argv)
+    assert os.environ.get(key) == inherited
+
+
+def test_repl_switches_between_authorized_api_profiles(bridge, monkeypatch, capsys):
+    from dataclasses import replace
+
+    calls, _ = bridge
+    key_profile = replace(ENGINE, agent="openrouter-project")
+    groq = coordinator.Engine("groq", "groq-model", (), (), "groq_api")
+
+    async def engines(**_):
+        return ENGINE, key_profile, groq
+
+    monkeypatch.setattr(coordinator, "engines", engines)
+    lines = iter(
+        [
+            "/api",
+            "/model nvidia/x:free",
+            "first",
+            "/api openrouter-project",
+            "second",
+            "/api unknown",
+            "third",
+            "/api groq",
+            "/model",
+            "fourth",
+            "/quit",
+        ]
+    )
+    monkeypatch.setattr(builtins, "input", lambda _prompt: next(lines))
+    assert main([]) == 0
+    assert [turn["agent"] for turn in calls] == [
+        "openrouter",
+        "openrouter-project",
+        "openrouter-project",
+        "groq",
+    ]
+    assert [turn["model"] for turn in calls] == ["nvidia/x:free", None, None, None]
+    assert calls[1]["prompt"] == "second"
+    assert "user: second" in calls[2]["prompt"]
+    assert "user: first" not in calls[2]["prompt"]
+    assert calls[3]["prompt"] == "fourth"
+    out = capsys.readouterr()
+    assert "* openrouter (openrouter_api)" in out.out
+    assert "groq (groq_api)" in out.out and "konfigurierte Modell groq-model" in out.out
+    assert "API-Profil nicht verfügbar" in out.err and "unknown" not in out.err
+
+
+def test_headless_order_can_pin_an_api_profile(bridge, monkeypatch, capsys):
+    calls, _ = bridge
+    groq = coordinator.Engine("groq", "groq-model", (), (), "groq_api")
+
+    async def engine(*, agent, **_):
+        assert agent == groq.agent
+        return groq
+
+    monkeypatch.setattr(coordinator, "engine", engine)
+    task_id = cli.order_task_id("groq-job", "hausmeister")
+    bridge[1].append(dict(done(), id=task_id))
+    assert main(["--order-id", "groq-job", "--principal", "hausmeister", "--api", "groq", "x"]) == 0
+    assert calls[0]["agent"] == "groq" and calls[0]["task_id"] == task_id
+    assert calls[0]["tools"] == () and calls[0]["model"] is None
+    assert json.loads(capsys.readouterr().out)["task_id"] == task_id
+
+
+@pytest.mark.parametrize("prompt", ["", "Prüfe die Liste"])
+def test_order_uses_saved_instructions_and_stable_task_id(bridge, tmp_path, capsys, prompt):
+    path = tmp_path / "SKILL.md"
+    path.write_text("Ordne die Einträge.\nSchreibrechte gelten wie vorgegeben.", encoding="utf-8")
+    calls, replies = bridge
+    task_id = cli.order_task_id("saved-1", "hausmeister")
+    args = [
+        "--order-id",
+        "saved-1",
+        "--principal",
+        "hausmeister",
+        "--instructions-file",
+        str(path),
+        "--allow-tool",
+        "file.read",
+        *([prompt] if prompt else []),
+    ]
+    replies.extend(dict(done(), id=task_id) for _ in range(2))
+    for _ in range(2):
+        assert main(args) == 0
+        result = json.loads(capsys.readouterr().out)
+        assert result["task_id"] == task_id and result["success"]
+    expected = path.read_text(encoding="utf-8") + ("\n\n" + prompt if prompt else "")
+    assert [turn["prompt"] for turn in calls] == [expected, expected]
+    assert [turn["tools"] for turn in calls] == [("file.read",), ("file.read",)]
+
+
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        (None, "order.instructions_unreadable"),
+        (b"\xff", "order.instructions_not_text"),
+        (b"\x00 unsafe", "order.instructions_not_text"),
+        (b"  \n", "order.instructions_not_text"),
+        (b"a" * (cli.MAX_PROMPT_BYTES + 1), "err.prompt_too_big"),
+        (b"a" * cli.MAX_PROMPT_BYTES, "failed"),
+    ],
+)
+def test_invalid_or_oversized_saved_instructions_stop_before_dispatch(
+    bridge, tmp_path, capsys, body, error
+):
+    path = tmp_path / "instructions.txt"
+    if body is not None:
+        path.write_bytes(body)
+    assert (
+        main(
+            [
+                "--order-id",
+                "saved-1",
+                "--principal",
+                "hausmeister",
+                "--instructions-file",
+                str(path),
+                "Arbeit",
+            ]
+        )
+        == 2
+    )
+    assert bridge[0] == []
+    receipt = json.loads(capsys.readouterr().out)
+    assert not receipt["success"] and receipt["error"] == error
+
+
+def test_instructions_file_requires_order(bridge, tmp_path, capsys):
+    path = tmp_path / "unneeded.txt"
+    assert main(["--instructions-file", str(path), "x"]) == 2
+    assert bridge[0] == []
+    assert "--instructions-file" in capsys.readouterr().err
+
+
+def test_order_rejects_nonregular_instructions_without_waiting(bridge, tmp_path, capsys):
+    import os
+
+    path = tmp_path / "instructions"
+    os.mkfifo(path)
+    assert (
+        main(
+            [
+                "--order-id",
+                "saved-1",
+                "--principal",
+                "hausmeister",
+                "--instructions-file",
+                str(path),
+            ]
+        )
+        == 2
+    )
+    assert bridge[0] == []
+    assert json.loads(capsys.readouterr().out)["error"] == "order.instructions_unreadable"
+
+
+def test_workspace_model_switch_applies_next_turn_without_resetting_conversation(
+    bridge, monkeypatch, tmp_path, capsys
+):
+    import os
+
+    from kiros import host, host_session
+
+    calls, _ = bridge
+    inventory_reads = []
+
+    async def scoped_engine(**options):
+        model = member["model"]
+        inventory_reads.append(model)
+        return coordinator.Engine(
+            agent="openrouter",
+            configured_model=model,
+            models=tuple(row for row in ENGINE.models if row.id == model),
+            tool_operations=ENGINE.tool_operations,
+        )
+
+    monkeypatch.setattr(coordinator, "engine", scoped_engine)
+    credential = tmp_path / "session.json"
+    credential.write_text(json.dumps({"session": "kiros#7"}))
+    member = {"id": "member", "cli": "kiros", "model": ENGINE.models[0].id}
+    team = {"id": "team", "members": [member]}
+    row = {
+        "id": "kiros#7",
+        "bridge_session": "kiros#7",
+        "pid": os.getpid(),
+        "team_id": "team",
+        "member_id": "member",
+        "cli": "kiros",
+        "state": "running",
+    }
+    registry = [row]
+    monkeypatch.setattr(host, "load", lambda: {"teams": [team]})
+    monkeypatch.setattr(host_session, "read_registry", lambda: registry)
+
+    def inputs():
+        yield "First message"
+        member["model"] = ENGINE.models[1].id
+        yield "Next message"
+        registry.clear()
+        yield "Do not send after the binding disappears"
+        yield "/quit"
+
+    lines = inputs()
+    monkeypatch.setattr(builtins, "input", lambda _: next(lines))
+    assert main(["--session-file", str(credential), "--model", ENGINE.models[0].id]) == 0
+    assert [turn["model"] for turn in calls] == [item.id for item in ENGINE.models]
+    assert inventory_reads == [row.id for row in ENGINE.models]
+    assert "First message" in calls[1]["prompt"] and "answer" in calls[1]["prompt"]
+    assert "nicht bestätigt" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("catalog", "expected"),
+    [
+        ({"epoch": "test", "revision": 7, "extra": "omit"}, {"epoch": "test", "revision": 7}),
+        ({"epoch": "test", "revision": 0}, {"epoch": "test", "revision": 0}),
+        ({"epoch": "test", "revision": True}, None),
+        ({"epoch": "test", "revision": -1}, None),
+        ({"epoch": {}, "revision": 7}, None),
+        ({"revision": 7}, None),
+        ("unknown", None),
+    ],
+)
+def test_housekeeper_receipt_projects_catalog_revision(bridge, capsys, catalog, expected):
+    calls, replies = bridge
+    task_id = cli.order_task_id("review", "hausmeister")
+    replies.append(dict(done(tollgate_catalog_revision=catalog), id=task_id))
+    args = ["--housekeeper", "--order-id", "review", "--principal", "hausmeister", "Review"]
+    assert main(args) == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["evidence"]["tollgate_catalog_revision"] == expected
+    assert receipt["evidence"]["tollgate_decision"] == "allow"
+    assert len(calls) == 1
+
+
+def test_housekeeper_mode_keeps_existing_order_and_uses_same_core_id(bridge, capsys):
+    calls, replies = bridge
+    order_id = "overview-review-synthetic"
+    expected_task = cli.order_task_id(order_id, "hausmeister")
+    replies.append(dict(done(), id=expected_task))
+    assert (
+        main(
+            [
+                "--housekeeper",
+                "--order-id",
+                order_id,
+                "--principal",
+                "hausmeister",
+                "Saved review",
+            ]
+        )
+        == 0
+    )
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["order_id"] == order_id and receipt["task_id"] == expected_task
+    (call,) = calls
+    assert (call["housekeeper_order"], call["task_id"], call["prompt"]) == (
+        order_id,
+        expected_task,
+        "Saved review",
+    )
+    request = coordinator.turn_request(
+        "openrouter",
+        "Saved review",
+        cwd="/tmp",
+        timeout=1,
+        housekeeper_order=order_id,
+        task_id=expected_task,
+    )["request"]
+    assert request["arguments"]["housekeeper_order"] == order_id
+    assert request["idempotency_key"] == request["task_id"] == expected_task
+    assert main(["--housekeeper", "No order id"]) == 2
+    assert len(calls) == 1
