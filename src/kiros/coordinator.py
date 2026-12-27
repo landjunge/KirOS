@@ -22,7 +22,7 @@ import sqlite3
 import time
 import uuid
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal, localcontext
 from pathlib import Path
 from types import SimpleNamespace
@@ -707,6 +707,7 @@ class Engine:
     models: tuple[Model, ...]
     tool_operations: tuple[str, ...]
     kind: str = "openrouter_api"
+    dispatch_error: str | None = None
 
     def model(self, model_id: str) -> Model | None:
         return next((m for m in self.models if m.id == model_id), None)
@@ -716,9 +717,42 @@ _AGENT_ID = re.compile(r"[a-z][a-z0-9_-]{0,40}")
 _API_KINDS = frozenset({"openrouter_api", "groq_api"})
 
 
+def legacy_route(path, engine):
+    """RC101's unscoped macOS Keychain route can silently fall back to OpenCode."""
+    if engine.kind != "openrouter_api":
+        return False
+    config = load_bridge_config(path)
+    agent = getattr(config, "agents", {}).get(engine.agent)
+    return (
+        getattr(agent, "openrouter_credential_source", None) == "macos_keychain"
+        and getattr(agent, "openrouter_credential_routes", None) is None
+    )
+
+
 async def engines(**options) -> tuple[Engine, ...]:
     """Read granted API aliases. KiraBridge retains endpoint and credential selection."""
-    return inventory_engines(await call("agent_inventory", {}, **options))
+    from kiros.catalog_probe import probe
+
+    inventory = await call("agent_inventory", {}, **options)
+    path = options.get("config_path")
+    if not os.environ.get(SESSION_ENVIRONMENT):
+        inventory = probe(inventory, path)
+    granted = inventory_engines(inventory)
+    diagnostic = {
+        row.get("id")
+        for row in inventory["agents"]
+        if isinstance(row, dict) and row.get("diagnostic_only") is True
+    }
+    result = []
+    for engine in granted:
+        error = "worker.catalog" if engine.agent in diagnostic else None
+        try:
+            if legacy_route(path, engine):
+                error = "worker.vault"
+        except Exception:
+            error = "coord.config"
+        result.append(replace(engine, dispatch_error=error))
+    return tuple(result)
 
 
 def inventory_engines(result: dict) -> tuple[Engine, ...]:
@@ -753,6 +787,19 @@ def inventory_engines(result: dict) -> tuple[Engine, ...]:
         if not isinstance(rows, list):
             missing_models = True
             continue
+        # RC101 may expose the unfiltered local allowlist after a catalogue timeout.
+        # Legacy peers omit the catalog entirely. A reported failure is not a grant.
+        if "model_catalog" in item:
+            catalog = item["model_catalog"]
+            sync = catalog.get("sync") if isinstance(catalog, dict) else None
+            if (
+                not isinstance(sync, dict)
+                or catalog.get("status") != "available"
+                or sync.get("synced") is not True
+                or sync.get("stale_warning") is not False
+                or catalog.get("selection_source") == "local_route_policy_fallback"
+            ):
+                rows = []
         models = tuple(
             Model(
                 visible(row["id"])[:128],

@@ -89,3 +89,17 @@ CLI subprocess and local MCP HTTP transport. It kills the client after
 admission, checks the durable IDs, and verifies that the second process
 observes the first result and submits only the next step. Provider responses
 are synthetic. No external model, production session or billing is required.
+
+## Modellwahl prüfen
+
+```sh
+kiros doctor --api openrouter --model particle-ai/particle-1:free --allow-tool file.read --json
+kiros doctor --api openrouter --model nvidia/nemotron-3-ultra-550b-a55b:free --json
+```
+
+Die Beispiele stammen aus TollGate-Revision 17. Prüfe die aktuellen Namen
+mit `/model` und wähle mit `/model ID`. Bei `worker.vault` fehlt ein eigener
+geschützter Zugang für die CLI. Eine erfolgreiche Auswahl erlaubt noch keinen
+Versand. Die Tagesfreigabe des Hausmeisters gilt ausschließlich für dessen
+festgelegte Aufgabe. Die lokale Gegenprüfung bei veraltetem Katalog verändert
+weder Sitzungsrechte noch die laufende KiraBridge.

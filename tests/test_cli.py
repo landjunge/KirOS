@@ -707,3 +707,15 @@ def test_housekeeper_mode_keeps_existing_order_and_uses_same_core_id(bridge, cap
     assert request["idempotency_key"] == request["task_id"] == expected_task
     assert main(["--housekeeper", "No order id"]) == 2
     assert len(calls) == 1
+
+
+def test_readonly_selection_cannot_start_a_chat_turn(bridge, monkeypatch, capsys):
+    from dataclasses import replace
+
+    async def engine(**options):
+        return replace(ENGINE, dispatch_error="worker.vault")
+
+    monkeypatch.setattr(coordinator, "engine", engine)
+    assert main(["--model", "nvidia/x:free", "Probe"]) != 0
+    assert "4AllPass" in capsys.readouterr().err
+    assert not bridge[0]

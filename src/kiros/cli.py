@@ -162,6 +162,8 @@ class Runtime:
 
 def _check_choice(engine: coordinator.Engine, model: str | None, tools: bool) -> None:
     """Refuse a model outside KiraBridge's list or tools the model or agent cannot use."""
+    if engine.kind == "openrouter_api" and not engine.models and model is None:
+        raise KirosError("worker.catalog")
     chosen = engine.model(model) if model else None
     if model and chosen is None:
         raise KirosError("model.unknown", model=visible(model)[:128])
@@ -215,6 +217,8 @@ async def execute_turn(
         runtime.refresh_worker_model(session)
         engine = await runtime.engine()
         _check_choice(engine, session.model, use_tools)
+        if engine.dispatch_error:
+            raise KirosError(engine.dispatch_error)
         if operations is not None and not set(operations).issubset(engine.tool_operations):
             raise KirosError("order.tool_unavailable")
         if use_tools:
@@ -531,6 +535,8 @@ def _set_model(session: Session, argument: str, runtime: Runtime) -> None:
     if not argument:
         current = session.model or engine.configured_model or "?"
         print(t("model.access", agent=engine.agent))
+        if engine.dispatch_error:
+            print(t(engine.dispatch_error), file=sys.stderr)
         for model in engine.models:
             marks = [t("model.paid") if model.paid else t("model.free")]
             if model.price_per_million is not None:

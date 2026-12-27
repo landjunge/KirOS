@@ -94,6 +94,8 @@ async def profile(invoke, runtime, model, operations, *, inventory=None):
         raise KirosError("order.tool_unavailable")
     if operations:
         _check_workdir(Path.cwd())
+    if inventory is None and coordinator.legacy_route(runtime.options.get("config_path"), selected):
+        raise KirosError("worker.vault")
     return selected, model
 
 
@@ -412,7 +414,11 @@ async def connected(args, config, store=None, job=None):
         if job and owner != job["binding"]:
             raise KirosError("worker.binding")
         if args.action == "doctor":
+            from kiros.catalog_probe import probe
+
             inventory = await invoke("agent_inventory", {})
+            if not owner["session"]:
+                inventory = probe(inventory, args.bridge_config)
             try:
                 grants = coordinator.inventory_engines(inventory)
             except KirosError as exc:
@@ -443,6 +449,15 @@ async def connected(args, config, store=None, job=None):
                     ),
                     "configured_model": e.configured_model,
                     "selectable": [m.id for m in e.models],
+                    "model_options": [
+                        {
+                            "id": m.id,
+                            "tools": m.tools,
+                            "paid": m.paid,
+                            "usd_per_million_in_out": m.price_per_million,
+                        }
+                        for m in e.models
+                    ],
                     "tools": list(e.tool_operations),
                 }
                 for e in grants
@@ -470,8 +485,16 @@ async def connected(args, config, store=None, job=None):
                 )
                 return 2
             selected = engine.model(model)
+            legacy = coordinator.legacy_route(runtime.options.get("config_path"), engine)
+            local_probe = rows[engine.agent].get("diagnostic_only") is True
+            blocked = legacy or local_probe
+            reason = "worker.vault" if legacy else "worker.catalog"
             row = {
-                "state": "ready",
+                "state": "blocked" if blocked else "ready",
+                "selection_verified": True,
+                "selection_source": "pinned_tollgate_readonly" if local_probe else "bridge",
+                "dispatch_verified": False,
+                **({"error": reason, "next": t(reason)} if blocked else {}),
                 "connection": "verified",
                 "profiles": profiles,
                 "principal": principal,
@@ -484,7 +507,7 @@ async def connected(args, config, store=None, job=None):
                 "budget": await budget(invoke, args.worker_budget) if args.worker_budget else None,
             }
             output(args, row)
-            return 0
+            return 2 if blocked else 0
         if args.action == "run":
             engine, model = await profile(
                 invoke, runtime, args.model or config.model, args.allow_tool

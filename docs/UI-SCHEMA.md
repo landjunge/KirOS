@@ -187,3 +187,15 @@ profile, app, runtime and model. API configuration accepts a TollGate account ID
 Setup starts paused. Activation, status and history are separate from the main CLI.
 Debian role.py controls the catalog observer and the daily offer independently
 of owner approval in 4AllPass. See scripts/housekeeper/README.md.
+
+### Model selection and dispatch
+
+`/model` and `doctor --model ID` show only confirmed choices when the host
+reports a catalog. The per-model tool flag still requires a separate route
+grant. A stale local fallback alone never authorizes inference. For an
+unbound profile the CLI can recheck free models through the host-pinned
+read-only TollGate catalog. This diagnostic can confirm selection only.
+`selection_source` identifies that read as `pinned_tollgate_readonly`.
+`selection_verified` and `dispatch_verified` are separate. A blocked route
+returns exit 2 even when selection succeeds. RC101's legacy macOS Keychain
+route may use OpenCode and is blocked for both chat and task submission.

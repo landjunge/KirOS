@@ -21,6 +21,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "worker.sent": "Übergabe nicht erneut senden. TeamWork-Beleg prüfen.",
         "worker.binding": "Ursprünglichen Ordner, Zugang und Sitzung verwenden.",
         "worker.interrupted": "Warten abgebrochen. Der Auftrag kann weiterlaufen.",
+        "worker.vault": "Kein Versand über OpenCode. Eigene 4AllPass-Route für KirOS binden.",
         "worker.catalog": "Kein wählbares Modell. Freigabe und TollGate-Katalog prüfen.",
         "engine.missing": "KiraBridge stellt KirOS kein freigegebenes API-Profil bereit.",
         "engine.old": "Diese KiraBridge-Version nennt noch keine wählbaren Modelle; "
@@ -332,6 +333,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "worker.sent": "Do not resend. Inspect the TeamWork receipt.",
         "worker.binding": "Use the original folder, identity and session.",
         "worker.interrupted": "Stopped waiting. The task may still run.",
+        "worker.vault": "No dispatch via OpenCode. Bind a dedicated KirOS route in 4AllPass.",
         "worker.catalog": "No selectable model. Check grants and the TollGate catalog.",
         "engine.missing": "KiraBridge provides no permitted API profile for KirOS.",
         "engine.old": "This KiraBridge version lists no selectable models yet; please update.",

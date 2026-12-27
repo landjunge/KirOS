@@ -417,3 +417,34 @@ def test_catalog_diagnostics_count_only():
     )
     assert data["unknown_models"] == 3 and data["missing_models"] == 0 and data["synced"]
     assert "three" not in str(data) and data["revision"] == 16
+
+
+def test_stale_local_fallback_is_not_a_catalog_grant(run, daemon, monkeypatch):
+    original = Daemon.__call__
+
+    async def stale(self, name, params):
+        result = await original(self, name, params)
+        if name == "agent_inventory":
+            result["agents"][0]["model_catalog"] = {
+                "status": "stale",
+                "sync": {"synced": True, "stale_warning": False},
+                "selection_source": "local_route_policy_fallback",
+            }
+        return result
+
+    monkeypatch.setattr(Daemon, "__call__", stale)
+    assert run("doctor", code=2)["profiles"][0]["selectable"] == []
+    run(*PLAN, code=2)
+    assert not daemon.admissions
+
+
+def test_model_choice_is_distinct_from_legacy_dispatch(run, daemon, monkeypatch):
+    config = coordinator.load_bridge_config(None)
+    config.agents = {"openrouter": SimpleNamespace(openrouter_credential_source="macos_keychain")}
+    monkeypatch.setattr(coordinator, "load_bridge_config", lambda _: config)
+    result = run("doctor", "--model", "example/test", code=2)
+    assert result["selection_verified"] and not result["dispatch_verified"]
+    assert result["error"] == "worker.vault"
+    assert result["profiles"][0]["model_options"][0]["tools"]
+    assert run(*PLAN, code=2)["error"] == "worker.vault"
+    assert not daemon.admissions

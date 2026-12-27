@@ -142,6 +142,12 @@ def output(args, row, *, event=False):
                     f"{len(profile['selectable'])} {label('wählbar', 'selectable')}  ·  {tools}"
                 )
             )
+            for choice in profile["model_options"]:
+                print(
+                    visible(
+                        f"  {choice['id']}  ·  tools={choice['tools']}  ·  paid={choice['paid']}"
+                    )
+                )
             if profile.get("catalog_status"):
                 print(
                     visible(
@@ -151,7 +157,7 @@ def output(args, row, *, event=False):
                         f"{label('fehlend', 'missing')} {profile['missing_models']}"
                     )
                 )
-        for key in ("model", "usd_per_million_in_out", "budget", "next"):
+        for key in ("model", "selection_source", "usd_per_million_in_out", "budget", "next"):
             if row.get(key) is not None:
                 print(visible(f"{key}  {row[key]}"))
         return
