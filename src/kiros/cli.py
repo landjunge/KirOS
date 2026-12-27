@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import re
+import shlex
 import stat
 import sys
 from dataclasses import dataclass, field
@@ -595,6 +596,16 @@ def _repl(session: Session, runtime: Runtime) -> int:
             _set_model(session, argument.strip(), runtime)
         elif command == "/tools":
             _set_tools(session, argument.strip(), runtime)
+        elif command in ("/task", "/doctor"):
+            from kiros.worker import run
+
+            try:
+                run([command[1:], *shlex.split(argument)], Config(model=session.model), runtime)
+            except ValueError:
+                print(t("worker.plan"), file=sys.stderr)
+            except SystemExit:
+                # Local argparse help or syntax errors must never close a managed session.
+                continue
         elif commands.repl_command(command, argument.strip()):
             pass
         elif command.startswith("/"):
@@ -624,6 +635,10 @@ def main(argv: list[str] | None = None) -> int:
     set_language(cli_lang or config.language or "de")
 
     rest = [a for i, a in enumerate(args) if a != "--lang" and (i == 0 or args[i - 1] != "--lang")]
+    if rest and rest[0] in ("task", "doctor"):
+        from kiros.worker import run
+
+        return run(rest, config)
     if len(rest) >= 3 and rest[0] == "--session-file" and rest[2] in ("team", "mcp"):
         return commands.run(rest[2], rest[3:], session_file=rest[1])
     if len(rest) >= 2 and rest[0].startswith("--session-file=") and rest[1] in ("team", "mcp"):

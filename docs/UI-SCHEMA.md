@@ -151,3 +151,31 @@ not acknowledge the message. Neither tested rc88 host exports this capability.
 A `tollgate_budget_denied` response identifies a denied subcall before provider dispatch. The KirOS terminal points to TollGate for budget and approval and warns that earlier steps may have run. A stopped request is never resent automatically.
 
 For an authenticated interactive terminal and a host advertising `tollgate_budget_resume_v1`, a live budget pause prompts for Enter to continue after TollGate approval. Ctrl+C ends local waiting. The confirmation applies only to the same task and pause. An older host retains its existing refusal behavior.
+
+## Foreground worker
+
+The worker adds `kiros doctor` and `kiros task`. In an interactive session use
+`/doctor` and `/task` with the same arguments. These commands retain the current
+principal and session. The task has its own conversation and accounting.
+The regular chat, one-shot `--order-id`, TeamWork and host commands retain their formats.
+
+| Command | Effect and evidence |
+| --- | --- |
+| `doctor [--api PROFILE] [--model MODEL] [--allow-tool OP]` | Verifies the Bridge identity and reads the authorized inventory. Shows selectable models, grants and known pricing. A configured OpenRouter model with no selectable route is blocked. No inference probe. |
+| `task preview ID --step TEXT [--step TEXT …]` | Offline, prints prompts and explicit options before dispatch. Nothing is stored or submitted. |
+| `task run ID --step TEXT [--instructions-file FILE]` | Creates a private durable plan, 1–64 steps. File contents form the first step. Each step uses one existing agent.execute task. File tools require explicit, granted `--allow-tool OP`. |
+| `task status ID [--refresh / --watch]` | Local snapshot by default. Refresh observes the same task once. Watch follows the runner or observes its pending task. Neither option starts a successor. |
+| `task list`, `task log ID` | Local summaries and dated state transitions, original IDs, usage, budget and handoff evidence. |
+| `task resume ID` | Requires the original directory, endpoint, config path, principal and session. Reconciles the existing task ID before considering any pending step. |
+| `task extend ID --step TEXT` | Adds work to a completed local session. Reconstructs up to eight previous exchanges. |
+| `task handoff ID --team TEAM --to MEMBER [--to-session SESSION] --note TEXT [--send]` | Preview by default. Send creates one TeamWork item with expected sender, a durable key and optional exact target. Local execution stays closed after the attempt. |
+| `task receipt ID` | Reads the recorded TeamWork ID, verifies sender, team, assignee and target session, and shows the current state and available reply. |
+
+Plain output separates progress on stderr from final output on stdout. `--json`
+writes one object. `--jsonl` streams events followed by the result. A status
+read can succeed while the underlying job is incomplete. Exit 0 means the
+command succeeded, 2 reports a rejection or error, 3 means waiting or paused
+execution, and 130 means the user stopped waiting. An uncertain submission
+is never replayed. A matching negative admission diagnostic means blocked.
+
+See [Worker guide](WORKER.md) for spending controls, storage and recovery.

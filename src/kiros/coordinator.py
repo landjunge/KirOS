@@ -718,7 +718,11 @@ _API_KINDS = frozenset({"openrouter_api", "groq_api"})
 
 async def engines(**options) -> tuple[Engine, ...]:
     """Read granted API aliases. KiraBridge retains endpoint and credential selection."""
-    result = await call("agent_inventory", {}, **options)
+    return inventory_engines(await call("agent_inventory", {}, **options))
+
+
+def inventory_engines(result: dict) -> tuple[Engine, ...]:
+    """Parse the same grants on a connection already authenticated by the worker."""
     if result.get("error"):
         raise _bridge_error(SimpleNamespace(code=result["error"].get("code")))
     candidates = []

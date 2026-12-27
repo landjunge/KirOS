@@ -193,6 +193,8 @@ Verbindungsaufbau, Auftrag und Abfragen teilen eine Frist. Nach Ablauf bleibt de
 
 ## Dokumentation
 
+[KirOS als Worker](docs/WORKER.md) erklärt die Diagnose mit `kiros doctor`, die Vorschau mit `kiros task preview` und die Wiederaufnahme mit `kiros task resume`.
+
 Die Ausgabesprache ist standardmäßig Deutsch; `--lang en` oder `language = "en"` in der Konfiguration schaltet auf Englisch. Die optionale, nur gelesene Konfiguration `~/.config/kiros/config.toml` (Ort überschreibbar mit `KIROS_CONFIG_HOME` oder `XDG_CONFIG_HOME`) kennt `model`, `tools` und `language`; Kommandozeilenoptionen haben Vorrang, unbekannte Schlüssel oder ungültige Werte enden mit Status 2, und eine für Gruppe oder Andere lesbare Datei löst eine Warnung aus.
 
 Das [UI-Schema](docs/UI-SCHEMA.md) beschreibt die verfügbaren Befehle, das Terminalverhalten und die Prüfschritte.

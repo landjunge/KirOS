@@ -7,6 +7,21 @@ _language = "de"
 
 _CATALOG: dict[str, dict[str, str]] = {
     "de": {
+        "worker.cost_unknown": "Kosten unbekannt. Keine weitere automatische Ausführung.",
+        "worker.storage": "Privates Aufgabenprotokoll prüfen (Pfad, Rechte, JSON).",
+        "worker.busy": "Dieser Auftrag läuft bereits. Den Status separat lesen.",
+        "worker.missing": "Auftrag nicht gefunden. Prüfe kiros task list.",
+        "worker.exists": "Diese ID ist belegt. Mit resume fortsetzen.",
+        "worker.plan": "ID und Schritte prüfen. Siehe kiros task --help.",
+        "worker.model": "Kein bestätigtes Modell. API-Profil und TollGate-Katalog prüfen.",
+        "worker.budget": "Budget nicht bestätigt. Originalauftrag {task} prüfen.",
+        "worker.unknown": "Antwort nicht zuordenbar. Nur die ursprüngliche Aufgabe abfragen.",
+        "worker.pause": "Budgetpause nicht eindeutig. Original-Sitzung und TollGate prüfen.",
+        "worker.target": "Team, Empfänger und Übergabetext angeben.",
+        "worker.sent": "Übergabe nicht erneut senden. TeamWork-Beleg prüfen.",
+        "worker.binding": "Ursprünglichen Ordner, Zugang und Sitzung verwenden.",
+        "worker.interrupted": "Warten abgebrochen. Der Auftrag kann weiterlaufen.",
+        "worker.catalog": "Kein wählbares Modell. Freigabe und TollGate-Katalog prüfen.",
         "engine.missing": "KiraBridge stellt KirOS kein freigegebenes API-Profil bereit.",
         "engine.old": "Diese KiraBridge-Version nennt noch keine wählbaren Modelle; "
         "bitte aktualisieren.",
@@ -71,7 +86,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "--instructions-file und --allow-tool gelten nur für Einzelaufträge.",
         "order.tool_unavailable": "Eine gewählte Dateioperation ist für diesen Auftrag "
         "nicht freigegeben.",
-        "help.subcommands": "Weitere Befehle: team, mcp, host (jeweils --help).",
+        "help.subcommands": "Weitere Befehle: team, mcp, host, task, doctor (jeweils --help).",
         "mcp.arguments": "Die Argumente müssen ein JSON-Objekt sein.",
         "mcp.description": "MCP-Werkzeuge des lokalen KiraBridge-Dienstes nutzen",
         "mcp.help.call": "Ein Werkzeug mit JSON-Argumenten aufrufen",
@@ -80,6 +95,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "  /api [PROFIL]  Freigegebene API-Profile anzeigen oder wechseln\n"
         "  /model [ID]    Modelle anzeigen oder wechseln\n"
         "  /tools [on|off]  Dateiwerkzeuge von KiraBridge\n"
+        "  /task --help   Mehrstufige Arbeit und Wiederaufnahme\n"
+        "  /doctor        Verbindung, Modell und Rechte prüfen\n"
         "  /cost          Tokens und gemeldete Kosten dieser Sitzung\n"
         "  /new           Gesprächskontext löschen\n"
         "  /send TEAM EMPFÄNGER TEXT  Nachricht im KiraBridge-Teamkanal\n"
@@ -301,6 +318,21 @@ _CATALOG: dict[str, dict[str, str]] = {
         "host.action": "Unbekannte Host-Aktion.",
     },
     "en": {
+        "worker.cost_unknown": "Cost unknown. No further automatic execution.",
+        "worker.storage": "Check the private task journal (path, permissions, JSON).",
+        "worker.busy": "This job is running. Read its status separately.",
+        "worker.missing": "Job not found. Check kiros task list.",
+        "worker.exists": "This ID already exists. Continue with resume.",
+        "worker.plan": "Check ID and steps. See kiros task --help.",
+        "worker.model": "No confirmed model. Check API profile and TollGate catalog.",
+        "worker.budget": "Budget unconfirmed. Inspect original task {task}.",
+        "worker.unknown": "Unverified reply. Inspect only the original task.",
+        "worker.pause": "Unconfirmed pause. Check original session and TollGate.",
+        "worker.target": "Specify team, assignee and handoff note.",
+        "worker.sent": "Do not resend. Inspect the TeamWork receipt.",
+        "worker.binding": "Use the original folder, identity and session.",
+        "worker.interrupted": "Stopped waiting. The task may still run.",
+        "worker.catalog": "No selectable model. Check grants and the TollGate catalog.",
         "engine.missing": "KiraBridge provides no permitted API profile for KirOS.",
         "engine.old": "This KiraBridge version lists no selectable models yet; please update.",
         "footer.tool_calls": "tools: {calls}",
@@ -362,7 +394,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "order.usage": "An order requires a valid --order-id and --principal. "
         "--instructions-file and --allow-tool apply only to single orders.",
         "order.tool_unavailable": "A selected file operation is unavailable for this order.",
-        "help.subcommands": "More commands: team, mcp, host (each with --help).",
+        "help.subcommands": "More commands: team, mcp, host, task, doctor (each with --help).",
         "mcp.arguments": "The arguments must be a JSON object.",
         "mcp.description": "Use the MCP tools of the local KiraBridge service",
         "mcp.help.call": "Call one tool with JSON arguments",
@@ -371,6 +403,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "  /api [PROFILE] list or switch permitted API profiles\n"
         "  /model [ID]    list or switch the model\n"
         "  /tools [on|off]  KiraBridge's file tools\n"
+        "  /task --help   multi-step work and recovery\n"
+        "  /doctor        check connection, model and permissions\n"
         "  /cost          tokens and reported cost of this session\n"
         "  /new           clear the conversation context\n"
         "  /send TEAM RECIPIENT TEXT  message in the KiraBridge team channel\n"

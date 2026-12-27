@@ -6,7 +6,7 @@ from urllib.parse import unquote, urlsplit
 
 OUTLINES = {
     "README.md": (
-        "Start here",
+        "Screenshots",
         "Benefits",
         "Features",
         "Downloads",
@@ -15,7 +15,7 @@ OUTLINES = {
         "License",
     ),
     "README.de.md": (
-        "Einstieg",
+        "Einblicke",
         "Nutzen",
         "Funktionen",
         "Downloads",
@@ -36,7 +36,9 @@ def main():
         page = root / name
         source = page.read_text(encoding="utf-8")
         headings = tuple(re.findall(r"^## (.+)$", source, re.MULTILINE))
-        if headings != outline:
+        # The paired media template puts the introduction under an H3.
+        intro = "Start here" if name == "README.md" else "Einstieg"
+        if headings != outline or f"### {intro}" not in source.splitlines():
             errors.append(f"{name}: expected the paired README outline")
         other = next(candidate for candidate in OUTLINES if candidate != name)
         if not any(other in pair for pair in LINK.findall(source.split(START, 1)[0])):

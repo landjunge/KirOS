@@ -193,6 +193,8 @@ Connection, submission and polling share one turn deadline. Expiry leaves the ta
 
 ## Documentation
 
+[Worker guide (German)](docs/WORKER.md) · [CLI reference](docs/UI-SCHEMA.md#foreground-worker). Check a route with `kiros doctor`, preview steps with `kiros task preview` and recover with `kiros task resume`.
+
 Output language is German by default; `--lang en` or `language = "en"` in the config switches to English. The optional read-only config `~/.config/kiros/config.toml` (`KIROS_CONFIG_HOME` or `XDG_CONFIG_HOME` override the location) accepts `model`, `tools` and `language`; command-line flags win, unknown keys or bad values exit with status 2, and a group- or world-readable file triggers a warning.
 
 The [UI schema](docs/UI-SCHEMA.md) records the available commands, terminal behavior and verification steps.
