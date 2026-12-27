@@ -112,3 +112,27 @@ müssen die aktiven Originalauslöser, Sitzungs- und Rechtebindung, die realen
 Rückwege sowie die unabhängigen TollGate- und Authority-Belege geprüft werden.
 AutoNext bleibt entfernt. Workplan-Loop, Team-Fortsetzung und bestehende Timer
 werden im Labor weder aktiviert noch ersetzt.
+
+## Prüfprotokoll vom 27. Dezember 2026
+
+Geprüfter Modulstand `8c923e45` im separaten Worktree auf macOS mit Python 3.11.
+Der reguläre Testsatz lief mit den Quellen des in KirOS festgelegten KiraBridge-Commits
+`e39b14aca6d06730c49c42bc8a9c96649d94c6cf` auf dem Python-Suchpfad.
+Die vorgefundene virtuelle Umgebung allein enthielt kein `kirabridge.session_identity`.
+
+| Prüfung | Beobachtung |
+| --- | --- |
+| Python-Gesamttest | 331 Tests und 18 Untertests bestanden, darin 39 Automator-Tests |
+| Getrennte Standardbibliothek-Suite | 39 Tests bestanden, ohne laufende Family-Dienste als Voraussetzung |
+| Chromium | 1366 × 880 und 375 × 790, alle sechs Ansichten ohne horizontales Überlaufen in der schmalen Prüfung |
+| Zwei Browserkontexte | Veralteter Schritt mit HTTP 400 abgewiesen, kein zusätzlicher Schritt ausgelöst |
+| Wiederzustellung | Ein abgeschlossener Lauf, dieselben drei Belege, keine zweite Ablage |
+| Abbruch und Rückfall | Zweiter Lauf gestoppt, vorherige inaktive Zuordnung wiederhergestellt |
+| Reihenfolge | Verfrühte Bestätigung abgewiesen, Tausch der beiden Preis-Leseschritte zugelassen |
+| Codequalität | Ruff-Prüfung und Formatprüfung bestanden |
+
+Die Browserprüfung verwendet zwei getrennte Kontexte auf derselben lokalen Testinstanz.
+Die Neustartprüfung betrifft das SQLite-Journal und die simulierte Übernahme. Sie
+belegt keine Wiederherstellung produktiver Prozesse. Der erste GitHub-Lauf bestand
+die Python-Tests. Für den Browser benötigt die festgelegte Playwright-Version ein
+unterstütztes Runner-Abbild. Der Workflow verwendet dafür Ubuntu 24.04.
