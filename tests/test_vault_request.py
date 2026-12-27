@@ -1,5 +1,6 @@
-from kiros.vault_request import MODELS, make_request
 import pytest
+
+from kiros.vault_request import MODELS, make_request
 
 
 def test_separate_owner_request():
