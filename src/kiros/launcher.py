@@ -16,6 +16,10 @@ def main(argv: list[str] | None = None) -> int:
     if args == ["--version"]:
         print(f"kiros {__version__}")
         return 0
+    if args and args[0] == "vault":
+        from kiros.vault_request import run
+
+        return run(args[1:])
     from kiros.cli import main as run
 
     return run(argv)

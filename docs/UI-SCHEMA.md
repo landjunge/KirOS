@@ -4,16 +4,21 @@ The KirOS Family workspace hosts its own CLI sessions. The bundled `kiros` execu
 
 Each chat turn is one `agent.execute` task for the active KiraBridge API profile. OpenRouter is the default when configured and authorized. Keys, the model list, file tools, approvals and the TollGate budget check come through KiraBridge. Chat history stays in the running process. The separate Codex pilot stores task evidence locally. [Specification](SPEC.md) · [Codex pilot](CODEX-HOST.md)
 
-## Owner-reviewed vault request (development contract)
+## Owner-reviewed vault model route (source only)
 
-`kiros vault-request --model MODEL` reads a bounded prompt from stdin and prints
-an **unapproved** request envelope. It never dispatches, accesses an API key,
-grants permission or reports a completed model call. Only the two proven free
-model IDs are accepted; this contract is independent of the housekeeper.
-The matching 4AllPass owner gate can validate an exact UI-reviewed request and
-use TollGate reservation/dispatch/settlement. The native vault review and
-transport still require integration; do not enable production dispatch until
-that is implemented and tested. There is no OpenCode fallback.
+`kiros vault request --model MODEL` reads a bounded prompt from stdin and writes
+one private request to the separately provisioned owner gate. Its ID is shown;
+the request has not dispatched yet. In 4AllPass, choose a verified OpenRouter
+entry and use **KirOS CLI – Einzelauftrag** to load that request ID, read its
+exact model and prompt, then explicitly approve it. `kiros vault status ID`
+reads the confirmed receipt or reports pending/unconfirmed without replay.
+Only two free model IDs are supported initially. No tools or automatic approval.
+The native vault transport binds the reviewed payload and requires TollGate
+reservation, dispatch and matching generation settlement before receipt.
+The existing housekeeper grant cannot be used; no OpenCode fallback. The route
+requires its own configured account binding and TollGate project/workflow,
+not created by these commands. The native source awaits a later package and
+live owner acceptance; no provider call has been made in fixtures.
 
 ## Terminal commands
 
