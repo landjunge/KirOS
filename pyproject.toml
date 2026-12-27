@@ -7,16 +7,17 @@ name = "kiros"
 version = "0.1.0"
 description = "OpenRouter terminal client built on the KiraBridge adapter"
 requires-python = ">=3.11"
-dependencies = ["kirabridge==0.8.0rc83"]
+# Installed hosts supply the adapter in the same interpreter as KirOS.
+dependencies = []
 
 [project.scripts]
 kiros = "kiros.launcher:main"
 
 [dependency-groups]
-dev = ["pytest>=8,<10", "pytest-asyncio>=1,<2", "ruff>=0.14,<1"]
+dev = ["kirabridge", "pytest>=8,<10", "pytest-asyncio>=1,<2", "ruff>=0.14,<1"]
 
 [tool.uv.sources]
-kirabridge = { git = "https://github.com/landjunge/KiraBridge.git", rev = "e39b14aca6d06730c49c42bc8a9c96649d94c6cf" }
+kirabridge = { git = "https://github.com/landjunge/KiraBridge.git", rev = "83c1b67d0011e0e76733ae43b4cdce800b2968c2" }
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
