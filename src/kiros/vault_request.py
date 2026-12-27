@@ -1,4 +1,5 @@
 """Owner-reviewed vault request envelope; no provider dispatch or key access."""
+
 from __future__ import annotations
 
 import argparse
@@ -73,7 +74,8 @@ def status(root: Path, request_id: str) -> dict:
     if not path.exists():
         return {
             "request_id": request_id,
-            "state": "outcome_unconfirmed" if (folder / "started.json").exists()
+            "state": "outcome_unconfirmed"
+            if (folder / "started.json").exists()
             else "awaiting_owner_review",
         }
     _private(path, directory=False)
@@ -86,23 +88,33 @@ def status(root: Path, request_id: str) -> dict:
     _private(request_file, directory=False)
     request = json.loads(request_file.read_text())
     body = {
-        "model": request["model"], "messages": [{"role": "user", "content": request["prompt"]}],
-        "max_tokens": 128, "provider": {"allow_fallbacks": False,
-        "max_price": {"prompt": 0, "completion": 0, "request": 0}},
+        "model": request["model"],
+        "messages": [{"role": "user", "content": request["prompt"]}],
+        "max_tokens": 128,
+        "provider": {
+            "allow_fallbacks": False,
+            "max_price": {"prompt": 0, "completion": 0, "request": 0},
+        },
     }
-    expected_hash = hashlib.sha256(json.dumps(
-        body, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode()).hexdigest()
-    if (set(receipt) != {"request_id", "state", "model", "generation",
-                         "cost_microusd", "answer", "request_hash"}
-        or receipt["request_id"] != request_id or receipt["state"] != "settled"
-        or receipt["model"] not in MODELS or receipt["model"] != request["model"]
-        or receipt["request_hash"] != expected_hash or request["id"] != request_id
+    expected_hash = hashlib.sha256(
+        json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
+    if (
+        set(receipt)
+        != {"request_id", "state", "model", "generation", "cost_microusd", "answer", "request_hash"}
+        or receipt["request_id"] != request_id
+        or receipt["state"] != "settled"
+        or receipt["model"] not in MODELS
+        or receipt["model"] != request["model"]
+        or receipt["request_hash"] != expected_hash
+        or request["id"] != request_id
         or type(receipt["cost_microusd"]) is not int
         or receipt["cost_microusd"] != 0
         or not isinstance(receipt["generation"], str)
         or not re.fullmatch("gen-[A-Za-z0-9-]{1,96}", receipt["generation"])
-        or not isinstance(receipt["answer"], str) or "sk-" in receipt["answer"]):
+        or not isinstance(receipt["answer"], str)
+        or "sk-" in receipt["answer"]
+    ):
         raise ValueError("Invalid receipt.")
     return receipt
 
