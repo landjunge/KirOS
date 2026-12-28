@@ -127,12 +127,22 @@ def public(job):
 
 
 def check(job):
-    validate(job)
+    spec = validate(job)
+    inactive(job)
+    if spec["cli"] == "kiros" and spec["role"] == "worker":
+        direct_pty.resolve(spec["team_id"], spec["member_id"])
     result = asyncio.run(
         direct_access.preflight(
             direct_runner.remaining(job), settings().get("principal", "local"), prepare=True
         )
     )
+    if result["state"] == "prepared":
+        from kiros.coordinator import load_bridge_config
+
+        policy = load_bridge_config().principals.get("kiros")
+        if not policy or spec["api"] not in policy.agents:
+            result["state"] = "blocked"
+            result["blockers"].append("worker_principal_unavailable")
     if direct_access.capacity()["state"] != "available":
         result["state"] = "blocked"
         result["blockers"].append("capacity_unavailable")
@@ -157,6 +167,7 @@ def launch(store, job):
         extra["reply_to"] = job.get("checkpoint") or board["last"]["event_id"]
     else:
         require(not board["found"], "worker.exists")
+        require(board["revision"] == job["context"]["owner"]["revision"], "worker.context_changed")
     require(
         not any(
             s["state"] not in ("pending", "completed", "cancelled", "failed", "blocked")
@@ -164,7 +175,6 @@ def launch(store, job):
         ),
         "worker.unknown",
     )
-    direct_runner.save(store, job, "assigning")
     publish(
         job,
         "reassigned" if extra else "assigned",
@@ -232,6 +242,9 @@ def replace(store, job, action, data):
             ),
             "worker.unknown",
         )
+        require(len(job["steps"]) <= spec["max_steps"], "worker.step_limit")
+        if job["steps"][-1]["state"] == "pending" and "order" in data:
+            job["steps"][-1]["prompt"] = clean(data["order"], 4000)
         if job["steps"][-1]["state"] not in ("pending", "completed"):
             require(len(job["steps"]) < spec["max_steps"])
             job["steps"].extend(worker.make_steps([clean(data["order"], 4000)]))
@@ -246,6 +259,15 @@ def replace(store, job, action, data):
     else:
         require(job["state"] in ("configured", "blocked"))
         require(not history(job)["found"])
+        if "context" in data:
+            current = context(job["context"]["source"]["id"])
+            require(
+                current == data["context"]
+                and current["owner"]["id"] == job["context"]["owner"]["id"]
+                and current["owner"]["workspace_id"] == job["context"]["owner"]["workspace_id"],
+                "worker.context_changed",
+            )
+            job["context"] = current
         job["session_id"] = uuid.uuid4().hex
     inactive({"direct": spec})
     member(spec, create=True)
@@ -360,10 +382,18 @@ def dispatch(action, identity, data, args=None):
         except KirosError:
             pass
         report["capacity"] = direct_access.capacity()
-        if board["assignment"] and board["assignment"]["session_id"] != job["session_id"]:
+        if (
+            board["assignment"]
+            and board["assignment"]["session_id"] != job["session_id"]
+            and board["assignment"]["generation"] >= job["generation"]
+        ):
             report["state"] = "superseded"
         report["recent"] = board["events"][-10:]
-        if board["last"] and board["last"]["event"] == "verified":
+        if (
+            board["last"]
+            and board["last"]["session_id"] == job["session_id"]
+            and board["last"]["event"] == "verified"
+        ):
             report["state"] = "verified"
         try:
             report["live"] = direct_pty.status(
@@ -373,6 +403,12 @@ def dispatch(action, identity, data, args=None):
             report["live"] = None
         if not report["live"] and report["state"] in (
             "running",
+            "starting",
+            "checkpoint",
+            "approval",
+            "resumed",
+            "queued",
+            "created",
             "dispatching",
             "ready",
             "waiting",
@@ -432,6 +468,10 @@ def invoke(args, data):
         peer = settings().get("owner_ssh")
         require(peer and args.action != "serve")
         identity = args.identity
+        if args.action == "switch" and "context" in data:
+            bound = context(data["context"]["source"]["id"])
+            require(data["context"] == bound, "worker.context_changed")
+            data = {**data, "context": dict.fromkeys(("owner", "source"), bound["owner"])}
         if args.action in ("configure", "context"):
             bound = context(data["thread"] if args.action == "configure" else identity)
             identity = bound["owner"]["id"]

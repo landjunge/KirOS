@@ -4,7 +4,7 @@ import asyncio
 
 from kiros import coordinator, team_work, worker
 from kiros.direct_board import clean, history, publish, require, settings
-from kiros.direct_runner import evidence, save
+from kiros.direct_runner import evidence, outstanding, save
 
 
 async def observe_original(step):
@@ -32,8 +32,16 @@ def reconcile(store, job):
     if last["event"] in ("result", "verified", "failed", "stopped"):
         save(store, job, "result" if last["event"] == "verified" else last["event"])
         return
-    require(job["state"] not in ("configured", "blocked"), "worker.plan")
-    pending = [s for s in job["steps"] if s["state"] not in ("completed", "pending")]
+    if job["state"] in ("configured", "blocked"):
+        require(last["event"] in ("assigned", "reassigned"), "worker.unknown")
+        publish(job, "failed", "Confirmed interruption before PTY launch", snapshot=board)
+        return save(store, job, "failed")
+    pending = [
+        s
+        for s in job["steps"]
+        if s.get("generation", 1) == job["generation"]
+        and s["state"] not in ("completed", "pending", "failed", "blocked", "cancelled")
+    ]
     require(len(pending) <= 1, "worker.unknown")
     if pending:
         step = pending[0]
@@ -44,18 +52,7 @@ def reconcile(store, job):
             step["answer"] = clean(step["answer"])
         store.save(job)
     final = job["steps"][-1]
-    require(
-        not any(
-            r["generation"] == job["generation"]
-            and r["event"] in ("answer", "change")
-            and not any(
-                e["event"] == "applied" and e.get("reply_to") == r["event_id"]
-                for e in board["events"]
-            )
-            for r in board["events"]
-        ),
-        "worker.change_pending",
-    )
+    require(not outstanding(job, board), "worker.change_pending")
     if final["state"] == "completed" and not final["answer"].startswith("QUESTION:"):
         require(final.get("selected_model") == job["model"], "worker.profile")
         publish(job, "result", final["answer"], snapshot=board, **evidence(final))

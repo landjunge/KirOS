@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import time
+from contextlib import ExitStack
 from decimal import ROUND_CEILING, Decimal
 
 from kiros import coordinator, direct_access, direct_pty, team_work, worker
@@ -59,6 +60,12 @@ def evidence(step):
 
 
 def instructions(job):
+    turns = []
+    for step in job["steps"]:
+        if step["state"] in ("completed", "pending"):
+            turns.append({k: step[k] for k in ("prompt", "answer") if k in step})
+        if step["state"] == "pending":
+            break
     spec = job["direct"]
     text = json.dumps(
         dict(
@@ -69,7 +76,7 @@ def instructions(job):
             if spec.get("include_thread") is True
             else None,
             skills=spec.get("skills", {}),
-            turns=[{k: s[k] for k in ("prompt", "answer") if k in s} for s in job["steps"]],
+            turns=turns,
         ),
         ensure_ascii=False,
     )
@@ -135,7 +142,7 @@ async def turn(store, job, step, invoke, check):
         tools=tuple(spec["tools"]),
         task_id=step["task_id"],
     )
-    step.update(state="uncertain", free=check["free_confirmed"])
+    step.update(state="uncertain", generation=job["generation"], free=check["free_confirmed"])
     save(store, job, "dispatching")
     task = await invoke("task_request", request)
     deadline = time.monotonic() + worker.TURN_TIMEOUT + coordinator.TURN_GRACE
@@ -168,6 +175,16 @@ async def turn(store, job, step, invoke, check):
         task = await invoke("task_get", {"task_id": step["task_id"]})
 
 
+def outstanding(job, board):
+    applied = {r.get("reply_to") for r in board["events"] if r["event"] == "applied"}
+    return any(
+        r["event"] in ("answer", "change")
+        and r["event_id"] not in applied
+        and r["generation"] == job["generation"]
+        for r in board["events"]
+    )
+
+
 async def execute(store, job):
     deadline = time.monotonic() + 3600
     while time.monotonic() < deadline:
@@ -182,19 +199,14 @@ async def execute(store, job):
         if not step:
             final = job["steps"][-1]
             board = history(job)
-            require(
-                not any(
-                    r["event"] in ("answer", "change")
-                    and not any(
-                        a.get("reply_to") == r["event_id"] and a["event"] == "applied"
-                        for a in board["events"]
-                    )
-                    for r in board["events"]
-                    if r["generation"] == job["generation"]
-                ),
-                "worker.change_pending",
-            )
-            publish(job, "result", final["answer"], snapshot=board, **evidence(final))
+            if outstanding(job, board):
+                continue
+            try:
+                publish(job, "result", final["answer"], snapshot=board, **evidence(final))
+            except KirosError as exc:
+                if exc.key == "worker.revision_conflict" and outstanding(job, history(job)):
+                    continue
+                raise
             return save(store, job, "result")
         validate(job)
         check = await direct_access.preflight(remaining(job), "kiros")
@@ -245,7 +257,15 @@ def serve(store, args):
     while not store.read().get("pty"):
         require(time.monotonic() < deadline, "host.identity")
         time.sleep(0.05)
-    with store.writer():
+    with ExitStack() as stack:
+        while True:
+            try:
+                stack.enter_context(store.writer())
+                break
+            except KirosError as exc:
+                if exc.key != "worker.busy" or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
         job = store.read()
         require(job.get("pty") == record and job["state"] == "starting", "host.identity")
         try:

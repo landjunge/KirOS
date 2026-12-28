@@ -156,3 +156,9 @@ Importpfaden. Nach der Prüfung die bisherigen Starter sichern und die
 neuen Starter im persönlichen bin-Verzeichnis verlinken. Der Serveraufruf
 verwendet `~/.local/bin/kiros`. Bestehende Prozesse behalten ihre Umgebung.
 Für die Rückkehr zum vorherigen Stand die gesicherten Starter wiederherstellen.
+
+Wenn seit der Konfiguration eine andere Whiteboard-Revision entstanden ist,
+`context` erneut prüfen und die bestätigte Bindung als Feld `context` an
+`switch` übergeben. So bleibt die Work-ID erhalten. Für eine bereits
+gestartete Zuweisung ist diese Änderung gesperrt. Die Rückkehr aus einer
+Pause setzt die Übernahme eines `resume`-Ereignisses voraus.

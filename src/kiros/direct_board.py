@@ -169,6 +169,8 @@ def publish(job, kind, content, *, snapshot=None, operation=None, **extra):
         )
     except Exception:
         receipt = owner("command.operation", {"operation_id": op})
+        if receipt.get("found") is False and history(job)["revision"] != board["revision"]:
+            raise KirosError("worker.revision_conflict") from None
         require(receipt.get("state") == "complete", "worker.unconfirmed")
         answer = receipt["result"]
     entry = answer["entry"]

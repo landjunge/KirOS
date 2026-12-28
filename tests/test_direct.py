@@ -255,3 +255,68 @@ def test_recovery_requires_confirmed_end(board, monkeypatch):
     direct_board.publish(store.read(), "reassigned", "Task", reply_to=end["event_id"])
     with pytest.raises(KirosError):
         direct.dispatch("recover", "Work", data)
+
+
+def test_pending_step_separation(board):
+    store, _ = board
+    job = store.read()
+    job["steps"].extend(direct.worker.make_steps(["Followup one", "Followup two"]))
+    assert "Followup" not in direct_runner.instructions(job)
+    job["steps"][0].update(state="completed", answer="First answer")
+    prompt = direct_runner.instructions(job)
+    assert "First answer" in prompt and "Followup one" in prompt and "Followup two" not in prompt
+
+
+def test_stale_assignment_does_not_lock_job(board, monkeypatch):
+    store, _ = board
+    job = store.read()
+    monkeypatch.setattr(direct, "check", lambda j: dict(state="prepared", budget={}))
+    monkeypatch.setattr(direct, "history", lambda j: dict(found=False, revision=999))
+    with pytest.raises(KirosError) as err:
+        direct.launch(store, job)
+    assert err.value.key == "worker.context_changed"
+    assert store.read()["state"] == "configured"
+
+
+def test_invalid_credential_is_never_projected(board):
+    store, _ = board
+    job = store.read()
+    job["direct"]["credential_ref"] = "sensitive-reference"
+    assert "sensitive-reference" not in str(direct.public(job))
+
+
+async def test_change_during_final_read_prevents_premature_result(board, monkeypatch):
+    store, _ = board
+    job = store.read()
+    job.update(accepted=True, state="checkpoint")
+    job["steps"][0].update(state="completed", answer="Test")
+    for kind in ("assigned", "delivered", "accepted", "active"):
+        direct_board.publish(job, kind, kind)
+    original = direct_runner.history
+    inserted = False
+
+    def read(job):
+        nonlocal inserted
+        status = original(job)
+        if not inserted:
+            inserted = True
+            direct.control(
+                job,
+                "stop",
+                dict(
+                    operation_id="interrupt",
+                    session_id=job["session_id"],
+                    generation=job["generation"],
+                ),
+            )
+        return status
+
+    monkeypatch.setattr(direct_runner, "history", read)
+    await direct_runner.execute(store, job)
+    assert job["state"] == "stopped"
+    assert [r["event"] for r in original(job)["events"]][-4:] == [
+        "change",
+        "received",
+        "applied",
+        "stopped",
+    ]
