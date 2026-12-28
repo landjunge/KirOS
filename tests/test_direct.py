@@ -320,3 +320,19 @@ async def test_change_during_final_read_prevents_premature_result(board, monkeyp
         "applied",
         "stopped",
     ]
+
+
+def test_local_account_grant_preserves_exact_reference(board, monkeypatch):
+    from kiros import accounts
+
+    _, data = board
+    monkeypatch.setattr(accounts, "_clipboard", lambda: b"test-only")
+    monkeypatch.setattr(accounts, "_item", lambda *args: True)
+    receipt = accounts.add("openrouter", "work", "clipboard")
+    policy = direct_plan.settings()["grants"]["demo"]
+    policy.update(provider="openrouter", access_id="work", credential_ref=receipt["credential_ref"])
+    assert direct_plan.grant("demo", data["context"])["credential_ref"] == "kiros:openrouter:work"
+    for ref in ("kiros:openrouter:someone", "4allpass:openrouter", "env:OPENROUTER_API_KEY"):
+        policy["credential_ref"] = ref
+        with pytest.raises(KirosError):
+            direct_plan.grant("demo", data["context"])

@@ -21,7 +21,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "worker.sent": "Übergabe nicht erneut senden. TeamWork-Beleg prüfen.",
         "worker.binding": "Ursprünglichen Ordner, Zugang und Sitzung verwenden.",
         "worker.interrupted": "Warten abgebrochen. Der Auftrag kann weiterlaufen.",
-        "worker.vault": "Kein Versand über OpenCode. Eigene 4AllPass-Route für KirOS binden.",
+        "worker.vault": "Kein Versand über OpenCode. KirOS-Konto oder 4AllPass-Route binden.",
         "worker.catalog": "Kein wählbares Modell. Freigabe und TollGate-Katalog prüfen.",
         "engine.missing": "KiraBridge stellt KirOS kein freigegebenes API-Profil bereit.",
         "engine.old": "Diese KiraBridge-Version nennt noch keine wählbaren Modelle; "
@@ -87,7 +87,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "--instructions-file und --allow-tool gelten nur für Einzelaufträge.",
         "order.tool_unavailable": "Eine gewählte Dateioperation ist für diesen Auftrag "
         "nicht freigegeben.",
-        "help.subcommands": "Weitere Befehle: team, mcp, host, task, doctor (jeweils --help).",
+        "help.subcommands": "Befehle: account, team, mcp, host, task, doctor (jeweils --help).",
         "mcp.arguments": "Die Argumente müssen ein JSON-Objekt sein.",
         "mcp.description": "MCP-Werkzeuge des lokalen KiraBridge-Dienstes nutzen",
         "mcp.help.call": "Ein Werkzeug mit JSON-Argumenten aufrufen",
@@ -334,7 +334,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "worker.sent": "Do not resend. Inspect the TeamWork receipt.",
         "worker.binding": "Use the original folder, identity and session.",
         "worker.interrupted": "Stopped waiting. The task may still run.",
-        "worker.vault": "No dispatch via OpenCode. Bind a dedicated KirOS route in 4AllPass.",
+        "worker.vault": "No dispatch via OpenCode. Bind a local KirOS account or a 4AllPass route.",
         "worker.catalog": "No selectable model. Check grants and the TollGate catalog.",
         "engine.missing": "KiraBridge provides no permitted API profile for KirOS.",
         "engine.old": "This KiraBridge version lists no selectable models yet; please update.",
@@ -397,7 +397,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "order.usage": "An order requires a valid --order-id and --principal. "
         "--instructions-file and --allow-tool apply only to single orders.",
         "order.tool_unavailable": "A selected file operation is unavailable for this order.",
-        "help.subcommands": "More commands: team, mcp, host, task, doctor (each with --help).",
+        "help.subcommands": "Commands: account, team, mcp, host, task, doctor (each with --help).",
         "mcp.arguments": "The arguments must be a JSON object.",
         "mcp.description": "Use the MCP tools of the local KiraBridge service",
         "mcp.help.call": "Call one tool with JSON arguments",

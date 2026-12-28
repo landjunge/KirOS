@@ -16,6 +16,10 @@ def main(argv: list[str] | None = None) -> int:
     if args == ["--version"]:
         print(f"kiros {__version__}")
         return 0
+    if args and args[0] == "account":
+        from kiros.accounts import run
+
+        return run(args[1:])
     if args and args[0] == "worker":
         from kiros.direct import run
 

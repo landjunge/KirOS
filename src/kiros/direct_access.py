@@ -16,11 +16,9 @@ from decimal import ROUND_CEILING, Decimal, InvalidOperation
 from pathlib import Path
 from uuid import UUID
 
-from kiros import __version__, coordinator, host, host_session, team_work, worker
+from kiros import __version__, accounts, coordinator, host, host_session, team_work, worker
 from kiros.config import MODEL_ID
 from kiros.errors import KirosError
-
-_VAULT = re.compile(r"4allpass:[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,94}")
 
 
 def _memory():
@@ -371,7 +369,7 @@ def _check_binding(spec, config, profile, ids, session, prepare, blockers):
         or not isinstance(access, str)
         or not access
         or not isinstance(ref, str)
-        or not _VAULT.fullmatch(ref)
+        or not accounts.matches(spec.get("provider"), access, ref)
         or lane.accounts.get(access) != ref
         or list(lane.accounts.values()).count(ref) != 1
     ):
@@ -381,6 +379,8 @@ def _check_binding(spec, config, profile, ids, session, prepare, blockers):
         not route
         or len(route.sources) != 1
         or route.sources[0].reference != ref
+        or getattr(route.sources[0], "fallback_on", ())
+        or getattr(profile, "openrouter_auto_free", False)
         or profile.openrouter_fallback_models
     ):
         blockers.append("credential_route_unavailable")

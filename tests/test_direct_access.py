@@ -16,7 +16,7 @@ from kiros import direct_access as access
 def endpoint(monkeypatch):
     team, member = str(uuid4()), str(uuid4())
     model = "example/text:free"
-    ref = "4allpass:openrouter.test"
+    ref = "4allpass:" + "ab" * 32
     session = "kiros#7"
     spec = dict(
         cli="kiros",
@@ -352,3 +352,34 @@ async def test_named_access_before_pty_needs_exact_owner_quote(endpoint):
     quote["worker_access"] = proof
     assert (await access.preflight(endpoint.spec, "kiros", prepare=True))["state"] == "prepared"
     assert (await access.preflight(endpoint.spec, "kiros"))["state"] == "blocked"
+
+
+async def test_local_worker_requires_exact_alias_route_and_active_grant(endpoint, monkeypatch):
+    from kiros import accounts
+
+    ref = "kiros:openrouter:work"
+    route = endpoint.profile.openrouter_credential_routes[endpoint.spec["model"]]
+    endpoint.spec["credential_ref"] = ref
+    endpoint.lane.accounts["work"] = ref
+    route.sources[0].reference = ref
+    assert (
+        "credential_scope_unconfirmed"
+        in (await access.preflight(endpoint.spec, "kiros"))["blockers"]
+    )
+    monkeypatch.setattr(accounts, "_clipboard", lambda: b"test-only")
+    monkeypatch.setattr(accounts, "_item", lambda *args: True)
+    accounts.add("openrouter", "work", "clipboard")
+    assert (await access.preflight(endpoint.spec, "kiros", prepare=True))["state"] == "prepared"
+    assert (await access.preflight(endpoint.spec, "kiros"))["state"] == "ready"
+    route.sources[0].fallback_on = ["unavailable"]
+    assert (
+        "credential_route_unavailable"
+        in (await access.preflight(endpoint.spec, "kiros"))["blockers"]
+    )
+    route.sources[0].fallback_on = []
+    endpoint.spec["access_id"] = "other"
+    endpoint.lane.accounts = {"other": ref}
+    assert (
+        "credential_scope_unconfirmed"
+        in (await access.preflight(endpoint.spec, "kiros"))["blockers"]
+    )

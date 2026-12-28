@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from uuid import UUID, uuid4, uuid5
 
-from kiros import host, worker
+from kiros import accounts, host, worker
 from kiros.direct_board import clean, context, digest, history, require, settings
 from kiros.worker_store import now
 
@@ -75,7 +75,7 @@ def grant(key, binding):
     )
     if "credential_ref" in spec:
         require(
-            re.fullmatch(r"4allpass:[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,94}", spec["credential_ref"]),
+            accounts.matches(spec.get("provider"), spec.get("access_id"), spec["credential_ref"]),
             "worker.vault",
         )
     if "project_id" in spec:

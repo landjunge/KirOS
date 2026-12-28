@@ -183,6 +183,19 @@ Terminal reads fetch the requested suffix from disk. A failed read reports an er
 
 Connection, submission and polling share one turn deadline. Expiry leaves the task unconfirmed and never retries it.
 
+### OpenRouter accounts
+
+Choose one source for each name. KirOS never asks you to paste an API key into the terminal.
+
+- **Aus Zwischenablage übernehmen** (Import from clipboard) works independently of the 4AllPass app. Copy your OpenRouter API key, then run `kiros account add --provider openrouter --account work --source clipboard`. The command reads the clipboard once and leaves it unchanged. Clear the clipboard afterward if needed.
+- **Aus 4AllPass auswählen** (Select from 4AllPass) uses a public account reference. Run `kiros account choices` to see the names that KiraBridge can confirm in TollGate, then select one with `kiros account add --account NAME --source 4allpass`. If you already have the public reference, use `kiros account add --provider openrouter --account shared --source 4allpass --reference "4allpass:PUBLIC_ID"`, replacing `PUBLIC_ID` with its 64 lowercase hexadecimal characters. 4AllPass retains control of protected use.
+
+On macOS, local keys go into Keychain. On Linux, clipboard import needs a graphical session with `wl-paste` (Wayland) or `xclip` (X11), plus `secret-tool` and an available Secret Service. If storage is unavailable, the import fails. Each host has its own local store. Existing names stay unchanged. Choose a new name to register another account.
+
+`kiros account list` shows account names and public references. `kiros account status --account work` checks local storage availability without contacting the provider. The CLI keeps metadata beside `config.toml` in `accounts/openrouter.json`. Account setup grants no additional permissions and changes no budgets.
+
+For chat, use `kiros --api PROFILE` with the authorized KiraBridge alias that routes to your selected reference, for example `kiros:openrouter:work`. A direct worker also requires the matching access ID (`work` in this example), an approved model and the corresponding TollGate lane. Use a KiraBridge version with KirOS local account support. The source pin above predates this integration.
+
 ## Documentation
 
 [Worker guide (German)](docs/WORKER.md) · [CLI reference](docs/UI-SCHEMA.md#foreground-worker). Check a route with `kiros doctor`, preview steps with `kiros task preview` and recover with `kiros task resume`.
