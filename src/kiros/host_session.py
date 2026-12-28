@@ -28,6 +28,7 @@ import select
 import signal
 import stat
 import struct
+import sys
 import termios
 import time
 from contextlib import contextmanager
@@ -438,6 +439,7 @@ class HostSession:
         self.command = command
         self.cwd = cwd
         self.owner = owner
+        self.owner_confirmed = False
         self.origin = None
         self.bridge_session = bridge_session
         self.started = time.time()
@@ -609,6 +611,7 @@ class HostSession:
             "team_id": self.team_id,
             "member_id": self.member_id,
             "owner": self.owner,
+            **({"owner_confirmed": True} if self.owner_confirmed and self.running else {}),
             "bridge_session": self.bridge_session,
             **({"origin": self.origin.copy()} if self.origin is not None else {}),
             "pid": self.pid,
@@ -833,6 +836,34 @@ def _serve_request(session: HostSession, request: dict, log: Path) -> dict:
         rows = read_registry()
         if not any(row.get("state") == "running" and _same_process(row, session) for row in rows):
             return {"error": "host.session_conflict"}
+        # A distinct verb also fails closed on pre-worker supervisors.
+        if request.get("action") == "stop_direct":
+            expected = request.get("expected")
+            current = session.record()
+            if (
+                not (current.get("origin") or {}).get("work_id")
+                or not isinstance(expected, dict)
+                or any(
+                    expected.get(key) != current.get(key)
+                    for key in (
+                        "id",
+                        "generation",
+                        "pid",
+                        "origin",
+                        "team_id",
+                        "member_id",
+                        "command",
+                        "cwd",
+                        "owner",
+                        "bridge_session",
+                        "cli",
+                    )
+                )
+                or not any(all(row.get(k) == v for k, v in expected.items()) for row in rows)
+            ):
+                return {"error": "host.session_conflict"}
+            session.terminate()
+            return session.record()
         # Keep the verified generation reserved through the nonblocking write.
         if request.get("action") == "write":
             text = request.get("text", "")
@@ -908,6 +939,10 @@ def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> in
         origin=record.get("origin"),
     )
     try:
+        if (record.get("origin") or {}).get("work_id"):
+            from kiros.direct_pty import bind_process
+
+            bind_process(session, record.get("issued_worker"))
         with _registry_lock():
             records = read_registry()
             for index, item in enumerate(records):
@@ -934,12 +969,20 @@ def supervisor_main(record: dict, command: list[str], cwd: str, env: dict) -> in
     sock = socket_path(session.id)
     log = log_path(session.id)
     log.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return_code = 0
     with open(log, "ab", buffering=0) as log_handle:
         try:
             asyncio.run(_supervise(session, sock, log_handle))
         except KeyboardInterrupt:
             session.terminate()
-    return 0
+        finally:
+            if record.get("issued_worker") and not session.running:
+                from kiros.direct_pty import finish
+
+                if not finish(session):
+                    print("host.worker_end_unconfirmed", file=sys.stderr)
+                    return_code = 2
+    return return_code
 
 
 def client_request(
