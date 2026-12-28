@@ -23,15 +23,7 @@
 <!-- README-MEDIA:START -->
 ## Einblicke
 
-Echte macOS-Aufnahmen vom 26. Dezember 2026. Ein Klick öffnet das Original in voller Größe. Die Bilder werden bei UI-Updates ersetzt.
-
-_macOS 0.8.0 RC91 · leere Teamübersicht; weitere Sitzungsansichten folgen._
-
-<p align="center">
-  <a href="assets/readme/media/kiros-01-overview.png" title="Teamübersicht"><img src="assets/readme/media/kiros-01-overview.png" alt="Teamübersicht" width="220"></a>
-</p>
-
-Weitere Ansichten werden ergänzt.
+_Aktuelle Aufnahmen mit befüllten Beispielteams und Sitzungen folgen._
 
 <!-- README-MEDIA:END -->
 
