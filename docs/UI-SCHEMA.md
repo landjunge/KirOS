@@ -243,3 +243,11 @@ envelope with `version: 1` and either `result` or a safe error code.
 
 Coverage lives in tests/test_direct*.py. Cross-package checks require the
 ThreadDesk source tree with the worker command contract on the interpreter path.
+
+### Sitzungsgebundener Arbeitszugang
+
+Vor dem Start verlangt KirOS bei session_required eine aktuelle, zum gespeicherten
+Teammitglied passende worker_access-Auskunft mit Profil, Modell und Werkzeugfreigabe.
+Im laufenden Auftrag muss die Bridge die Sitzung selbst als verified bestätigen.
+Eine ausstehende Nachricht bleibt nach Transportende bis zur einmaligen Übernahme
+sichtbar. Die Übernahme prüft weiterhin Revision und Empfänger.

@@ -212,6 +212,15 @@ def _team_entry_available(entry: dict) -> bool:
     active = entry.get("delivery_active")
     pending = entry.get("counts_toward_pending")
     awaiting = entry.get("awaiting_ack")
+    # Current team inboxes keep unread mail pending after transport completion.
+    # This still requires the separate revision-bound, single-use turn claim.
+    if active is False and pending is True and awaiting is True:
+        return (
+            entry.get("execution_state") == "queued"
+            and entry.get("state") == "queued"
+            and entry.get("history_preserved") is True
+            and bool(entry.get("revision"))
+        )
     return (active is True and pending is True and awaiting is True) or (
         active is False and pending is False and awaiting is False
     )
