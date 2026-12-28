@@ -458,6 +458,11 @@ def _launch(args, team, member, attempt):
             ):
                 raise KirosError("host.session_conflict")
             session_id = bridge_session
+            if attempt.get("direct_worker"):
+                from kiros.direct_pty import worker_command
+
+                command = worker_command(command, env, attempt["origin"], session_id)
+                record = {**record, "issued_worker": attempt.get("issued") == session_id}
             record = {**record, "command": command}
         except BridgeError as error:
             if error.code == "session_already_running":

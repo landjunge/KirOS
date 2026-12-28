@@ -215,3 +215,31 @@ read-only TollGate catalog. This diagnostic can confirm selection only.
 `selection_verified` and `dispatch_verified` are separate. A blocked route
 returns exit 2 even when selection succeeds. RC101's legacy macOS Keychain
 route may use OpenCode and is blocked for both chat and task submission.
+
+## Direct Worker CLI v1
+
+The console entry point exposes `kiros worker`. Each command emits one JSON
+envelope with `version: 1` and either `result` or a safe error code.
+[Operator reference](DIRECT.md) covers the request, installation and boundaries.
+
+* `inventory`, `capacity`, `context THREAD` and `placement THREAD` discover
+  authorized resources, current load and the exact ThreadDesk binding.
+* `configure` reads JSON from stdin. `check WORK` checks the saved profile.
+  `start WORK` reserves the assignment before starting its dedicated KirOS PTY.
+  The generic macOS restriction on arbitrary headless terminal launches stays in place.
+* `status WORK` separates the journal, confirmed live PTY, usage and last ten
+  board events. `trace WORK` builds an Authority Event Envelope v1 trace.
+* `change`, `answer`, `pause`, `resume`, `stop`, `verify`, `switch` and
+  `recover` take a work ID and JSON on stdin. `reconcile WORK` checks an
+  interrupted run against its original task ID. Internal `serve` requires the
+  actual foreground PTY. Internal `rpc` carries a versioned request over SSH.
+* `configured`, `blocked`, `assigning`, `starting` and `ready` describe setup.
+  ThreadDesk records `assigned` or `reassigned`, then `delivered`, `accepted`,
+  `active`, progress, questions, checkpoints and the terminal outcome.
+  A change progresses through `received` and `applied`. A separate reviewer
+  supplies an assessment and evidence to move from `result` to `verified`.
+  Unconfirmed delivery remains `unknown`. A stopped or failed generation
+  requires explicit recovery.
+
+Coverage lives in tests/test_direct*.py. Cross-package checks require the
+ThreadDesk source tree with the worker command contract on the interpreter path.

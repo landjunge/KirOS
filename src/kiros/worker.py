@@ -610,6 +610,8 @@ def dispatch(args, config):
             )
             return 0
     store = Journal(args.job)
+    if store.path.exists() and "direct" in store.read():
+        raise KirosError("worker.plan")
     if args.action == "log":
         output(args, {"id": args.job, "events": store.read()["events"]})
         return 0
