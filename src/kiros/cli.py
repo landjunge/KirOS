@@ -641,6 +641,10 @@ def main(argv: list[str] | None = None) -> int:
     set_language(cli_lang or config.language or "de")
 
     rest = [a for i, a in enumerate(args) if a != "--lang" and (i == 0 or args[i - 1] != "--lang")]
+    if rest and rest[0] == "account":
+        from kiros.accounts import run
+
+        return run(rest[1:])
     if rest and rest[0] == "vault":
         from kiros.vault_request import run
 

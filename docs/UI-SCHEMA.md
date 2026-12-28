@@ -4,6 +4,36 @@ The KirOS Family workspace hosts its own CLI sessions. The bundled `kiros` execu
 
 Each chat turn is one `agent.execute` task for the active KiraBridge API profile. OpenRouter is the default when configured and authorized. Keys, the model list, file tools, approvals and the TollGate budget check come through KiraBridge. Chat history stays in the running process. The separate Codex pilot stores task evidence locally. [Specification](SPEC.md) · [Codex pilot](CODEX-HOST.md)
 
+## OpenRouter account setup
+
+The CLI and Family controls use the same [account command](../src/kiros/accounts.py).
+The local owner chooses a name and one source. Use 1–64 ASCII letters, digits,
+dots, underscores or hyphens, beginning with a letter or digit. The prefix
+`sk-` is reserved for keys. Adding an existing name returns `account_exists`
+without reading the clipboard.
+
+| Control | CLI | Effect |
+| --- | --- | --- |
+| Vault choices | `kiros account choices` | List the unambiguous account names that KiraBridge confirms in TollGate. |
+| Aus 4AllPass auswählen | `kiros account add --provider openrouter --account NAME --source 4allpass [--reference REF]` | Select a listed account by name or register an explicit public `4allpass:` reference with 64 lowercase hexadecimal digits. This leaves approval with the vault. |
+| Aus Zwischenablage übernehmen | `kiros account add --provider openrouter --account NAME --source clipboard` | Read one OpenRouter key via the desktop clipboard and store it in macOS Keychain or Linux Secret Service. Requires no 4AllPass installation. |
+| Accounts | `kiros account list` | Return the configured names, providers, sources and references. |
+| Storage status | `kiros account status --account NAME` | Return `local_available` as a boolean for local storage or null for a vault entry. This check makes no provider request. |
+
+The desktop launcher can invoke `python -IB -m kiros.accounts` with the same
+subcommands. Success returns JSON with `status` set to `ok`. An error returns a
+fixed code and exit status 2. A successful import confirms local setup only.
+The owner-only metadata directory uses mode 0700 and the metadata file uses
+0600. Neither includes key material. Linux passes the key to `secret-tool`
+through stdin. macOS uses the native Security framework.
+
+`--api PROFILE` continues to select the exact Bridge alias. For a local direct
+worker the account name, `access_id` and final component of
+`kiros:openrouter:NAME` must match. KirOS checks the local registration and the
+approved Bridge lane and route. An automatic model change or second credential
+source invalidates direct admission. Existing protected 4AllPass lanes work
+without local enrollment. The two sources never substitute for each other.
+
 ## Owner-reviewed vault model route (source only)
 
 `kiros vault request --model MODEL` reads a bounded prompt from stdin and writes

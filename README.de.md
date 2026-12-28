@@ -198,3 +198,11 @@ Netzwerkpunkt Personal Use License 1.0 (siehe [LICENSE](LICENSE)).
 Wenn TollGate einen kostenpflichtigen Teilaufruf vor dem Versand sperrt, zeigt KirOS den Budgetstopp an. Frühere Schritte können bereits ausgeführt sein. KirOS lässt das Gespräch offen und sendet den gestoppten Aufruf nie automatisch erneut.
 
 An einem kompatiblen KiraBridge-Host kann ein authentifiziertes KirOS-Terminal einen ungesendeten kostenpflichtigen Schritt anhalten, während du die Freigabe in TollGate prüfst. Setze am Budgethinweis mit Eingabetaste denselben Auftrag innerhalb seiner ursprünglichen Frist fort. Frühere Tool-Ergebnisse bleiben im laufenden Gespräch.
+
+### OpenRouter-Konten einrichten
+
+**Aus Zwischenablage übernehmen** funktioniert ohne 4AllPass. Kopiere den Schlüssel und starte `kiros account add --provider openrouter --account arbeit --source clipboard`. macOS verwendet den Schlüsselbund. Linux benötigt eine grafische Sitzung mit wl-paste oder xclip und einen verfügbaren Secret Service mit secret-tool. Die Zwischenablage bleibt unverändert. Lösche den Inhalt anschließend bei Bedarf.
+
+**Aus 4AllPass auswählen** zeigt über `kiros account choices` die von KiraBridge und TollGate bestätigten Konten. Wähle eines mit `kiros account add --account NAME --source 4allpass`. Der Schlüssel bleibt im Tresor.
+
+`kiros account list` zeigt nur Kontometadaten. Für `kiros --api PROFIL` muss der freigegebene Bridge-Alias zum eingerichteten Konto passen. Die lokale Referenz für das Beispiel lautet `kiros:openrouter:arbeit`. Eine Einrichtung erteilt keine Modellfreigabe. Worker benötigen weiterhin ihre Sitzungsbindung und ihr TollGate-Budget.
