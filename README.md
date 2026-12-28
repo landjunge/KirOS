@@ -23,15 +23,7 @@
 <!-- README-MEDIA:START -->
 ## Screenshots
 
-Actual macOS screenshots from 26 December 2026. Image previews open the full-size originals. The screenshots will be replaced as the UI is updated.
-
-_macOS 0.8.0 RC91 · empty team overview; further session views will follow._
-
-<p align="center">
-  <a href="assets/readme/media/kiros-01-overview.png" title="Team overview"><img src="assets/readme/media/kiros-01-overview.png" alt="Team overview" width="220"></a>
-</p>
-
-Additional views are being prepared.
+_Updated screenshots showing active example teams and sessions will follow._
 
 <!-- README-MEDIA:END -->
 
