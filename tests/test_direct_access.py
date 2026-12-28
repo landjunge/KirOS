@@ -332,3 +332,23 @@ async def test_auth_and_permissions_unknown_never_ready(endpoint):
         "workspace_not_authorized",
     }
     assert "task_request" not in endpoint.calls
+
+
+async def test_named_access_before_pty_needs_exact_owner_quote(endpoint):
+    endpoint.snapshot["session_whoami"]["session"] = None
+    endpoint.data.update(authentication_status="session_required", selectable_models=[])
+    endpoint.spec["tools"] = ["file.read"]
+    quote = endpoint.snapshot["team_kiros_models"]
+    proof = dict(state="available", profile="approved", model=endpoint.spec["model"], tools=True)
+    for wrong in (
+        {},
+        {"state": "unknown"},
+        {"profile": "other"},
+        {"model": "other"},
+        {"tools": False},
+    ):
+        quote["worker_access"] = {**proof, **wrong} if wrong else {}
+        assert (await access.preflight(endpoint.spec, "kiros", prepare=True))["state"] == "blocked"
+    quote["worker_access"] = proof
+    assert (await access.preflight(endpoint.spec, "kiros", prepare=True))["state"] == "prepared"
+    assert (await access.preflight(endpoint.spec, "kiros"))["state"] == "blocked"

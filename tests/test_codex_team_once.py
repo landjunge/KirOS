@@ -512,3 +512,21 @@ def test_old_queue_shape_only_admits_an_active_request_to_claim():
         assert not coordinator._team_entry_available({k: v for k, v in entry.items() if k != field})
     for field in ("archive", "counts_toward_pending", "awaiting_ack"):
         assert not coordinator._team_entry_available({**entry, field: None})
+
+
+def test_pending_team_mail_after_transport_requires_intact_queue():
+    row = dict(
+        delivery_active=False,
+        counts_toward_pending=True,
+        awaiting_ack=True,
+        hold=None,
+        withdrawal=None,
+        archive=None,
+        history_preserved=True,
+        state="queued",
+        execution_state="queued",
+        revision="original",
+    )
+    assert coordinator._team_entry_available(row)
+    for field in row:
+        assert not coordinator._team_entry_available({k: v for k, v in row.items() if k != field})

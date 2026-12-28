@@ -222,6 +222,9 @@ async def _teams(invoke, principal, ids):
 
 def _quote(row):
     result = _fields(row, "cli status credential_status reason")
+    access = row.get("worker_access")
+    if isinstance(access, dict):
+        result["worker_access"] = _fields(access, "state model tools profile")
     pricing = row.get("pricing") or {}
     result["usd_per_million"] = {
         model: _fields(pricing[model], "input output cache_read cache_write free")
@@ -420,7 +423,7 @@ def _check_binding(spec, config, profile, ids, session, prepare, blockers):
             blockers.append("session_unconfirmed")
 
 
-async def _prepare_price(invoke, principal, ids, model):
+async def _prepare_price(invoke, principal, ids, model, *, required=None):
     teams = await _teams(invoke, principal, ids)
     matches = [
         p.get("quote", {})
@@ -435,6 +438,15 @@ async def _prepare_price(invoke, principal, ids, model):
     if len(matches) != 1:
         return None
     quote = matches[0]
+    if required:
+        access = quote.get("worker_access", {})
+        if (
+            access.get("state") != "available"
+            or access.get("model") != model
+            or access.get("profile") != required["api"]
+            or (required.get("tools") and access.get("tools") is not True)
+        ):
+            return None
     if (
         quote.get("credential_status") != "configured_access"
         or quote.get("status") != "available"
@@ -551,21 +563,29 @@ async def preflight(spec, principal, config_path=None, *, prepare=False) -> dict
                 blockers.append("profile_unconfirmed")
             if spec.get("cwd") and not _inside(spec["cwd"], policy.roots):
                 blockers.append("workspace_not_authorized")
-            if info["authentication_status"] not in ("available", "authenticated", "verified"):
+            waiting = (
+                prepare and session is None and info["authentication_status"] == "session_required"
+            )
+            if not waiting and info["authentication_status"] not in (
+                "available",
+                "authenticated",
+                "verified",
+            ):
                 blockers.append("authentication_unconfirmed")
             if permission.get("approval_required") is not False:
                 blockers.append("approval_required")
             _check_binding(spec, config, profile, ids, session, prepare, blockers)
-            if any(m.get("id") == name for m in info["blocked_models"]):
+            if not waiting and any(m.get("id") == name for m in info["blocked_models"]):
                 blockers.append("model_blocked")
             model = next((m for m in info["models"] if m["id"] == name), None)
             if prepare:
-                price = await _prepare_price(invoke, principal, ids, name)
+                price = await _prepare_price(
+                    invoke, principal, ids, name, required=spec if waiting else None
+                )
             else:
                 price = model and model["usd_per_million"]
             if tools and (
-                not model
-                or not model["tools"]
+                (not waiting and (not model or not model["tools"]))
                 or not set(tools) <= set(info.get("tools", []))
                 or not set(tools) <= set(profile.openrouter_mcp_operations)
                 or not profile.openrouter_mcp_tools
