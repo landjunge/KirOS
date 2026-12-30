@@ -70,3 +70,90 @@ Run `./kiros-python -B role.py install-profile` only for first setup.
 The CLI and Automator implementations are unchanged. The review uses KirOS
 order generation, live session verification and a dedicated transport.
 This is not a global reassignment of the daemon or a background cloud session.
+
+## Family storage on macOS and Debian
+
+The existing housekeeper owns an optional, local-only storage task. It needs no
+model, accounts, remote connection or new service. Deploy the storage modules
+next to runtime.py together after review. Setup is paused. Existing profiles
+and timers are unchanged. Use the same interpreter as the housekeeper.
+
+| Command in this directory | Effect |
+| --- | --- |
+| `python3 -B runtime.py setup --storage` | Create the private storage area, initially paused. |
+| `python3 -B runtime.py status --storage` | Show allocated bytes, protected areas, held IDs, growth and warnings. |
+| `python3 -B runtime.py tick --storage` | Preview while paused. When enabled, check each approved object and record results. |
+| `python3 -B runtime.py history --storage` | Show snapshots and decisions with timestamps, reasons and removed bytes. |
+| `python3 -B runtime.py activate --storage --profile NAME` | After independent review, bind to the named existing tick. Pause before changing this selection. |
+| `python3 -B runtime.py pause --storage` | Disable automatic removal. Keep receipts and history. |
+
+On macOS, the regular `runtime.py tick --profile NAME` of an active profile
+also runs its selected storage task once per UTC day. Manual owner invocation
+works without a LaunchAgent. A scheduled invocation depends on the existing
+owner scheduler. On Debian select `observer` to run after a successful
+`observe.py` observation. No provider settings change. Installing source alone
+does not activate any task.
+
+When enabled, the existing direct `python3 -B test_runtime.py` suite also runs
+storage maintenance on completion. Explicit `test_runtime.py --storage` runs
+a rehearsal after setup. Its private scratch, browser, venv and build directories
+are separate. The suite owner only permits the exact independently recompiled
+bytecode and empty scratch areas. Failed tests, unexpected outputs and
+incomplete reviews remain for inspection. The automated test path has no
+authority over other suites or shared caches.
+
+### Boundaries and audit
+
+Only new objects created through `storage.generated` under the private
+housekeeper area can enter a removal plan. Never place projects, user data,
+credentials, archives, reports or live runtime files there. Keep evidence
+outside the object. Producers must hold `maintenance()` during backups and
+reference changes. An overlapping operation fails closed. Shared installations,
+old test environments, operator data, release trees, backup and recovery
+directories are for size reporting only. Missing measurements are null.
+Block counts may differ from free space changes on cloned or busy volumes.
+Growth of 100 MiB, or 25% with at least 1 MiB added, triggers a warning.
+A new inventory of at least 1 GiB also raises a warning.
+
+For other producers, an independent inventory owner must supply a private
+review under reviews/ for the exact generated ID. It binds the app, kind,
+recipe digest, fingerprint and checked_ns. It must attest complete coverage,
+rebuild_verified and backup_idle and supply empty links, references, processes
+and maintenance lists. Reviews expire after ten minutes. Age never selects
+an object. Program and backup generation reviews must additionally identify
+two distinct newer verified siblings, current and last_good. Missing,
+changed or referenced anchors veto removal. Existing backup generations
+are never imported. Hold stale objects for renewed review.
+
+The owner checks process access before disposal. On Linux an unprivileged scan can veto but never clear disposal.
+A complete all-user process check is mandatory. An independently reviewed maintenance caller may
+supply an inherited local SOCK_SEQPACKET pair through KIROS_STORAGE_PROBE_FD.
+Only the trusted parent may run storage_proc.answer_once on its end with
+the fixed owner home. Run this function from independently verified code,
+never from a writable client checkout. It answers a scoped nonce with busy
+or clear and has no filesystem write operation. The client checks kernel
+credentials and the target digest. No listener or privilege grant is installed.
+An unattended tick without that evidence continues to hold ambiguous objects.
+
+A private durable intent is written before unlinking verified entries.
+Each decision records the reason, allocated bytes and removal count.
+Never replay a prior intent automatically. Inspect any interrupted operation
+against its retained receipt and intent before a new decision.
+
+### Process visibility limits
+
+On macOS, the owner invokes lsof and ps without elevation. A command error,
+warning or missing process inventory vetoes disposal. A successful command can
+still omit another account's or a protected system process's descriptors.
+Use the automatic test hook only for the closed, owner-private scratch tree
+that the suite creates and never shares. Do not approve shared objects on the
+basis of that output. Where other accounts or privileged consumers may have
+access, require independent full coverage or keep the object protected.
+
+On Linux, visible processes of any UID can veto. Even a seemingly empty
+unprivileged scan cannot clear a target. The trusted caller must cover the
+host process namespace and all users. A maintenance endpoint in a restricted
+container is insufficient. Verify a busy result with a different UID holding
+a directory descriptor and a clear result only after closing the descriptor.
+The on-demand caller is separate from the scheduled observer. Without this
+caller the unprivileged Linux tick reports the hold and preserves the files.

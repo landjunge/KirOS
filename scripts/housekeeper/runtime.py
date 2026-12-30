@@ -177,6 +177,7 @@ def main():
         "action", choices=["setup", "status", "test", "activate", "pause", "run", "tick", "history"]
     )
     ap.add_argument("--profile", default="default")
+    ap.add_argument("--storage", action="store_true", help="Lokale Speicherpflege ohne Modell")
     ap.add_argument("--kind", choices=KINDS)
     ap.add_argument("--model")
     ap.add_argument("--app", choices=RULES)
@@ -191,6 +192,15 @@ def main():
     ap.add_argument("--input", type=Path, help="Freigegebener Kurzbericht, maximal 1024 Bytes")
     a = ap.parse_args()
     require(re.fullmatch("[a-z][a-z0-9-]{0,40}", a.profile), "profile")
+    if a.storage:
+        from storage import command
+
+        require(
+            a.action in ("setup", "activate", "pause", "status", "tick", "history"),
+            "storage_action",
+        )
+        print(json.dumps(command(a.action, a.profile), ensure_ascii=False))
+        return
     home = ROOT / a.profile
     home.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock = (home / "lock").open("a")
@@ -265,6 +275,13 @@ def main():
         return
     now = dt.datetime.now().astimezone()
     if a.action == "tick":
+        if p["active"] and (ROOT / ".storage-v1/enabled").is_file():
+            from storage import scheduled
+
+            try:
+                scheduled(a.profile)
+            except Exception:
+                print("storage_tick_held", file=sys.stderr)
         if not p["active"] or p["at"] == "event" or now.strftime("%H:%M") < p["at"]:
             return
         a.event = "daily-" + now.date().isoformat()

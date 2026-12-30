@@ -99,3 +99,10 @@ def observe():
 
 if __name__ == "__main__":
     observe()
+    if (Path.home() / ".local/state/kiros/housekeeper/.storage-v1/enabled").is_file():
+        try:
+            from storage import scheduled
+
+            scheduled("observer")
+        except Exception:
+            print("storage_tick_held")

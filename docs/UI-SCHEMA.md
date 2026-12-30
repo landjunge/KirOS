@@ -281,3 +281,12 @@ Teammitglied passende worker_access-Auskunft mit Profil, Modell und Werkzeugfrei
 Im laufenden Auftrag muss die Bridge die Sitzung selbst als verified bestätigen.
 Eine ausstehende Nachricht bleibt nach Transportende bis zur einmaligen Übernahme
 sichtbar. Die Übernahme prüft weiterhin Revision und Empfänger.
+
+## Housekeeper storage
+
+The existing `scripts/housekeeper/runtime.py` accepts `--storage` with
+`setup`, `status`, `history`, `activate`, `pause` and `tick`.
+JSON output separates managed bytes, protected inventories, deltas,
+warnings and removal reasons. Unknown sizes remain null. The existing
+`test_runtime.py` entry point accepts `--storage` for a managed test run.
+See [housekeeper operations](../scripts/housekeeper/README.md).

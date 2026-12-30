@@ -121,4 +121,10 @@ else:
 
 
 if __name__ == "__main__":
-    unittest.main()
+    enabled = Path.home() / ".local/state/kiros/housekeeper/.storage-v1/enabled"
+    if sys.argv[1:] == ["--storage"] or (len(sys.argv) == 1 and enabled.is_file()):
+        from storage_test_job import run
+
+        run()
+    else:
+        unittest.main()
