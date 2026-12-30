@@ -319,3 +319,27 @@ def test_observer_hook(home):
     )
     assert observed == [True]
     assert storage.command("history")[-1]["action"] == "summary"
+
+
+def test_unreadable_process_never_grants_clearance(home, monkeypatch):
+    proc = home / "proc"
+    proc.mkdir()
+    denied = proc / "101"
+    denied.mkdir()
+    held = proc / "102"
+    held.mkdir()
+    (held / "maps").write_bytes(os.fsencode(home / "candidate"))
+    real_read = Path.read_bytes
+
+    def read(path):
+        if path == denied / "maps":
+            raise PermissionError
+        return real_read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read)
+    monkeypatch.setattr(storage_proc, "Path", lambda _: proc)
+    monkeypatch.setattr(Path, "iterdir", lambda _: iter([denied, held]))
+    assert storage_proc.busy(home / "candidate", os.getuid())
+    monkeypatch.setattr(Path, "iterdir", lambda _: iter([denied]))
+    with pytest.raises(PermissionError):
+        storage_proc.busy(home / "candidate", os.getuid())

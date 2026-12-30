@@ -15,6 +15,7 @@ from pathlib import Path
 
 def busy(path, uid):
     raw = os.fsencode(path)
+    incomplete = False
     for proc in Path("/proc").iterdir():
         if not proc.name.isdecimal():
             continue
@@ -30,9 +31,14 @@ def busy(path, uid):
                 except FileNotFoundError:
                     if item.name in ("cwd", "exe") and (proc / "cmdline").read_bytes():
                         return True
+        except PermissionError:
+            # Keep looking for a definite veto. A partial scan can never grant clearance.
+            incomplete = True
         except (FileNotFoundError, ProcessLookupError):
             if proc.exists():
                 return True
+    if incomplete:
+        raise PermissionError("process_inventory_incomplete")
     return False
 
 
