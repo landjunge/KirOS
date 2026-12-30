@@ -124,10 +124,24 @@ class Profile:
         )
 
 
+@dataclass(frozen=True)
+class RuntimePins:
+    """Independent approvals, never inferred from the candidate under review."""
+
+    bridge: str
+    receipt: str
+    python: Path
+    python_sha256: str
+    abi: str
+    site_inventory: dict
+    source_inventory: dict
+
+
 class Mirror:
     """Input is a private, immutable, ownership-preserving snapshot, never the live root."""
 
-    def __init__(self, root, profile, env):
+    def __init__(self, root, profile, env, *, runtime=None):
+        self.runtime = runtime
         self.root = root.resolve(strict=True)
         info = self.root.stat()
         require(
@@ -194,6 +208,18 @@ class Mirror:
         )
         return p.read_bytes()
 
+    def _managed_python(self, path):
+        if not self.runtime or path != self.runtime.python:
+            return False
+        base = self.paths["current"].parent / "python"
+        return (
+            path.is_relative_to(base)
+            and len(path.relative_to(base).parts) == 3
+            and path.parent.name == "bin"
+            and re.fullmatch(r"cpython-[0-9.]+-[a-zA-Z0-9_.-]+", path.parent.parent.name)
+            and path.name == self.runtime.abi
+        )
+
     def interpreter(self, path):
         bindir = path.parent
         seen = set()
@@ -203,7 +229,13 @@ class Mirror:
             item = self.node(path.parent) / path.name
             if not item.is_symlink():
                 require(self.node(path).stat().st_mode & 0o100, "interpreter mode")
-                return digest(self.read(path))
+                value = digest(self.read(path))
+                if self.runtime:
+                    require(
+                        path == self.runtime.python and value == self.runtime.python_sha256,
+                        "unapproved interpreter identity",
+                    )
+                return value
             require(item.lstat().st_uid in {0, self.profile.uid}, "link owner")
             path = path.parent / item.readlink()
             require(
@@ -211,6 +243,7 @@ class Mirror:
                 and (
                     path.parent == bindir
                     or path.parent == Path("/usr/bin")
+                    or self._managed_python(path)
                     or (
                         self.profile.platform == "mac"
                         and path.is_relative_to("/Library/Frameworks/Python.framework/Versions")
@@ -290,11 +323,68 @@ class Mirror:
             )
         return release
 
+    def check_venv(self, env, python):
+        entries = []
+        for line in self.read(env / "pyvenv.cfg").decode().splitlines():
+            key, sep, value = line.partition("=")
+            require(sep and key.strip(), "venv syntax")
+            entries.append((key.strip().lower(), value.strip()))
+        cfg = unique(entries)
+        require(
+            cfg.get("home") == str(python.parent)
+            and cfg.get("include-system-site-packages") == "false"
+            and cfg.get("executable", str(python)) == str(python),
+            "venv binding",
+        )
+
+    def dependencies(self, core):
+        """Check the active Bridge environment without executing .pth or importing it."""
+        pins = self.runtime
+        require(pins and re.fullmatch(r"python3[.][0-9]+", pins.abi), "runtime pins")
+        release = self.release(pins.bridge, core, pins.receipt)
+        source = release / "source" if self.profile.platform == "mac" else release
+        env = source / ".venv"
+        self.interpreter(env / "bin/python")
+        self.check_venv(env, pins.python)
+        site = env / "lib" / pins.abi / "site-packages"
+        files = self.inventory(site)
+        require(files and files == pins.site_inventory, "site inventory")
+        require(
+            pins.source_inventory and self.inventory(source / "src") == pins.source_inventory,
+            "source inventory",
+        )
+        require(
+            "_editable_impl_kirabridge.pth" in files
+            and "kirabridge/roles.py" in pins.source_inventory
+            and "kiros/coordinator.py" in files,
+            "incomplete Bridge runtime",
+        )
+        for name in files:
+            if "/" in name or not name.endswith(".pth"):
+                continue
+            lines = self.read(site / name).decode().splitlines()
+            if name == "_virtualenv.pth":
+                require(
+                    lines == ["import _virtualenv"] and "_virtualenv.py" in files, "virtualenv hook"
+                )
+            else:
+                require(
+                    name == "_editable_impl_kirabridge.pth" and lines == [str(source / "src")],
+                    "unknown Bridge hook",
+                )
+        return site
+
     def observer(self, bridge, core, receipt_hash, python_hash):
         require(self.profile.platform == "debian", "platform")
         release = self.release(bridge, core, receipt_hash)
         python = release / ".venv/bin/python"
         require(self.interpreter(python) == python_hash, "interpreter")
+        if self.runtime:
+            require(
+                (bridge, receipt_hash) == (self.runtime.bridge, self.runtime.receipt),
+                "observer release",
+            )
+            self.dependencies(core)
         template = Path(__file__).parent / "housekeeper/kiros-hausmeister-observe.service.in"
         return template.read_text().replace("@KIROS_OBSERVER_PYTHON@", str(python))
 
@@ -330,17 +420,44 @@ class Mirror:
             for k, v in files.items()
             if k.startswith("kiros/src/kiros/") and k.endswith(".py")
         }
-        require(modules and unique(sums) == modules, "module coverage")
+        # Source export covers the two source trees and release metadata.
+        # Generated env/ and historical rollback/ require the separate full inventory.
+        exported = {
+            k: v[0]
+            for k, v in files.items()
+            if k != "SHA256SUMS"
+            and not k.startswith(("env/", "rollback/"))
+            and not ("__pycache__" in Path(k).parts and k.endswith(".pyc"))
+        }
+        require(modules and unique(sums) == exported, "source checksum coverage")
         shim = shim_bytes(root)
         require(self.read(self.paths["wrapper"], 0o700) == shim, "external wrapper")
         launcher = self.read(root / "env/bin/kiros", 0o700).decode()
         require(f"exec {root}/env/bin/python -I -B " in launcher, "direct interpreter")
-        hooks = [k for k in files if k.endswith("/kiros-direct.pth")]
+        hooks = [k for k in files if k.startswith("env/") and k.endswith(".pth")]
         require(
             len(hooks) == 1
-            and self.read(root / hooks[0]).decode().splitlines()[:2]
-            == [str(root / "kiros/src"), str(root / "td/src")],
-            "source roots",
+            and re.fullmatch(
+                r"env/lib/python3[.][0-9]+/site-packages/kiros-direct[.]pth", hooks[0]
+            ),
+            "direct hook set",
+        )
+        lines = [str(root / "kiros/src"), str(root / "td/src")]
+        if self.runtime:
+            required = {
+                "kiros/src/kiros/direct.py",
+                "kiros/src/kiros/launcher.py",
+                "td/src/threaddesk/services/commands/worker.py",
+                "td/src/threaddesk/ui/cli.py",
+            }
+            require(required <= exported.keys(), "incomplete direct sources")
+            self.check_venv(root / "env", self.runtime.python)
+            site = self.dependencies(core)
+            require(Path(hooks[0]).parts[2] == self.runtime.abi, "direct ABI")
+            lines.append(f"import site; site.addsitedir({str(site)!r})")
+        require(
+            self.read(root / hooks[0]).decode().splitlines() == lines,
+            "unapproved direct dependency",
         )
         return root
 

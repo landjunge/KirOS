@@ -179,7 +179,8 @@ class Layout(unittest.TestCase):
         self.put(root / "release.json", dict(kiros=CORE, threaddesk=TD, local_vault_sha256=vault))
         module = "kiros/src/kiros/vault_request.py"
         self.put(root / module, b"local")
-        line = f"{vault}  {module}\n".encode()
+        metadata = digest(self.local(root / "release.json").read_bytes())
+        line = f"{vault}  {module}\n{metadata}  release.json\n".encode()
         self.put(root / "SHA256SUMS", line)
         self.put(root / "env/bin/python", b"python", 0o700)
         self.put(root / "env/bin/kiros", f"exec {root}/env/bin/python -I -B demo".encode(), 0o700)
@@ -313,3 +314,306 @@ class Layout(unittest.TestCase):
             with self.assertRaises(ValueError):
                 snap.recover(self.root, self.profile, A, M, snap.fingerprint())
         self.assertFalse(list(self.root.glob("kiros-review-*")))
+
+
+class DebianTrial(unittest.TestCase):
+    def setUp(self):
+        import sys
+
+        checkout = Path(__file__).resolve().parents[1]
+        with patch.object(sys, "path", [str(checkout), *sys.path]):
+            from scripts import kiros_debian as trial
+            from scripts.kiros_layout import Mirror, RuntimePins, shim_bytes
+
+        self.trial = trial
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        base = Path(temp.name).resolve()
+        self.root = base / "image"
+        self.root.mkdir(mode=0o700)
+        home = self.home = Path("/home/example")
+        profile = Profile("debian", "test", os.getuid(), home)
+        install = home / ".config/kirabridge/install"
+        release = install / "packages" / BRIDGE
+        direct = self.direct = home / ".local/share/kiros" / f"direct-{CORE[:12]}-{TD[:12]}"
+        self.py = install / "python/cpython-3.11.15-linux-x86_64-gnu/bin/python3.11"
+        self.put(self.py, b"runtime", 0o711)
+        receipt = dict(
+            commit=BRIDGE,
+            kiros=CORE,
+            release=str(release),
+            kiros_launcher_sha256=digest(b"launcher"),
+        )
+        self.put(install / "current.json", json.dumps(receipt).encode())
+        self.put(release / ".venv/bin/kiros", b"launcher", 0o711)
+        self.local(release / ".venv/bin/python").symlink_to(self.py)
+        self.cfg = f"home = {self.py.parent}\ninclude-system-site-packages = false\n"
+        self.put(release / ".venv/pyvenv.cfg", self.cfg.encode())
+        src = release / "src"
+        self.put(src / "kirabridge/roles.py", b"roles")
+        site = self.site = release / ".venv/lib/python3.11/site-packages"
+        self.put(site / "kiros/coordinator.py", b"fixture")
+        self.put(site / "_virtualenv.pth", b"import _virtualenv")
+        self.put(site / "_virtualenv.py", b"fixture")
+        self.put(site / "_editable_impl_kirabridge.pth", str(src).encode())
+        m = Mirror(self.root, profile, {})
+        pins = RuntimePins(
+            BRIDGE,
+            digest(m.read(install / "current.json")),
+            self.py,
+            digest(b"runtime"),
+            "python3.11",
+            m.inventory(site),
+            m.inventory(src),
+        )
+        self.m = Mirror(self.root, profile, {}, runtime=pins)
+        for wrapper in (home / ".local/bin/kiros", home / ".config/kirabridge/bin/kiros"):
+            self.put(wrapper, shim_bytes(direct), 0o700)
+        self.put(direct / "release.json", json.dumps(dict(kiros=CORE, threaddesk=TD)).encode())
+        self.put(direct / "README.md", b"fixture")
+        self.put(direct / "kiros/src/kiros/direct.py", b"fixture")
+        self.put(direct / "kiros/src/kiros/launcher.py", b"fixture")
+        self.put(direct / "td/src/threaddesk/services/commands/worker.py", b"fixture")
+        self.put(direct / "td/src/threaddesk/ui/cli.py", b"fixture")
+        sums = "".join(f"{v[0]}  {k}\n" for k, v in m.inventory(direct).items())
+        self.sums = self.put(direct / "SHA256SUMS", sums.encode())
+        self.put(direct / "env/pyvenv.cfg", self.cfg.encode())
+        self.put(direct / "rollback/1", b"never execute previous wrapper")
+        self.put(
+            direct / "env/bin/kiros", f"exec {direct}/env/bin/python -I -B demo".encode(), 0o700
+        )
+        self.local(direct / "env").chmod(0o700)
+        self.local(direct / "env/bin/python").symlink_to("python3.11")
+        self.link = self.local(direct / "env/bin/python3.11")
+        self.link.symlink_to(self.py)
+        self.lines = (
+            f"{direct}/kiros/src\n{direct}/td/src\nimport site; site.addsitedir('{site}')\n"
+        )
+        self.hook = self.put(
+            direct / "env/lib/python3.11/site-packages/kiros-direct.pth", self.lines.encode()
+        )
+        self.work = home / ".local/state/kiros/hausmeister-490"
+        units = home / ".config/systemd/user"
+        for path in (units / trial.TIMER, self.work / "observe.py", self.work / "identity.py"):
+            self.put(path, (trial.TEMPLATES / path.name).read_bytes())
+        self.local(units / trial.SERVICE).symlink_to(self.work / trial.SERVICE)
+        self.timerlink = self.local(units / "timers.target.wants" / trial.TIMER)
+        self.timerlink.parent.mkdir()
+        self.timerlink.symlink_to(units / trial.TIMER)
+        identity = home / ".config/fixture/session"
+        self.put(identity, b"synthetic")
+        self.put(
+            self.work / "binding.json",
+            json.dumps({"file": str(identity), "session": "test"}).encode(),
+        )
+        self.observer_profile = self.put(
+            self.work / "hausmeister-profile.json",
+            json.dumps({"role": "housekeeper", "session": "test"}).encode(),
+        )
+        self.unit = self.put(
+            self.work / trial.SERVICE,
+            self.m.observer(BRIDGE, CORE, pins.receipt, pins.python_sha256).encode(),
+        )
+        self.expected = self.m.inventory(direct, direct / "env")
+        old = home / ".config/kirabridge/releases/0.8.0rc91-aaaaaaaaaaaa/.venv/bin/python"
+        old_target = home / ".local/share/uv/python/old/bin/python3.11"
+        self.put(old_target, b"runtime", 0o711)
+        self.local(old).parent.mkdir(parents=True)
+        self.local(old).symlink_to(old_target)
+        self.old_cfg = self.put(
+            old.parents[1] / "pyvenv.cfg",
+            self.cfg.replace(str(self.py.parent), str(old_target.parent)).encode(),
+        )
+        old_site = old.parents[1] / "lib/python3.11/site-packages"
+        old_src = old.parents[2] / "src"
+        self.put(old_site / "kiros/coordinator.py", b"old")
+        self.put(old_src / "kirabridge/roles.py", b"old")
+        self.put(old_site / "_editable_impl_kirabridge.pth", str(old_src).encode())
+        self.old_unit = (
+            (trial.TEMPLATES / (trial.SERVICE + ".in"))
+            .read_text()
+            .replace("@KIROS_OBSERVER_PYTHON@", str(old).replace(str(home), "%h"))
+        )
+        stage = home / ".local/share/kirabridge/staged/old"
+        self.stale = stage / "python/cpython-old/bin/python3.11"
+        self.oldsite = stage / "release/.venv/lib/python3.11/site-packages"
+        self.put(
+            self.oldsite / "_editable_impl_kirabridge.pth", str(stage / "release/src").encode()
+        )
+        self.put(stage / "release/src/kirabridge/roles.py", b"old")
+        self.put(self.stale, b"runtime", 0o711)
+        self.env = base / "candidate"
+
+    def local(self, path):
+        return self.root / path.relative_to("/")
+
+    def put(self, path, raw, mode=0o600):
+        p = self.local(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(raw)
+        p.chmod(mode)
+        return p
+
+    def check(self):
+        return self.m.direct_package(
+            CORE, TD, None, self.m.inventory(self.direct, self.direct / "env")
+        )
+
+    def test_return_preserves_old_links_and_timer(self):
+        import shutil
+
+        target = self.trial.fingerprint(self.root)
+        shutil.copytree(self.local(self.direct / "env"), self.env, symlinks=True)
+        self.unit.write_text(self.old_unit)
+        self.hook.write_text(self.lines.replace(str(self.site), str(self.oldsite)))
+        self.put(
+            self.direct / "env/pyvenv.cfg",
+            self.cfg.replace(str(self.py.parent), str(self.stale.parent)).encode(),
+        )
+        self.link.unlink()
+        self.link.symlink_to(self.stale)
+        before = self.trial.fingerprint(self.root)
+        args = (self.m, CORE, TD, before, target, self.expected, self.env)
+        for parent in (self.env, self.root):
+            with (
+                patch.object(tempfile, "gettempdir", return_value=str(parent)),
+                self.assertRaisesRegex(ValueError, "nested scratch"),
+            ):
+                self.trial.rehearse(*args)
+        cfg = self.old_cfg.read_bytes()
+        self.old_cfg.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.trial.rehearse(
+                self.m, CORE, TD, self.trial.fingerprint(self.root), target, self.expected, self.env
+            )
+        self.old_cfg.write_text(self.cfg)
+        self.old_cfg.chmod(0o600)
+        with self.assertRaisesRegex(ValueError, "venv binding"):
+            self.trial.rehearse(
+                self.m, CORE, TD, self.trial.fingerprint(self.root), target, self.expected, self.env
+            )
+        self.old_cfg.write_bytes(cfg)
+        rendered = self.trial.rehearse(*args)
+        self.assertNotIn("rc91", rendered)
+        self.assertEqual(self.trial.fingerprint(self.root), before)
+        self.assertEqual(self.link.readlink(), self.stale)
+        self.assertEqual(self.unit.read_text(), self.old_unit)
+        with self.assertRaises(ValueError):
+            self.trial.rehearse(self.m, CORE, TD, "0" * 64, target, self.expected, self.env)
+        timer = self.local(self.home / ".config/systemd/user" / self.trial.TIMER)
+        original = timer.read_bytes()
+        timer.write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            self.trial.observer_files(self.m)
+        timer.write_bytes(original)
+        self.local(self.stale).unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.trial.previous_environment(self.m, self.direct)
+        self.put(self.stale, b"runtime", 0o711)
+        (self.env / "bin/kiros").write_bytes(b"tamper")
+        with self.assertRaises(ValueError):
+            self.trial.rehearse(*args)
+        self.assertEqual(self.trial.fingerprint(self.root), before)
+
+    def test_full_export(self):
+        self.assertEqual(self.check(), self.direct)
+        full = self.sums.read_bytes()
+        for bad in (full + full, full.split(b"\n", 1)[1], full.replace(b"td/src", b"../src")):
+            self.sums.write_bytes(bad)
+            with self.assertRaises(ValueError):
+                self.check()
+
+    def test_hook_and_release_escape(self):
+        for bad in (
+            self.lines + "import os\n",
+            self.lines.replace(str(self.site), str(self.stale)),
+            self.lines.split("import")[0],
+        ):
+            self.hook.write_text(bad)
+            with self.assertRaises(ValueError):
+                self.check()
+        self.hook.write_text(self.lines)
+        dep = self.local(self.site / "_editable_impl_kirabridge.pth")
+        dep.write_text("/staged/src")
+        with self.assertRaises(ValueError):
+            self.check()
+        self.m.runtime = replace(self.m.runtime, site_inventory=self.m.inventory(self.site))
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_identical_binary_elsewhere_and_writable_ancestors(self):
+        self.link.unlink()
+        self.link.symlink_to(self.stale)
+        with self.assertRaises(ValueError):
+            self.check()
+        self.link.unlink()
+        self.link.symlink_to(self.py)
+        for folder in (
+            self.home / ".local",
+            self.home / ".local/share",
+            self.home / ".local/state",
+            self.direct / "rollback",
+            self.py.parent,
+        ):
+            path = self.local(folder)
+            original = path.stat().st_mode & 0o777
+            path.chmod(0o775)
+            with self.assertRaises(ValueError):
+                self.trial.fingerprint(self.root)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o775)
+            path.chmod(original)
+
+    def test_config_and_cache_are_independently_pinned(self):
+        cache = self.put(self.direct / "kiros/src/kiros/__pycache__/direct.cpython-311.pyc", b"old")
+        with self.assertRaises(ValueError):
+            self.m.direct_package(CORE, TD, None, self.expected)
+        approved = self.m.inventory(self.direct, self.direct / "env")
+        self.assertEqual(self.m.direct_package(CORE, TD, None, approved), self.direct)
+        cache.write_bytes(b"new")
+        with self.assertRaises(ValueError):
+            self.m.direct_package(CORE, TD, None, approved)
+        self.put(self.direct / "env/pyvenv.cfg", self.cfg.replace("false", "true").encode())
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_incomplete_approved_inventory(self):
+        for name in ("_editable_impl_kirabridge.pth", "kiros/coordinator.py"):
+            path = self.local(self.site / name)
+            raw = path.read_bytes()
+            path.unlink()
+            self.m.runtime = replace(self.m.runtime, site_inventory=self.m.inventory(self.site))
+            with self.assertRaisesRegex(ValueError, "incomplete Bridge"):
+                self.check()
+            self.put(self.site / name, raw)
+        self.m.runtime = replace(self.m.runtime, site_inventory=self.m.inventory(self.site))
+        worker = "td/src/threaddesk/services/commands/worker.py"
+        self.local(self.direct / worker).unlink()
+        self.sums.write_text(
+            "".join(line for line in self.sums.read_text().splitlines(True) if worker not in line)
+        )
+        with self.assertRaisesRegex(ValueError, "incomplete direct"):
+            self.check()
+
+    def test_timer_enablement_and_identity(self):
+        target = self.timerlink.readlink()
+        self.timerlink.unlink()
+        self.timerlink.symlink_to(self.work / self.trial.TIMER)
+        with self.assertRaisesRegex(ValueError, "timer binding"):
+            self.trial.observer_files(self.m)
+        self.timerlink.unlink()
+        self.timerlink.symlink_to(target)
+        self.local(self.home / ".config/fixture/session").chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "private observer"):
+            self.trial.observer_files(self.m)
+
+    def test_missing_or_different_observer_profile(self):
+        self.observer_profile.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.trial.observer_files(self.m)
+        for role, session in (("other", "test"), ("housekeeper", "unexpected")):
+            self.put(
+                self.work / "hausmeister-profile.json",
+                json.dumps({"role": role, "session": session}).encode(),
+            )
+            with self.assertRaisesRegex(ValueError, "observer session"):
+                self.trial.observer_files(self.m)

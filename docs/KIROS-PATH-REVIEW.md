@@ -63,3 +63,67 @@ Links bedürfen einer eigenen Prüfung. Fehlende Schlüssel und Lesefehler bedeu
    verweigerten Fremdzugriff, Neustart und zweites Update belegen. Bei Drift stoppen,
    neue Daten sichern, gemeinsam den vollständigen geprüften Vorzustand wiederherstellen
    und denselben Abgleich wiederholen. Keine Bereinigung davor.
+
+## Debian: reproduzierbare Probe für Dienst und direkten Starter
+
+Im Repository mit Python 3.11 als normaler Benutzer ausführen. Die Probe
+benötigt weder die installierte Anwendung noch ein Dienstkonto.
+
+    (umask 077; python3.11 -B -m unittest discover -s tests -p test_kiros_layout.py -v)
+    uv run --locked pytest -q tests/test_kiros_layout.py tests/test_host_origin.py
+
+`DebianTrial.test_return_preserves_old_links_and_timer` erzeugt synthetische
+Quell- und Zielbäume. Die beiden erwarteten Fingerabdrücke werden vor der
+Rückprobe bestimmt. `scripts.kiros_debian.rehearse` erhält den eingefrorenen
+Ausgangsbaum, die erwarteten Inventare und eine getrennt bereitgestellte
+Zielumgebung. Es legt nur temporäre Kopien an. Es ersetzt dort die direkte
+Umgebung als Ganzes und schreibt den neuen Diensttext an die geprüfte Stelle.
+Die alte Umgebung enthält sowohl den rc91-Beobachter als auch das bisherige
+Staging-Ziel des direkten Starters. Beide bleiben für den Rückweg erforderlich.
+
+Die Probe vergleicht den Zielbaum mit dem Zielpin, verwirft die Testkopie,
+stellt den Ausgangsbaum aus der Sicherung wieder her und vergleicht Quelle
+und Rückkopie mit dem ursprünglichen Pin. Zum Fingerabdruck gehören relative
+Namen, UID, GID, Typ, Modus, Linktexte und Dateiinhalte. Leere Verzeichnisse
+bleiben erhalten. Die Testkopien dürfen nie gestartet werden. Absolute Links
+bezeichnen logische Ziele im Abbild. ACLs, xattrs, Zeitstempel, laufende
+Prozesse, Timerzustand, dynamische Imports, Datenbankkonsistenz und
+Identitätsbestätigung durch die Bridge erfordern gesonderte Nachweise.
+
+### Voraussetzungen für den Kandidaten
+
+- `RuntimePins` benötigt getrennt freigegebene Werte für Bridge-Commit,
+  Empfangsbeleg, absolutes Python-Ziel samt Hash, ABI sowie die Inventare
+  der aktiven site-packages und des Bridge-Quellbaums. Die Tests erzeugen
+  diese Werte aus künstlichen Referenzen. In der Abnahme dürfen Zielwerte
+  niemals aus dem ungeprüften Paket stammen.
+- Der Debian-Interpreter darf nur auf das ausdrücklich gebundene Ziel unter
+  `install/python/cpython-…/bin` oder einen bereits zugelassenen Systempfad
+  zeigen. Gleiche Bytes in einem anderen Release reichen nicht aus.
+  `pyvenv.cfg`, Launcher und Python-Links müssen zum Ziel passen.
+- Für die vollständige Paketliste zählen exportierte Quellen beider Produkte
+  und Metadaten. Das Listenformat ist SHA-256, zwei Leerzeichen und ein
+  relativer Pfad je Datei. Doppelte, zusätzliche oder fehlende Zeilen sperren.
+  Die Liste selbst, generierte env-Dateien, rollback/ und Cachedateien unter
+  __pycache__ sind über das separat genehmigte Gesamtinventar gebunden.
+  Bytecode ist ein eigener Prüfgegenstand, auch bei deaktiviertem Schreiben.
+- Die direkte .pth-Datei enthält beide exakten Quellpfade und nur den für
+  die aktive Bridge vorgesehenen site.addsitedir-Aufruf. Der Prüfer liest
+  diesen Text, führt ihn aber nie aus. Zusätzliche Hooks, alte Releases und
+  fehlende Rollen-, Koordinator- oder Workerquellen sind Sperren. Die kurze
+  Zwei-Pfad-Fixture ohne RuntimePins ist kein Freigabenachweis.
+- Die Dienstprobe prüft die gespeicherte Unit, ihren Link, die Timerdatei
+  und den Aktivierungslink sowie observe.py, identity.py und die private
+  Bindung. Sie erzeugt keinen Grant. Die alte und neue Importumgebung vor
+  einem echten Wechsel zusätzlich isoliert prüfen. Die aktive Unit und rc91
+  erst nach vollständiger Rückprobe und separater Freigabe ablösen.
+- Gruppen- oder fremdbeschreibbare Vorfahren bleiben gesperrt. Keine
+  rekursive Rechtekorrektur. Zuerst Besitzer, Gruppen, ACLs und Mitbenutzer
+  je Pfad klären. Bei gemeinsam genutzten Verzeichnissen einen separat
+  geschützten Zielbaum planen und dafür eine neue Freigabe einholen.
+  Historische rollback-Dateien sind inerte Belege. Ihr Ziel ist kein
+  autorisierter Ersatz für die Sicherung des zuletzt aktiven Zustands.
+
+Diese Erweiterung gibt weder eine Mac-App mit abweichendem Empfangsbeleg
+noch einen ungeprüften Homebrew-Alias frei. Ein grüner Testlauf ersetzt
+keinen vollständigen Rückweg auf einem echten Host.
