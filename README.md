@@ -38,10 +38,10 @@ _Updated screenshots showing active example teams and sessions will follow._
 
 ### How to get started
 
-**On an Intel Mac, the KiraBridge package includes the team view.**
+**The team view requires a matching KiraBridge runtime.**
 
 1. Already set up KiraBridge with KirOS? Open **KirOS** from your applications.
-2. If KirOS is missing, follow the [combined installation guide](https://github.com/landjunge/KiraBridge/blob/main/docs/INSTALL-EN.md).
+2. If the app is missing, check whether your [KiraBridge release](https://github.com/landjunge/KiraBridge/releases) includes KirOS.
 3. Open the team view and select your team. You can skip the source download above.
 
 <!-- family-discovery-v1 -->
@@ -82,7 +82,7 @@ A partial terminal write reports the confirmed byte count. If delivery becomes u
 | Requires KiraBridge | OpenRouter chat uses the local KiraBridge service, which supplies the keys, model list, file tools and approvals and checks TollGate before a run. |
 | Tested on an earlier development build | The KirOS revision bundled at `3078399` ran on macOS Intel. The current bundle follows KiraBridge's KirOS source pin. |
 
-The KiraBridge macOS package includes a separate `KirOS.app`. The title-bar magnet aligns participating Family windows. Switching to KirOS from the Tauri console’s Family Dock requires a registered KirOS target. [Desktop workspace](docs/UI-SCHEMA.md#desktop-workspace)
+Earlier KiraBridge macOS packages include a separate `KirOS.app`. The title-bar magnet aligns participating Family windows. Switching to KirOS from the Tauri console’s Family Dock requires a registered KirOS target. [Desktop workspace](docs/UI-SCHEMA.md#desktop-workspace)
 
 **Checking a handoff.** In this source version, use `kiros team overview TEAM --work-id WORK_ID` to follow one assignment. If the status is unknown, check the receipt for the intended session before sending anything again. The installed desktop app uses the KirOS revision bundled with KiraBridge.
 
@@ -93,7 +93,9 @@ The KiraBridge macOS package includes a separate `KirOS.app`. The title-bar magn
 
 **Private test builds:** An installed development build may be newer than the public downloads. Private packages are not public releases.
 
-Use the source ZIP above. A separate public KirOS installer is pending. [KiraBridge packaging source](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
+<!-- KIROS-SETUP -->
+The download above contains source code. The ZIP file is not a macOS installer.
+<!-- /KIROS-SETUP -->
 
 ## Installation
 

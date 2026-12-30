@@ -290,3 +290,10 @@ JSON output separates managed bytes, protected inventories, deltas,
 warnings and removal reasons. Unknown sizes remain null. The existing
 `test_runtime.py` entry point accepts `--storage` for a managed test run.
 See [housekeeper operations](../scripts/housekeeper/README.md).
+
+### Standalone macOS packaging
+
+The standalone installer targets `/Applications/KirOS.app` and uses the
+KirOS bundle from the matching KiraBridge runtime. It does not register a
+Family target, replace the CLI or migrate profiles. Packaging and launch
+acceptance are documented in [Mac package checks](MAC-PKG.md).
