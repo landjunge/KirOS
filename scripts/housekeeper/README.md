@@ -125,8 +125,8 @@ two distinct newer verified siblings, current and last_good. Missing,
 changed or referenced anchors veto removal. Existing backup generations
 are never imported. Hold stale objects for renewed review.
 
-The owner checks process access before disposal. On Linux unreadable process
-information blocks disposal. An independently reviewed maintenance caller may
+The owner checks process access before disposal. On Linux an unprivileged scan can veto but never clear disposal.
+A complete all-user process check is mandatory. An independently reviewed maintenance caller may
 supply an inherited local SOCK_SEQPACKET pair through KIROS_STORAGE_PROBE_FD.
 Only the trusted parent may run storage_proc.answer_once on its end with
 the fixed owner home. Run this function from independently verified code,

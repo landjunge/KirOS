@@ -339,7 +339,29 @@ def test_unreadable_process_never_grants_clearance(home, monkeypatch):
     monkeypatch.setattr(Path, "read_bytes", read)
     monkeypatch.setattr(storage_proc, "Path", lambda _: proc)
     monkeypatch.setattr(Path, "iterdir", lambda _: iter([denied, held]))
-    assert storage_proc.busy(home / "candidate", os.getuid())
+    assert storage_proc.busy(home / "candidate")
     monkeypatch.setattr(Path, "iterdir", lambda _: iter([denied]))
     with pytest.raises(PermissionError):
-        storage_proc.busy(home / "candidate", os.getuid())
+        storage_proc.busy(home / "candidate")
+
+
+def test_unprivileged_empty_scan_cannot_clear(home, monkeypatch):
+    monkeypatch.setattr(storage_proc, "busy", lambda path: False)
+    monkeypatch.setattr(os, "geteuid", lambda: 501)
+    monkeypatch.delenv("KIROS_STORAGE_PROBE_FD", raising=False)
+    with pytest.raises(ValueError, match="process_inventory_incomplete"):
+        storage_proc.checked(home / "target")
+
+
+def test_cross_owner_open_descriptor_veto(home, monkeypatch):
+    proc = home / "proc"
+    folder = proc / "721"
+    (folder / "fd").mkdir(parents=True)
+    (folder / "cmdline").write_bytes(b"other")
+    (folder / "maps").write_bytes(b"")
+    for name in ("cwd", "exe"):
+        (folder / name).symlink_to(home)
+    (folder / "fd" / "4").symlink_to(home / "target" / "open")
+    monkeypatch.setattr(storage_proc, "Path", lambda _: proc)
+    monkeypatch.setattr(os, "getuid", lambda: folder.stat().st_uid + 1)
+    assert storage_proc.checked(home / "target")

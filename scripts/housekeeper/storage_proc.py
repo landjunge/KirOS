@@ -13,15 +13,13 @@ import struct
 from pathlib import Path
 
 
-def busy(path, uid):
+def busy(path):
     raw = os.fsencode(path)
     incomplete = False
     for proc in Path("/proc").iterdir():
         if not proc.name.isdecimal():
             continue
         try:
-            if uid is not None and proc.stat().st_uid != uid:
-                continue
             if raw in (proc / "maps").read_bytes() or raw in (proc / "cmdline").read_bytes():
                 return True
             for item in (proc / "cwd", proc / "exe", *(proc / "fd").iterdir()):
@@ -56,17 +54,23 @@ def answer_once(channel, home):
     target = home / ".local/state/kiros/housekeeper/.storage-v1/objects" / request[:32].decode()
     if request.split(b":")[-1] != scope(target):
         raise ValueError("wrong_scope")
-    channel.sendall(request + (b":busy" if busy(target, None) else b":clear"))
+    channel.sendall(request + (b":busy" if busy(target) else b":clear"))
     return True
 
 
 def checked(path):
+    # Even a complete-looking unprivileged /proc can hide other users (hidepid).
+    # A visible hit vetoes immediately. Only an all-user privileged scan may clear.
     try:
-        return busy(path, os.getuid())
+        if busy(path):
+            return True
+        if os.geteuid() == 0:
+            return False
     except PermissionError:
-        inherited = os.environ.get("KIROS_STORAGE_PROBE_FD", "")
-        if not inherited.isdecimal():
-            raise ValueError("process_inventory_incomplete") from None
+        pass
+    inherited = os.environ.get("KIROS_STORAGE_PROBE_FD", "")
+    if not inherited.isdecimal():
+        raise ValueError("process_inventory_incomplete")
     expected = Path.home() / ".local/state/kiros/housekeeper/.storage-v1/objects"
     if path.parent != expected or not re.fullmatch("[0-9a-f]{32}", path.name):
         raise ValueError("process_scope")
