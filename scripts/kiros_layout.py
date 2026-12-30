@@ -42,6 +42,28 @@ def decode(raw):
     return json.loads(raw, object_pairs_hook=unique)
 
 
+REGISTRY_LIMIT = 2 * 1024 * 1024
+
+
+def session_rows(raw):
+    """Match host_session.read_registry(private=True) without loading the CLI."""
+    require(len(raw) <= REGISTRY_LIMIT, "oversized session registry")
+    records = decode(raw)
+    require(isinstance(records, list), "session registry must be a list")
+    rows = {}
+    seen = set()
+    for row in records:
+        require(isinstance(row, dict), "invalid session record")
+        key = row.get("id")
+        require(isinstance(key, str) and key, "invalid session ID")
+        # Only the collision check uses the socket spelling. Preserve binding keys.
+        socket_key = key.replace("#", "-").casefold()
+        require(socket_key not in seen, "ambiguous session ID")
+        seen.add(socket_key)
+        rows[key] = row
+    return rows
+
+
 def uuid(value):
     key = str(UUID(value))
     require(key == value.lower(), "noncanonical ID")
@@ -324,7 +346,12 @@ class Mirror:
 
     def review(self, known):
         """known maps independently approved session IDs to complete historical bindings."""
-        workspace = decode(self.read(self.paths["workspace"], 0o600))
+        sessions, plan, _, _ = self._review(known)
+        return sessions, plan
+
+    def _review(self, known):
+        workspace_raw = self.read(self.paths["workspace"], 0o600)
+        workspace = decode(workspace_raw)
         require(workspace["version"] == 1, "workspace version")
         data = workspace["workspace"]
         teams = unique(
@@ -339,7 +366,20 @@ class Mirror:
                     folder.is_dir() and stat.S_IMODE(folder.stat().st_mode) == 0o700, "runtime mode"
                 )
         self.read(self.paths["direct"], 0o600)
-        rows = unique((row["id"], row) for row in decode(self.read(self.paths["sessions"], 0o600)))
+        registry = self.node(self.paths["sessions"])
+        info = registry.stat()
+        require(registry.is_file() and stat.S_IMODE(info.st_mode) == 0o600, "registry mode")
+        require(info.st_size <= REGISTRY_LIMIT, "oversized session registry")
+        with registry.open("rb") as stream:
+            history = stream.read(REGISTRY_LIMIT + 1)
+            after = os.fstat(stream.fileno())
+        require(
+            len(history) == info.st_size
+            and os.path.samestat(info, after)
+            and info.st_mtime_ns == after.st_mtime_ns,
+            "registry changed",
+        )
+        rows = session_rows(history)
         sessions = {}
         for key, row in rows.items():
             status = "blocked"
@@ -394,15 +434,14 @@ class Mirror:
                 plan[team] = "conflict"
             else:
                 plan[team] = next(iter(roots), "missing")
-        return sessions, plan
+        return sessions, plan, workspace_raw, history
 
     def backup(self, team, member, known):
         """Private profile archive plus one team tree. Synthetic fixtures only."""
-        sessions, plan = self.review(known)
+        sessions, plan, workspace, history = self._review(known)
         require(
             "blocked" not in sessions.values() and plan[team] in ("teams", "legacy"), "unsafe state"
         )
-        workspace = self.read(self.paths["workspace"], 0o600)
         teams = decode(workspace)["workspace"]["teams"]
         require(
             any(
@@ -424,7 +463,7 @@ class Mirror:
             member,
             plan[team],
             workspace,
-            self.read(self.paths["sessions"], 0o600),
+            history,
             tuple(sorted(dirs)),
             tuple((k, self.read(folder / k)) for k in sorted(self.inventory(folder))),
         )

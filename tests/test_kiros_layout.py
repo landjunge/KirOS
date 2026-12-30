@@ -244,6 +244,31 @@ class Layout(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.m.review({})
 
+    def test_ambiguous_session_ids_block_review_and_backup(self):
+        for ids in (["demo#1", "DEMO-1"], ["Straße#2", "STRASSE-2"], [""], [7], [None]):
+            with self.subTest(ids=ids):
+                self.put(self.paths["sessions"], [dict(self.row, id=key) for key in ids])
+                with self.assertRaises(ValueError):
+                    self.m.review(self.known)
+                with self.assertRaises(ValueError):
+                    self.m.backup(A, M, self.known)
+
+    def test_invalid_registry_structure_and_size(self):
+        for invalid in ({}, [{}], [None], b"[]" + b" " * (2 * 1024 * 1024)):
+            self.put(self.paths["sessions"], invalid)
+            with self.assertRaises(ValueError):
+                self.m.review(self.known)
+
+    def test_valid_session_ids_keep_original_spelling(self):
+        ids = ["demo#1", "DEMO-2"]
+        rows = [dict(self.row, id=key) for key in ids]
+        self.put(self.paths["sessions"], rows)
+        sessions, _ = self.m.review(self.known)
+        self.assertEqual(list(sessions), ids)
+        self.assertEqual(sessions["demo#1"], "history")
+        self.assertEqual(sessions["DEMO-2"], "quarantine")
+        self.assertEqual(json.loads(self.m.backup(A, M, self.known).history), rows)
+
     def test_runtime_and_duplicate(self):
         self.put(self.paths["sessions"], [self.row, self.row])
         with self.assertRaises(ValueError):
