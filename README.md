@@ -33,6 +33,7 @@ _Updated screenshots showing active example teams and sessions will follow._
 <!-- AUTO-DOWNLOADS:START -->
 <p align="center">
   <a href="https://github.com/landjunge/KirOS/releases/download/macos-0.8.0rc111-intel/KirOS-macOS-Intel.pkg" title="KirOS macOS Intel · PKG"><img src="assets/readme/download-Intel.svg" alt="KirOS macOS Intel · PKG" width="190" height="52"></a>
+  <a href="https://github.com/landjunge/KirOS/releases/download/macos-0.8.0rc113-arm64/KirOS-macOS-AppleSilicon.pkg" title="KirOS macOS Apple Silicon · PKG"><img src="assets/readme/download-AppleSilicon.svg" alt="KirOS macOS Apple Silicon · PKG" width="190" height="52"></a>
   <a href="https://github.com/landjunge/KirOS/archive/refs/heads/main.zip" title="KirOS-main.zip herunterladen / download"><img src="assets/readme/download-source.svg" alt="Download Quellcode / Source ZIP · main" width="190" height="52"></a>
 </p>
 <!-- AUTO-DOWNLOADS:END -->
@@ -42,7 +43,7 @@ _Updated screenshots showing active example teams and sessions will follow._
 **The team view requires a matching KiraBridge runtime.**
 
 1. Already set up KiraBridge with KirOS? Open **KirOS** from your applications.
-2. On Intel Macs, use [KiraBridge RC111 for Intel](https://github.com/landjunge/KiraBridge/releases/tag/macos-0.8.0rc111-intel) and the KirOS PKG linked above.
+2. Choose the KirOS PKG for Intel or Apple Silicon and the [matching KiraBridge version](#downloads). The ZIP contains source code only.
 3. Open the team view and select your team. You can skip the source download above.
 
 <!-- family-discovery-v1 -->
@@ -95,10 +96,13 @@ Earlier KiraBridge macOS packages include a separate `KirOS.app`. The title-bar 
 **Private test builds:** An installed development build may be newer than the public downloads. Private packages are not public releases.
 
 <!-- KIROS-SETUP -->
-Choose the PKG for your Mac above. Quit KirOS, open the package, then launch KirOS from `/Applications`. Use the matching KiraBridge version. Existing profiles are preserved. **Intel (PKG)**
+Quit KirOS. Install the matching KiraBridge runtime first, then open the KirOS PKG. Launch `/Applications/KirOS.app`. Existing profiles are preserved.
+
+- **Intel (PKG)** · [KiraBridge 0.8.0rc111](https://github.com/landjunge/KiraBridge/releases/tag/macos-0.8.0rc111-intel) · [Checksum](https://github.com/landjunge/KirOS/releases/tag/macos-0.8.0rc111-intel)
+- **Apple Silicon (PKG)** · [KiraBridge 0.8.0rc113](https://github.com/landjunge/KiraBridge/releases/tag/macos-0.8.0rc113-arm64) · [Checksum](https://github.com/landjunge/KirOS/releases/tag/macos-0.8.0rc113-arm64)
 <!-- /KIROS-SETUP -->
 
-Check the Intel [checksum and package details](https://github.com/landjunge/KirOS/releases/tag/macos-0.8.0rc111-intel). The PKG is unsigned and has no Apple notarization. macOS may block installation.
+Both PKGs are unsigned and have no Apple notarization. macOS may block installation.
 
 ## Installation
 
