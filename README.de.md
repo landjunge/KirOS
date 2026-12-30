@@ -32,6 +32,7 @@ _Aktuelle Aufnahmen mit befüllten Beispielteams und Sitzungen folgen._
 
 <!-- AUTO-DOWNLOADS:START -->
 <p align="center">
+  <a href="https://github.com/landjunge/KirOS/releases/download/macos-0.8.0rc111-intel/KirOS-macOS-Intel.pkg" title="KirOS macOS Intel · PKG"><img src="assets/readme/download-Intel.svg" alt="KirOS macOS Intel · PKG" width="190" height="52"></a>
   <a href="https://github.com/landjunge/KirOS/archive/refs/heads/main.zip" title="KirOS-main.zip herunterladen / download"><img src="assets/readme/download-source.svg" alt="Download Quellcode / Source ZIP · main" width="190" height="52"></a>
 </p>
 <!-- AUTO-DOWNLOADS:END -->
@@ -41,7 +42,7 @@ _Aktuelle Aufnahmen mit befüllten Beispielteams und Sitzungen folgen._
 **Die Teamansicht benötigt eine passende KiraBridge-Laufzeit.**
 
 1. Hast du KiraBridge mit KirOS schon eingerichtet? Öffne **KirOS** in deinen Programmen.
-2. Prüfe bei fehlender App, ob deine [KiraBridge-Version](https://github.com/landjunge/KiraBridge/releases) KirOS mitliefert.
+2. Auf Intel-Macs benötigst du [KiraBridge RC111 für Intel](https://github.com/landjunge/KiraBridge/releases/tag/macos-0.8.0rc111-intel) und das oben verlinkte KirOS-PKG.
 3. Öffne die Teamansicht und wähle dein Team. Für die Ansicht brauchst du den Quellcode oben nicht herunterzuladen.
 
 <!-- family-discovery-v1 -->
@@ -94,10 +95,14 @@ Frühere macOS-Pakete von KiraBridge enthalten eine eigene `KirOS.app`. Der Magn
 **Private Testpakete:** Installierte Entwicklungsstände können aktueller sein als die öffentlichen Downloads. Private Pakete sind keine öffentlichen Releases.
 
 <!-- KIROS-SETUP -->
-Der Download oben enthält den Quellcode. Die ZIP-Datei ist kein macOS-Installer.
+Wähle oben das PKG für deinen Mac. Beende KirOS, öffne das Paket und starte danach KirOS unter `/Applications`. Verwende die zum Paket passende KiraBridge-Version. Die Einrichtung deiner Profile bleibt erhalten. **Intel (PKG)**
 <!-- /KIROS-SETUP -->
 
+[Prüfsumme und Paketdetails](https://github.com/landjunge/KirOS/releases/tag/macos-0.8.0rc111-intel) für Intel prüfen. Das PKG ist unsigniert und nicht notarisiert. macOS kann die Installation blockieren.
+
 ## Installation
+
+**Start aus dem Quellcode**
 
 Installiere Python ab 3.11 und uv. Öffne den entpackten Quellcode-Ordner und installiere die Abhängigkeiten aus der Lockdatei. Chat, Team-Befehle und MCP-Werkzeuge brauchen eine angemeldete Verbindung zum lokalen KiraBridge-Dienst.
 

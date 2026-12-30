@@ -297,3 +297,11 @@ The standalone installer targets `/Applications/KirOS.app` and uses the
 KirOS bundle from the matching KiraBridge runtime. It does not register a
 Family target, replace the CLI or migrate profiles. Packaging and launch
 acceptance are documented in [Mac package checks](MAC-PKG.md).
+
+For Intel Macs, the [RC111 KirOS PKG](https://github.com/landjunge/KirOS/releases/download/macos-0.8.0rc111-intel/KirOS-macOS-Intel.pkg)
+is available with its [checksums](https://github.com/landjunge/KirOS/releases/tag/macos-0.8.0rc111-intel).
+Use the [matching KiraBridge Intel RC111 runtime](https://github.com/landjunge/KiraBridge/releases/tag/macos-0.8.0rc111-intel).
+Quit KirOS before opening the PKG and launch the installed app from
+`/Applications/KirOS.app`. The app uses an ad hoc signature and the package
+is unsigned and unnotarized. macOS may block installation. This Intel
+download does not establish Apple Silicon availability.

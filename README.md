@@ -32,6 +32,7 @@ _Updated screenshots showing active example teams and sessions will follow._
 
 <!-- AUTO-DOWNLOADS:START -->
 <p align="center">
+  <a href="https://github.com/landjunge/KirOS/releases/download/macos-0.8.0rc111-intel/KirOS-macOS-Intel.pkg" title="KirOS macOS Intel · PKG"><img src="assets/readme/download-Intel.svg" alt="KirOS macOS Intel · PKG" width="190" height="52"></a>
   <a href="https://github.com/landjunge/KirOS/archive/refs/heads/main.zip" title="KirOS-main.zip herunterladen / download"><img src="assets/readme/download-source.svg" alt="Download Quellcode / Source ZIP · main" width="190" height="52"></a>
 </p>
 <!-- AUTO-DOWNLOADS:END -->
@@ -41,7 +42,7 @@ _Updated screenshots showing active example teams and sessions will follow._
 **The team view requires a matching KiraBridge runtime.**
 
 1. Already set up KiraBridge with KirOS? Open **KirOS** from your applications.
-2. If the app is missing, check whether your [KiraBridge release](https://github.com/landjunge/KiraBridge/releases) includes KirOS.
+2. On Intel Macs, use [KiraBridge RC111 for Intel](https://github.com/landjunge/KiraBridge/releases/tag/macos-0.8.0rc111-intel) and the KirOS PKG linked above.
 3. Open the team view and select your team. You can skip the source download above.
 
 <!-- family-discovery-v1 -->
@@ -94,10 +95,14 @@ Earlier KiraBridge macOS packages include a separate `KirOS.app`. The title-bar 
 **Private test builds:** An installed development build may be newer than the public downloads. Private packages are not public releases.
 
 <!-- KIROS-SETUP -->
-The download above contains source code. The ZIP file is not a macOS installer.
+Choose the PKG for your Mac above. Quit KirOS, open the package, then launch KirOS from `/Applications`. Use the matching KiraBridge version. Existing profiles are preserved. **Intel (PKG)**
 <!-- /KIROS-SETUP -->
 
+Check the Intel [checksum and package details](https://github.com/landjunge/KirOS/releases/tag/macos-0.8.0rc111-intel). The PKG is unsigned and has no Apple notarization. macOS may block installation.
+
 ## Installation
+
+**Running from source**
 
 Install Python 3.11 or newer and uv. Open the extracted source directory and sync the lockfile. Chat, team commands and MCP tools require an authenticated connection to the local KiraBridge service.
 
