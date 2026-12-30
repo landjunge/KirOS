@@ -303,5 +303,8 @@ is available with its [checksums](https://github.com/landjunge/KirOS/releases/ta
 Use the [matching KiraBridge Intel RC111 runtime](https://github.com/landjunge/KiraBridge/releases/tag/macos-0.8.0rc111-intel).
 Quit KirOS before opening the PKG and launch the installed app from
 `/Applications/KirOS.app`. The app uses an ad hoc signature and the package
-is unsigned and unnotarized. macOS may block installation. This Intel
-download does not establish Apple Silicon availability.
+is unsigned and unnotarized. macOS may block installation. For Apple Silicon, use the
+[RC113 KirOS PKG](https://github.com/landjunge/KirOS/releases/download/macos-0.8.0rc113-arm64/KirOS-macOS-AppleSilicon.pkg)
+with the [Apple Silicon RC113 host](https://github.com/landjunge/KiraBridge/releases/tag/macos-0.8.0rc113-arm64).
+Its [checksums and verification scope](https://github.com/landjunge/KirOS/releases/tag/macos-0.8.0rc113-arm64)
+are separate from Intel. The same signature limitations apply.
