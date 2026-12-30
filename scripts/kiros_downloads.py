@@ -87,18 +87,31 @@ def generate(root, approved):
         finish = "<!-- /KIROS-SETUP -->"
         left, rest = after.split(begin)
         _, right = rest.split(finish)
+        de = name == "README.de.md"
         instructions = (
-            "Wähle oben das PKG für deinen Mac. Beende KirOS, "
-            "öffne das Paket und starte danach KirOS "
-            "unter `/Applications`. Verwende die zum Paket passende KiraBridge-Version. "
-            "Die Einrichtung deiner Profile bleibt erhalten."
-            if name == "README.de.md"
-            else "Choose the PKG for your Mac above. Quit KirOS, "
-            "open the package, then launch KirOS "
-            "from `/Applications`. Use the matching KiraBridge version. "
-            "Existing profiles are preserved."
+            "Beende KirOS. Installiere zuerst die passende KiraBridge-Version und "
+            "öffne dann das KirOS-PKG. Starte `/Applications/KirOS.app`. "
+            "Das Paket lässt vorhandene Benutzerprofile unverändert."
+            if de
+            else "Quit KirOS. Install the matching KiraBridge runtime first, then open the "
+            "KirOS PKG. Launch `/Applications/KirOS.app`. Existing profiles are preserved."
         )
-        labels = ", ".join(LABELS[a] + " (PKG)" for a in LABELS if a in approved)
+        check = "Prüfsumme" if de else "Checksum"
+        rows = []
+        for arch in LABELS:
+            if arch not in approved:
+                continue
+            tag = approved[arch][0]
+            suffix = "arm64" if arch == "AppleSilicon" else "intel"
+            version = re.fullmatch(r"macos-(\d+\.\d+\.\d+rc\d+)-" + suffix, tag)
+            if not version:
+                raise ValueError("unexpected architecture or version in release tag")
+            host = f"https://github.com/landjunge/KiraBridge/releases/tag/{tag}"
+            release = f"https://github.com/{REPO}/releases/tag/{tag}"
+            rows.append(
+                f"- **{LABELS[arch]} (PKG)** · [KiraBridge {version[1]}]({host}) · "
+                f"[{check}]({release})"
+            )
         changes[path] = (
             before
             + START
@@ -108,9 +121,9 @@ def generate(root, approved):
             + begin
             + "\n"
             + instructions
-            + " **"
-            + labels
-            + "**\n"
+            + "\n\n"
+            + "\n".join(rows)
+            + "\n"
             + finish
             + right
         )

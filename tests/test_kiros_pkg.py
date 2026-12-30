@@ -145,7 +145,8 @@ def test_downloads(monkeypatch, tmp_path):
     shutil.copy(ROOT / "assets/readme/download-source.svg", assets)
     body = b"xar!fixture"
     digest = hashlib.sha256(body).hexdigest()
-    data = dict(draft=False, tag_name="v1", assets=[])
+    tags = {"Intel": "macos-0.8.0rc111-intel", "AppleSilicon": "macos-0.8.0rc113-arm64"}
+    data = dict(draft=False, assets=[])
     for arch in links.LABELS:
         name = f"KirOS-macOS-{arch}.pkg"
         data["assets"].append(
@@ -154,13 +155,21 @@ def test_downloads(monkeypatch, tmp_path):
                 size=len(body),
                 state="uploaded",
                 digest="sha256:" + digest,
-                browser_download_url=f"https://github.com/{links.REPO}/releases/download/v1/{name}",
+                browser_download_url=(
+                    f"https://github.com/{links.REPO}/releases/download/{tags[arch]}/{name}"
+                ),
             )
         )
     monkeypatch.setattr(
-        links, "get", lambda url: body if url.endswith(".pkg") else json.dumps(data).encode()
+        links,
+        "get",
+        lambda url: (
+            body
+            if url.endswith(".pkg")
+            else json.dumps(dict(data, tag_name=url.rsplit("/", 1)[1])).encode()
+        ),
     )
-    pins = {arch: ("v1", digest) for arch in links.LABELS}
+    pins = {arch: (tags[arch], digest) for arch in links.LABELS}
     links.generate(tmp_path, pins)
     links.generate(tmp_path, pins)
     for name in ("README.md", "README.de.md"):
@@ -168,6 +177,8 @@ def test_downloads(monkeypatch, tmp_path):
         assert page.count('.pkg"') == 2 and "download-source.svg" in page
         for arch, label in links.LABELS.items():
             assert f"KirOS macOS {label} · PKG" in page
+            assert f"landjunge/KiraBridge/releases/tag/{tags[arch]}" in page
+            assert f"landjunge/KirOS/releases/tag/{tags[arch]}" in page
             assert ">PKG<" in (assets / f"download-{arch}.svg").read_text()
     with pytest.raises(ValueError):
         links.generate(tmp_path, {"Intel": pins["Intel"]})
