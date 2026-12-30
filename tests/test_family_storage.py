@@ -365,3 +365,13 @@ def test_cross_owner_open_descriptor_veto(home, monkeypatch):
     monkeypatch.setattr(storage_proc, "Path", lambda _: proc)
     monkeypatch.setattr(os, "getuid", lambda: folder.stat().st_uid + 1)
     assert storage_proc.checked(home / "target")
+
+
+def test_mac_visibility_warning_holds(home, monkeypatch):
+    def warning(*args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, b"p1\np2", b"incomplete")
+
+    monkeypatch.setattr(storage_guard.sys, "platform", "darwin")
+    monkeypatch.setattr(storage_guard.subprocess, "run", warning)
+    with pytest.raises(ValueError, match="process_inventory_incomplete"):
+        storage_guard.in_use(home / "candidate")

@@ -139,3 +139,21 @@ A private durable intent is written before unlinking verified entries.
 Each decision records the reason, allocated bytes and removal count.
 Never replay a prior intent automatically. Inspect any interrupted operation
 against its retained receipt and intent before a new decision.
+
+### Process visibility limits
+
+On macOS, the owner invokes lsof and ps without elevation. A command error,
+warning or missing process inventory vetoes disposal. A successful command can
+still omit another account's or a protected system process's descriptors.
+Use the automatic test hook only for the closed, owner-private scratch tree
+that the suite creates and never shares. Do not approve shared objects on the
+basis of that output. Where other accounts or privileged consumers may have
+access, require independent full coverage or keep the object protected.
+
+On Linux, visible processes of any UID can veto. Even a seemingly empty
+unprivileged scan cannot clear a target. The trusted caller must cover the
+host process namespace and all users. A maintenance endpoint in a restricted
+container is insufficient. Verify a busy result with a different UID holding
+a directory descriptor and a clear result only after closing the descriptor.
+The on-demand caller is separate from the scheduled observer. Without this
+caller the unprivileged Linux tick reports the hold and preserves the files.
