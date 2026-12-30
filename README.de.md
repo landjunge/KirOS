@@ -38,10 +38,10 @@ _Aktuelle Aufnahmen mit befüllten Beispielteams und Sitzungen folgen._
 
 ### So startest du
 
-**Für die Teamansicht auf einem Intel-Mac reicht KiraBridge.**
+**Die Teamansicht benötigt eine passende KiraBridge-Laufzeit.**
 
 1. Hast du KiraBridge mit KirOS schon eingerichtet? Öffne **KirOS** in deinen Programmen.
-2. Fehlt KirOS, folge der [Anleitung für das gemeinsame Paket](https://github.com/landjunge/KiraBridge/blob/main/docs/INSTALL-DE.md).
+2. Prüfe bei fehlender App, ob deine [KiraBridge-Version](https://github.com/landjunge/KiraBridge/releases) KirOS mitliefert.
 3. Öffne die Teamansicht und wähle dein Team. Für die Ansicht brauchst du den Quellcode oben nicht herunterzuladen.
 
 <!-- family-discovery-v1 -->
@@ -82,7 +82,7 @@ Bei einer unterbrochenen Terminaleingabe meldet KirOS die bestätigten Bytes und
 | Setzt KiraBridge voraus | Der OpenRouter-Chat verwendet den lokalen KiraBridge-Dienst. Dieser stellt Schlüssel, Modellliste, Dateiwerkzeuge und Freigaben bereit und fragt vor dem Start TollGate ab. |
 | Mit einem früheren Entwicklungspaket geprüft | Der gebündelte KirOS-Stand `3078399` lief auf macOS Intel. Die aktuelle Bündelung folgt dem in KiraBridge hinterlegten KirOS-Quellstand. |
 
-Das macOS-Paket von KiraBridge enthält eine eigene `KirOS.app`. Der Magnet in der Titelleiste richtet teilnehmende Family-Fenster aneinander aus. Für den Wechsel zu KirOS über das Family-Dock der Tauri-Konsole muss KirOS als Ziel registriert sein. [Desktop-Arbeitsfläche](docs/UI-SCHEMA.md#desktop-workspace)
+Frühere macOS-Pakete von KiraBridge enthalten eine eigene `KirOS.app`. Der Magnet in der Titelleiste richtet teilnehmende Family-Fenster aneinander aus. Für den Wechsel zu KirOS über das Family-Dock der Tauri-Konsole muss KirOS als Ziel registriert sein. [Desktop-Arbeitsfläche](docs/UI-SCHEMA.md#desktop-workspace)
 
 **Übergabe prüfen.** In diesem Quellstand verfolgst du mit `kiros team overview TEAM --work-id WORK_ID` einen einzelnen Auftrag. Bei unklarem Status prüfe vor einem erneuten Senden den Beleg der vorgesehenen Sitzung. Die installierte Desktop-App nutzt die mit KiraBridge ausgelieferte KirOS-Version.
 
@@ -93,7 +93,9 @@ Das macOS-Paket von KiraBridge enthält eine eigene `KirOS.app`. Der Magnet in d
 
 **Private Testpakete:** Installierte Entwicklungsstände können aktueller sein als die öffentlichen Downloads. Private Pakete sind keine öffentlichen Releases.
 
-Nutze das Quellcode-ZIP oben. Ein eigener öffentlicher KirOS-Installer steht noch aus. [KiraBridge-Paketierung im Quellcode](https://github.com/landjunge/KiraBridge/blob/9a12cfb4dac24fb55d0bb74f952574ee365459f7/scripts/build_release.py#L144)
+<!-- KIROS-SETUP -->
+Der Download oben enthält den Quellcode. Die ZIP-Datei ist kein macOS-Installer.
+<!-- /KIROS-SETUP -->
 
 ## Installation
 

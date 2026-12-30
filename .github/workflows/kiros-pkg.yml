@@ -1,0 +1,64 @@
+name: KirOS Apple Silicon PKG
+on:
+  workflow_dispatch:
+    inputs:
+      host_tag:
+        description: Published KiraBridge release tag
+        required: true
+      host_digest:
+        description: Approved Apple Silicon host PKG SHA256
+        required: true
+      bridge:
+        description: KiraBridge source SHA
+        required: true
+      kiros:
+        description: KirOS source SHA embedded in the host
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: kiros-apple-pkg
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.repository == 'landjunge/KirOS' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      TAG: ${{ inputs.host_tag }}
+      DIGEST: ${{ inputs.host_digest }}
+      BRIDGE: ${{ inputs.bridge }}
+      KIROS: ${{ inputs.kiros }}
+    steps:
+      - name: Require independent approval for this exact input set
+        env:
+          APPROVAL: ${{ vars.KIROS_ARM_PKG_APPROVAL }}
+        run: |
+          set -eu
+          [[ "$TAG" =~ ^macos-[0-9]+\.[0-9]+\.[0-9]+rc[0-9]+-arm64$ ]]
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ && "$BRIDGE" =~ ^[0-9a-f]{40}$ && "$KIROS" =~ ^[0-9a-f]{40}$ ]]
+          test "$APPROVAL" = "$GITHUB_SHA:$TAG:$DIGEST:$BRIDGE:$KIROS"
+          test "$(uname -m)" = arm64
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.11'
+      - name: Verify source and build only the standalone app package
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          file=KiraBridge-macOS-AppleSilicon.pkg
+          curl --proto '=https' --proto-redir '=https' -fsSL "https://github.com/landjunge/KiraBridge/releases/download/$TAG/$file" -o "$RUNNER_TEMP/$file"
+          python -IB scripts/kiros_pkg.py --arch AppleSilicon --host-tag "$TAG" --input "$RUNNER_TEMP/$file" \
+            --sha256 "$DIGEST" --bridge "$BRIDGE" --kiros "$KIROS" --output dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: KirOS-AppleSilicon-${{ github.sha }}
+          path: dist/KirOS-macOS-AppleSilicon.pkg
+          if-no-files-found: error
+          retention-days: 7
