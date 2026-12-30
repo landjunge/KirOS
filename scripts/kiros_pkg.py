@@ -202,6 +202,12 @@ def package(root, tmp, version, arch, expected):
     return out
 
 
+def check_tag(arch, version, tag):
+    suffix = {"AppleSilicon": "arm64", "Intel": "intel"}[arch]
+    if arch == "AppleSilicon" or tag is not None:
+        require(tag == f"macos-{version}-{suffix}", "host tag differs from package")
+
+
 def build(args):
     host(args.arch)
     require(all(re.fullmatch("[0-9a-f]{40}", v) for v in (args.bridge, args.kiros)), "commit")
@@ -221,6 +227,7 @@ def build(args):
         info = json.loads((runtime / "release.json").read_bytes())
         match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)rc(\d+)", info["version"])
         require(match, "version")
+        check_tag(args.arch, info["version"], args.host_tag)
         root = tmp / "root"
         root.mkdir()
         root.chmod(0o755)
@@ -239,6 +246,7 @@ def build(args):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
+    p.add_argument("--host-tag")
     p.add_argument("--arch", choices=CPU, required=True)
     for key in ("bridge", "kiros", "sha256"):
         p.add_argument("--" + key, required=True)

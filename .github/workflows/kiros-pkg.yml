@@ -35,7 +35,7 @@ jobs:
           APPROVAL: ${{ vars.KIROS_ARM_PKG_APPROVAL }}
         run: |
           set -eu
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+rc[0-9]+$ ]]
+          [[ "$TAG" =~ ^macos-[0-9]+\.[0-9]+\.[0-9]+rc[0-9]+-arm64$ ]]
           [[ "$DIGEST" =~ ^[0-9a-f]{64}$ && "$BRIDGE" =~ ^[0-9a-f]{40}$ && "$KIROS" =~ ^[0-9a-f]{40}$ ]]
           test "$APPROVAL" = "$GITHUB_SHA:$TAG:$DIGEST:$BRIDGE:$KIROS"
           test "$(uname -m)" = arm64
@@ -54,7 +54,7 @@ jobs:
           test -z "$(git status --porcelain)"
           file=KiraBridge-macOS-AppleSilicon.pkg
           curl --proto '=https' --proto-redir '=https' -fsSL "https://github.com/landjunge/KiraBridge/releases/download/$TAG/$file" -o "$RUNNER_TEMP/$file"
-          python -IB scripts/kiros_pkg.py --arch AppleSilicon --input "$RUNNER_TEMP/$file" \
+          python -IB scripts/kiros_pkg.py --arch AppleSilicon --host-tag "$TAG" --input "$RUNNER_TEMP/$file" \
             --sha256 "$DIGEST" --bridge "$BRIDGE" --kiros "$KIROS" --output dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

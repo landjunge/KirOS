@@ -22,7 +22,10 @@ python3.11 -IB scripts/kiros_pkg.py --arch Intel \
 ## Apple Silicon
 
 Use only the manual GitHub workflow on main. The input is the public
-KiraBridge-macOS-AppleSilicon.pkg attached to the approved host tag. Set
+KiraBridge-macOS-AppleSilicon.pkg attached to the approved host tag.
+For RC111 the exact host tag is `macos-0.8.0rc111-arm64`. The Intel tag
+`macos-0.8.0rc111-intel` belongs to the separate local track. The ARM
+workflow requires the version in the expanded manifest to match the tag. Set
 KIROS_ARM_PKG_APPROVAL for one dispatch to the colon-separated tuple
 `mainSHA:hostTag:hostPackageSHA256:bridgeSHA:kirosSHA`. Check for an existing
 approval and queued builds first. Remove only your own unchanged approval.

@@ -178,3 +178,22 @@ def test_downloads(monkeypatch, tmp_path):
     body = b"bad!"
     with pytest.raises(ValueError):
         links.generate(tmp_path, pins)
+
+
+def test_rc111_host_tag():
+    import re
+
+    workflow = (ROOT / ".github/workflows/kiros-pkg.yml").read_text()
+    pattern = workflow.split('[[ "$TAG" =~ ')[1].split(" ]]")[0]
+    assert '--host-tag "$TAG"' in workflow
+    arm = "macos-0.8.0rc111-arm64"
+    intel = "macos-0.8.0rc111-intel"
+    assert re.fullmatch(pattern, arm)
+    pkg.check_tag("AppleSilicon", "0.8.0rc111", arm)
+    pkg.check_tag("Intel", "0.8.0rc111", intel)
+    for wrong in (intel, "v0.8.0rc111", arm + "/extra", arm + "-intel", ""):
+        assert not re.fullmatch(pattern, wrong)
+        with pytest.raises(ValueError):
+            pkg.check_tag("AppleSilicon", "0.8.0rc111", wrong)
+    with pytest.raises(ValueError):
+        pkg.check_tag("AppleSilicon", "0.8.0rc110", arm)
