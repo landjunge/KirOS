@@ -16,6 +16,8 @@ try:
     from scripts.kiros_layout import Profile, digest, shim_bytes
     from scripts.kiros_mac import ACTIVATION_KEYS, APP, MacMirror, MacPins
     from scripts.kiros_mac_install import MacTransition, fingerprint, rebind_and_rehearse, rehearse
+    from scripts.kiros_mac_private import PrivateCLI, PrivatePins
+    from scripts.kiros_mac_stage import PYTHON
 finally:
     sys.path.pop(0)
 
@@ -303,6 +305,137 @@ class MacTest(unittest.TestCase):
 
     def routes(self, **changes):
         return self.mirror(**changes).routes(CORE, TD, VAULT, self.expected)
+
+    def private(self):
+        base = self.home / ".local/share/kiros" / ("runtime-" + BRIDGE)
+        self.local(base).mkdir(mode=0o700)
+        py = base / "python" / PYTHON / "bin" / ABI
+        self.put(py, b"python", 0o700)
+        env = base / "source/.venv"
+        site = env / "lib" / ABI / "site-packages"
+        lock = self.put(base / "source/uv.lock", b"locked")
+        self.info["lock_sha256"] = self.active["lock_sha256"] = lock
+        release = self.put(self.release / "release.json", self.info)
+        active = self.put(self.paths["current"], self.active)
+        shutil.copytree(self.local(self.source), self.local(base / "source/src"))
+        shutil.copytree(self.local(self.site), self.local(site))
+        for folder in (self.source, base / "source/src", site):
+            self.put(
+                folder / "kirabridge/release-versions.json",
+                {"repositories": {"KIROS": CORE, "THREADDESK": TD}},
+            )
+        self.link(env / "bin/python", py)
+        cfg = self.put(
+            env / "pyvenv.cfg",
+            (
+                f"home = {py.parent}\ninclude-system-site-packages = false\n"
+                "version_info = 3.11.15\n"
+            ).encode(),
+        )
+        self.local(self.direct / "env/bin" / ABI).unlink()
+        self.link(self.direct / "env/bin" / ABI, py)
+        self.expected["env/bin/" + ABI][1] = str(py)
+        self.expected["env/pyvenv.cfg"][0] = self.put(
+            self.direct / "env/pyvenv.cfg",
+            (
+                f"home = {py.parent}\ninclude-system-site-packages = false\n"
+                f"version = 3.11.15\nexecutable = {py}\n"
+            ).encode(),
+        )
+        self.expected[str(self.hook.relative_to(self.direct))][0] = self.put(
+            self.hook,
+            (
+                f"{self.direct}/kiros/src\n{self.direct}/td/src\n"
+                f"import site; site.addsitedir('{site}')\n"
+            ).encode(),
+        )
+        pins = PrivatePins(
+            BRIDGE,
+            active,
+            py,
+            self.pins.python_sha256,
+            ABI,
+            inventory(self.local(site)),
+            inventory(self.local(self.source)),
+            release,
+            self.pins.family_sha256,
+            py.parent,
+            ABI,
+            py.parent,
+            cfg,
+            self.expected["env/pyvenv.cfg"][0],
+            {},
+            fingerprint(self.local(base)),
+            lock,
+        )
+        plan = MacTransition("", "", CORE, TD, VAULT, self.workspace, self.registry, self.expected)
+        return PrivateCLI(self.root, self.profile, {}, runtime=pins), plan
+
+    def test_private_cli_only(self):
+        image, plan = self.private()
+        self.assertEqual(
+            image.verify(plan, self.known),
+            {"direct": self.paths["wrapper"], "direct_root": self.direct},
+        )
+        with self.assertRaisesRegex(ValueError, "other routes"):
+            image.routes(CORE, TD, VAULT, self.expected)
+        with self.assertRaises(ValueError):
+            self.routes()
+
+    def test_private_running_veto(self):
+        image, plan = self.private()
+        raw = self.put(self.paths["sessions"], [dict(self.row, state="running")])
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            image.verify(replace(plan, registry=raw), self.known)
+        self.assertEqual(digest(image.read(self.paths["sessions"])), raw)
+
+    def test_private_pins(self):
+        image, plan = self.private()
+        for change in (
+            dict(receipt="0" * 64),
+            dict(lock_sha256="0" * 64),
+            dict(python=self.python),
+            dict(tree_sha256="0" * 64),
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                PrivateCLI(
+                    self.root, self.profile, {}, runtime=replace(image.runtime, **change)
+                ).verify(plan, self.known)
+        for change in (dict(registry="0" * 64), dict(workspace="0" * 64), dict(vault="0" * 64)):
+            with self.subTest(change=change), self.assertRaises((ValueError, FileNotFoundError)):
+                image.verify(replace(plan, **change), self.known)
+
+    def test_private_unsafe_root(self):
+        image, plan = self.private()
+        self.local(image.base.parent).chmod(0o775)
+        with self.assertRaises(ValueError):
+            image.verify(plan, self.known)
+
+    def test_private_hook_drift(self):
+        image, plan = self.private()
+        for change in (b"import site\n", self.local(self.hook).read_bytes() + b"/tmp/extra\n"):
+            self.expected[str(self.hook.relative_to(self.direct))][0] = self.put(self.hook, change)
+            with self.assertRaisesRegex(ValueError, "unapproved direct"):
+                image.verify(plan, self.known)
+
+    def test_private_python_link_escape(self):
+        image, plan = self.private()
+        self.link(image.base / "python" / PYTHON / "bin/external", self.python)
+        pins = replace(image.runtime, tree_sha256=fingerprint(self.local(image.base)))
+        with self.assertRaisesRegex(ValueError, "private symlink"):
+            PrivateCLI(self.root, self.profile, {}, runtime=pins).verify(plan, self.known)
+
+    def test_private_extra_hook(self):
+        image, plan = self.private()
+        site = image.base / "source/.venv/lib" / ABI / "site-packages"
+        self.put(site / "extra.pth", b"import unknown")
+        pins = replace(
+            image.runtime,
+            tree_sha256=fingerprint(self.local(image.base)),
+            site_inventory=inventory(self.local(site)),
+        )
+        with self.assertRaisesRegex(ValueError, "package hooks"):
+            PrivateCLI(self.root, self.profile, {}, runtime=pins).verify(plan, self.known)
 
     def test_routes(self):
         routes = self.routes()

@@ -270,6 +270,10 @@ class MacMirror(Mirror):
     def dependencies(self, core):
         p = self.runtime
         source = self.release(p.bridge, core, p.receipt) / "source"
+        return self._package_site(core, source)
+
+    def _package_site(self, core, source):
+        p = self.runtime
         env = source / ".venv"
         self.check_venv(env, p.python)
         site = env / "lib" / p.bridge_abi / "site-packages"
@@ -338,6 +342,17 @@ class MacMirror(Mirror):
 
     def routes(self, core, td, vault, expected):
         """Check the active embedded and standalone launcher plus the separate direct route."""
+        direct, release = self._bound_direct(core, td, vault, expected)
+        return {
+            "app": APP,
+            "family": APP,
+            "embedded": release / "source/.venv/bin/kiros",
+            "standalone_cli": release / "source/.venv/bin/kiros",
+            "direct": self.paths["wrapper"],
+            "direct_root": direct,
+        }
+
+    def _bound_direct(self, core, td, vault, expected):
         require(vault is not None, "Mac Vault variant required")
         direct = self.direct_package(core, td, vault, expected)
         launcher = (
@@ -369,11 +384,4 @@ class MacMirror(Mirror):
             decode(self.read(release / "release.json"))["threaddesk"]["commit"] == td,
             "ThreadDesk pin",
         )
-        return {
-            "app": APP,
-            "family": APP,
-            "embedded": release / "source/.venv/bin/kiros",
-            "standalone_cli": release / "source/.venv/bin/kiros",
-            "direct": self.paths["wrapper"],
-            "direct_root": direct,
-        }
+        return direct, release

@@ -290,3 +290,10 @@ JSON output separates managed bytes, protected inventories, deltas,
 warnings and removal reasons. Unknown sizes remain null. The existing
 `test_runtime.py` entry point accepts `--storage` for a managed test run.
 See [housekeeper operations](../scripts/housekeeper/README.md).
+
+### Private Mac CLI rehearsal
+
+The optional private route keeps the existing CLI arguments, profile, team directories
+and session registry. It adds no UI command, worker or service. The ordinary Mac
+review still verifies the embedded launchers. A successful private check covers only
+the direct wrapper. See [the offline preparation and handoff](MAC-PRIVATE-CLI.md).
